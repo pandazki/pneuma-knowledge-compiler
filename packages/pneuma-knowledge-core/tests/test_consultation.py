@@ -673,8 +673,8 @@ def test_a_lane_that_reported_no_usage_records_an_empty_tuple_not_zeros():
 
 
 @pytest.mark.parametrize("language_marker", [
-    "[cite: s01 ¶1-2,4] [cite: real-source ¶3] c:aa11",
-    "[cite: s01 ¶1-2, ¶4, real-source ¶3] [cite: c:aa11]",
+    "[cite: s01 ¶1-2,0] [cite: real-source ¶3] c:aa11",
+    "[cite: s01 ¶1-2, ¶0, real-source ¶3] [cite: c:aa11]",
 ])
 def test_agent_addresses_use_the_shared_span_grammar_and_resolve_mixed_markers(language_marker):
     from pneuma_knowledge_core.recall.direct_citations import answer_addresses, admit_resolving_citations
@@ -685,7 +685,7 @@ def test_agent_addresses_use_the_shared_span_grammar_and_resolve_mixed_markers(l
         block_counts={"real-source": 4}, anchor_paths={"aa11": "memory/topics/seats.md"},
     )
     assert [(c.ref, c.origin) for c in admitted] == [
-        ("real-source ¶1-2", "handed"), ("real-source ¶4", "direct"),
+        ("real-source ¶1-2", "handed"), ("real-source ¶0", "direct"),
         ("real-source ¶3", "direct"), ("c:aa11", "direct"),
     ]
     record = consultation_from_fast(
@@ -696,6 +696,48 @@ def test_agent_addresses_use_the_shared_span_grammar_and_resolve_mixed_markers(l
     assert record.evidence_handed == () and "real-source" in record.answer
     assert "s01" not in record.answer and "c:aa11" in record.answer
     assert is_miss("no_record", (), admitted)
+
+
+@pytest.mark.parametrize("count, marker", [
+    (1, "¶0"),
+    (4, "¶0"),
+    (4, "¶3"),
+    (4, "¶0-3"),
+])
+@pytest.mark.parametrize("handed", [False, True])
+def test_direct_citations_resolve_the_first_and_last_zero_based_blocks(count, marker, handed):
+    from pneuma_knowledge_core.recall.direct_citations import answer_addresses, admit_resolving_citations
+
+    refs = answer_addresses(f"[cite: synthetic-source {marker}]", {})
+    manifest = refs if handed else ()
+    admitted = admit_resolving_citations(
+        refs, manifest, block_counts={"synthetic-source": count}, anchor_paths={},
+    )
+
+    assert [(ref.ref, ref.origin) for ref in admitted] == [
+        (f"synthetic-source {marker}", "handed" if handed else "direct"),
+    ]
+
+
+@pytest.mark.parametrize("counts, marker", [
+    ({"synthetic-source": 4}, "¶4"),
+    ({"synthetic-source": 4}, "¶3-4"),
+    ({"synthetic-source": 0}, "¶0"),
+    ({}, "¶0"),
+])
+@pytest.mark.parametrize("handed", [False, True])
+def test_direct_citations_refuse_missing_or_out_of_bounds_blocks_even_if_handed(counts, marker, handed):
+    from pneuma_knowledge_core.recall.direct_citations import (
+        UnresolvedCitation,
+        answer_addresses,
+        admit_resolving_citations,
+    )
+
+    refs = answer_addresses(f"[cite: synthetic-source {marker}]", {})
+    with pytest.raises(UnresolvedCitation, match="source missing or interval outside its block range"):
+        admit_resolving_citations(
+            refs, refs if handed else (), block_counts=counts, anchor_paths={},
+        )
 
 
 def test_direct_citation_parsing_preserves_first_appearance_and_deduplicates_addresses():

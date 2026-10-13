@@ -27,6 +27,7 @@ def test_auto_uses_native_only_when_active_model_declares_image_inputs():
 
 
 @pytest.mark.parametrize("model_spec", [
+    "openrouter:anthropic/claude-haiku-5.5",
     "openrouter:openai/gpt-5.6-terra",
     "openrouter:openai/gpt-6-luna",
     "openrouter:openai/gpt-6-sol",

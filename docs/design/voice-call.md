@@ -117,11 +117,11 @@ Preprocessing is explicit, outside dialing:
 
 ```sh
 uv run python scripts/ops/build_speech_lexicon.py USER --dry-run
-uv run python scripts/ops/build_speech_lexicon.py USER --model openrouter:openai/gpt-6-luna
+uv run python scripts/ops/build_speech_lexicon.py USER --model openrouter:anthropic/claude-haiku-5.5
 ```
 
 Use the deployment's environment. The tool reads live canonical titles and complete bodies
-in overlapping bounded chunks. Luna selects uncommon names, coined terms, mixed-language
+in overlapping bounded chunks. Claude Haiku 5.5 selects uncommon names, coined terms, mixed-language
 terms and confusing acronyms; frequency alone never admits a common word. Each accepted
 spelling must occur in that supplied page text, with Latin token boundaries checked. This
 proves source occurrence, not that the model assessed recognition difficulty correctly.

@@ -8,6 +8,7 @@ because the client was constructed with langchain's "wait forever" default.
 from __future__ import annotations
 
 import pytest
+from langchain_core.messages import HumanMessage
 
 from pneuma_knowledge_service.settings import Settings
 from pneuma_knowledge_service.wiring import build_chat_model_for
@@ -20,6 +21,32 @@ def test_timeout_default_is_generous_and_retries_are_budgeted() -> None:
 
     assert settings.llm_timeout >= 300.0
     assert settings.llm_max_retries >= 1
+
+
+def test_default_haiku_routes_through_openrouter_without_sampling_overrides(monkeypatch):
+    """The shipped model must produce a compatible request, and explicit roles still win."""
+    import os
+
+    for name in os.environ:
+        if name.startswith("PNEUMA_KNOWLEDGE_LLM_MODEL"):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic-provider-key")
+    settings = Settings()
+
+    for role in ("compile", "recall", "answer", "deep"):
+        model = build_chat_model_for(settings, role)
+        payload = model._get_request_payload([HumanMessage(content="Synthetic request.")])
+        assert payload["model"] == "anthropic/claude-haiku-5.5"
+        assert model.extra_body == {"cache_control": {"type": "ephemeral"}}
+        assert not {"temperature", "top_p", "top_k"}.intersection(payload)
+        assert str(model.openai_api_base).rstrip("/") == "https://openrouter.ai/api/v1"
+
+    explicit = settings.model_copy(update={"llm_model_recall": "openrouter:openai/gpt-6-sol"})
+    for role in ("recall", "answer"):
+        model = build_chat_model_for(explicit, role)
+        assert model.model_name == "openai/gpt-6-sol"
+        assert "cache_control" not in (model.extra_body or {})
+    assert build_chat_model_for(explicit, "compile").model_name == "anthropic/claude-haiku-5.5"
 
 
 def test_openrouter_chat_model_carries_timeout_and_retry_budget(

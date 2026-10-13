@@ -12,7 +12,7 @@ Three things it does NOT do, and each is the point:
   fields that builder reads. Under an agent executor the agent's reading IS retrieval,
   so manifest membership is no longer a proxy for resolution. Every citation must resolve
   through the hand-over's handle map or as a real address in this tenant's L0 or canonical:
-  the source must exist with `1 <= a <= b <= block count`, or the canonical anchor must
+  the source must exist with `0 <= a <= b < block count`, or the canonical anchor must
   exist. Handed citations keep `origin: "handed"`; resolving addresses outside the manifest
   carry `origin: "direct"`, without expanding `evidence_handed`. An unresolved marker refuses
   the answer with exit 4, naming the address and leaving the hand-over open for correction.

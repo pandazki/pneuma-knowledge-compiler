@@ -19,8 +19,11 @@ from pneuma_knowledge_service.wiring import _build_from_name
 
 @pytest.mark.parametrize("mode", ["text", "structured", "deliberated", "stream", "selection"])
 @pytest.mark.parametrize("effort", [None, "high"])
-async def test_reasoning_and_provider_controls_reach_the_wire(mode, effort):
-    model = _build_from_name("openrouter:openai/synthetic-model", SimpleNamespace(
+@pytest.mark.parametrize("model_spec", [
+    "openrouter:openai/synthetic-model", "openrouter:anthropic/claude-haiku-5.5",
+])
+async def test_reasoning_and_provider_controls_reach_the_wire(mode, effort, model_spec):
+    model = _build_from_name(model_spec, SimpleNamespace(
         llm_timeout=5, llm_max_retries=0,
         openrouter_api_key="synthetic-not-a-credential",
         openrouter_provider_order="openai", openrouter_allow_fallbacks=False,
@@ -91,4 +94,9 @@ async def test_reasoning_and_provider_controls_reach_the_wire(mode, effort):
     assert len(requests) == 1  # no silent text fallback after a structured failure
     assert requests[0]["provider"] == original["provider"]
     assert requests[0]["reasoning"] == {"effort": effort or "low", "exclude": True}
+    if model_spec.startswith("openrouter:anthropic/claude-"):
+        assert requests[0]["cache_control"] == {"type": "ephemeral"}
+    else:
+        assert "cache_control" not in requests[0]
+    assert "extra_body" not in requests[0]
     assert model.extra_body == original  # the shared model's defaults never change

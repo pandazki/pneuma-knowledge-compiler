@@ -600,6 +600,7 @@ def resolve_image_mode(requested: str, model: object, model_spec: str) -> str:
     if bool(profile.get("image_inputs")):
         return "native"
     known_visual_prefixes = (
+        "openrouter:anthropic/claude-haiku-5.5",
         "openai:gpt-5.6",
         "openrouter:openai/gpt-5.6",
         "openai:gpt-6-luna",
@@ -732,6 +733,10 @@ def _build_from_name(
             extra["max_tokens"] = max_tokens
         if reasoning_effort:
             extra["extra_body"] = {"reasoning": {"effort": reasoning_effort}}
+        if name.startswith("openrouter:anthropic/claude-"):
+            # Claude caching is opt-in. The top-level flag lets the provider advance
+            # the cache breakpoint with each turn, using its default five-minute TTL.
+            extra.setdefault("extra_body", {})["cache_control"] = {"type": "ephemeral"}
         if settings.openrouter_provider_order.strip():
             # OpenRouter provider routing pin: restrict which upstream providers may
             # serve the request. Without it OpenRouter can fall back to third-party

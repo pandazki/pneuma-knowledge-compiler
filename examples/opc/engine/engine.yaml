@@ -7,7 +7,7 @@
 # default. The matching variables here are PNEUMA_KNOWLEDGE_LLM_MODEL_COMPILE / _RECALL /
 # _ANSWER / _DEEP, PNEUMA_KNOWLEDGE_ANSWER_REASONING_EFFORT and
 # PNEUMA_KNOWLEDGE_EMBEDDING_MODEL.
-compile: openrouter:openai/gpt-6-luna
+compile: openrouter:anthropic/claude-haiku-5.5
 # How images reach the compile model: native sends real image content blocks; caption sends
 # only labelled caption/OCR text; auto trusts the active model profile.
 image_mode: native
@@ -28,7 +28,7 @@ overview_budget_chars: 2000
 # that touches it must give it an overview (definition at least). A model maintains a head
 # that already exists and never starts one, so the first one is refused into being. 0 = off.
 overview_required_after_claims: 8
-recall: openrouter:openai/gpt-6-luna
+recall: openrouter:anthropic/claude-haiku-5.5
 # Empty borrows the recall role. Split this only when validation in your own domain shows a
 # separate final-answer model is worth its added cost or latency.
 answer: ""
@@ -44,7 +44,7 @@ deep: openrouter:openai/gpt-5.6-terra
 #     lede and prunes the citations. A WEAK FAST model; reasoning is pinned off.
 # Both empty = borrow the recall role.
 live_discover: openrouter:openai/gpt-6-sol
-live_pick: openrouter:openai/gpt-6-luna
+live_pick: openrouter:anthropic/claude-haiku-5.5
 # A supplementary INTERNET face beside your library on the same lane. Off, and that is the
 # default worth keeping until you want it: your library is the authority, this reaches
 # outside it, and it bills per search. Turning it on here only opens the possibility — each
@@ -53,7 +53,7 @@ live_pick: openrouter:openai/gpt-6-luna
 # library's candidates are in, chosen or not by the same pick call, and cited to the pages it
 # read rather than to one of your source blocks. Reuses OPENROUTER_API_KEY.
 live_web_search: false
-live_web_search_model: openai/gpt-6-luna
+live_web_search_model: anthropic/claude-haiku-5.5
 # A vector collection's dimension is fixed when it is created, so switching to a model of a
 # different dimension means a new collection, not an in-place change.
 embedding: openrouter:openai/text-embedding-3-small
@@ -66,8 +66,14 @@ embedding: openrouter:openai/text-embedding-3-small
 # when they are read, so correcting a rate corrects every number at once.
 # GPT-6 rates are OpenRouter Standard rates for prompts up to 272K tokens, checked
 # on 2026-09-23. Prior entries remain for the prebuilt library's historical usage.
+# Claude Haiku 5.5 rates were checked on 2026-10-13 for prompts up to 100K tokens
+# (5-minute cache writes); above 100K, all four rates are five times higher. One rate
+# declaration cannot express those tiers. Earlier model rates remain for historical usage.
+# https://openrouter.ai/anthropic/claude-haiku-5.5/
+# https://platform.claude.com/docs/en/about-claude/pricing
 # These are deployment declarations; check rates against your own bill.
 pricing: |
+  openrouter:anthropic/claude-haiku-5.5 = 0.1/0.5/0.01/0.125 USD
   openrouter:openai/gpt-6-luna = 0.1/0.5/0.01/0.125 USD
   openrouter:openai/gpt-6-sol = 2/10/0.2/2.5 USD
   openrouter:openai/gpt-5.6-luna = 0.2/1.2/0.02/0.25 USD

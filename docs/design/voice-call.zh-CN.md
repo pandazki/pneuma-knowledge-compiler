@@ -82,10 +82,10 @@ Live 会转述，也可能独立发言；引用存在和注入确认都不能证
 
 ```sh
 uv run python scripts/ops/build_speech_lexicon.py USER --dry-run
-uv run python scripts/ops/build_speech_lexicon.py USER --model openrouter:openai/gpt-6-luna
+uv run python scripts/ops/build_speech_lexicon.py USER --model openrouter:anthropic/claude-haiku-5.5
 ```
 
-扫描有效 canonical 标题与全部正文，分段有重叠。Luna 筛选生僻专名、生造词、混合语言词和易错缩写；
+扫描有效 canonical 标题与全部正文，分段有重叠。Claude Haiku 5.5 筛选生僻专名、生造词、混合语言词和易错缩写；
 高频本身不构成入选理由。词必须逐字出现在该段原文，拉丁词还检查边界；这证明来源出现，不能证明模型判断的易错程度正确。
 再经有界的跨页面模型筛选，剔除代码标识和通用概念，按口语用途排列短名单；页面覆盖数只影响已合格生僻名称的优先级，不能让常用词入选；只能从已验证来源的候选词中选择。筛选仍是模型判断，不等于识别测试。
 不接受模型编造的别名或读音。明确的 `--confusion 'Lyrra=leera'` 更正仅在标准拼写仍存在于有效页面时使用。

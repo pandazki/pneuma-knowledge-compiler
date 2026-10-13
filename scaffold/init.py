@@ -110,16 +110,15 @@ DEMO_MATERIAL = (
 )
 
 DEFAULT_MODELS = {
-    "compile": "openrouter:openai/gpt-6-luna",
-    "recall": "openrouter:openai/gpt-6-luna",
+    "compile": "openrouter:anthropic/claude-haiku-5.5",
+    "recall": "openrouter:anthropic/claude-haiku-5.5",
     # Fast answers borrow the recall role by default. A separate answer model and explicit
     # reasoning effort remain available deployment choices, but they should be justified by
     # the deployment's own validation rather than imposed on every generated project.
     "answer": "",
     "answer_reasoning_effort": "",
     "embedding": "openrouter:openai/text-embedding-3-small",
-    # The agentic deep-search lane defaults to the stronger sibling: it reasons across
-    # multiple retrieval rounds, where the model tier is worth its price.
+    # The agentic deep-search lane keeps its separate model for multi-round retrieval.
     "deep": "openrouter:openai/gpt-5.6-terra",
     # Discovery can skip retrieval; pick runs only when candidates exist.
     # discover — a small REASONING model: it decides whether the tick retrieves at all, in a
@@ -127,10 +126,10 @@ DEFAULT_MODELS = {
     # pick — a WEAK FAST model: it chooses between cards that are already assembled and may
     #   not rewrite a word of them. Reasoning is pinned off.
     "live_discover": "openrouter:openai/gpt-6-sol",
-    "live_pick": "openrouter:openai/gpt-6-luna",
+    "live_pick": "openrouter:anthropic/claude-haiku-5.5",
     # The optional supplementary internet face. Named here even though `live_web_search` is
     # off, so a person turning it on finds a model already stated rather than a blank.
-    "live_web_search_model": "openai/gpt-6-luna",
+    "live_web_search_model": "anthropic/claude-haiku-5.5",
 }
 
 # Answers files must never carry credentials: they are meant to be shareable and replayable
@@ -238,15 +237,15 @@ mode = "auto"              # auto = follow the data (example data → demo contr
 reference = ""             # e.g. "personal-knowledge@v2" (list with ./init.py --list-references)
 
 [models]
-compile = "openrouter:openai/gpt-6-luna"        # compile model (must support tool calling)
-recall = "openrouter:openai/gpt-6-luna"         # retrieval planning/glance model
+compile = "openrouter:anthropic/claude-haiku-5.5"        # compile model (must support tool calling)
+recall = "openrouter:anthropic/claude-haiku-5.5"         # retrieval planning/glance model
 answer = ""                                       # empty = final answer borrows recall
 answer_reasoning_effort = ""                      # empty = preserve provider default
 embedding = "openrouter:openai/text-embedding-3-small"
 deep = "openrouter:openai/gpt-5.6-terra"  # deep-recall (agentic) model; empty falls back to recall
 live_discover = "openrouter:openai/gpt-6-sol"   # Live Context stage 1: small reasoning, LOW effort
-live_pick = "openrouter:openai/gpt-6-luna"      # Live Context stage 3: weak + fast, reasoning off
-live_web_search_model = "openai/gpt-6-luna"     # supplementary internet search (off unless enabled)
+live_pick = "openrouter:anthropic/claude-haiku-5.5"      # Live Context stage 3: weak + fast, reasoning off
+live_web_search_model = "anthropic/claude-haiku-5.5"     # supplementary internet search (off unless enabled)
 
 [advanced]
 user_id = "u-app-owner"    # tenant id: a different id is a different, empty library
@@ -551,11 +550,13 @@ def build_config(answers: dict, *, target: str | None) -> dict:
             f"got {compile_image_mode!r}"
         )
     # OpenRouter model ids do not always carry LangChain model profiles. The shipped compile
-    # default is an explicitly multimodal GPT-6 Luna route, so record that declaration in the
-    # generated project instead of silently degrading its image inputs to caption-only.
+    # default is an explicitly multimodal Claude Haiku 5.5 route, so record that declaration
+    # in the generated project instead of degrading its image inputs to caption-only.
     if (
         compile_image_mode == "auto"
         and models["compile"].startswith((
+            "openrouter:anthropic/claude-haiku-5.5",
+            "anthropic:claude-haiku-5-5",
             "openrouter:openai/gpt-5.6",
             "openrouter:openai/gpt-6-luna",
             "openrouter:openai/gpt-6-sol",

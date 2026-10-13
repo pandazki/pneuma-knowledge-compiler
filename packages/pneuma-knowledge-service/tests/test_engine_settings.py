@@ -148,7 +148,7 @@ def test_answer_model_and_effort_resolve_from_the_engine(monkeypatch, tmp_path):
         tmp_path,
         {
             "engine.yaml": """\
-                recall: openrouter:openai/gpt-6-luna
+                recall: openrouter:anthropic/claude-haiku-5.5
                 answer: openrouter:openai/gpt-6-sol
                 answer_reasoning_effort: high
             """,

@@ -34,6 +34,23 @@ def _load_init():
 init = _load_init()
 
 
+@pytest.mark.parametrize("model", [
+    "openrouter:anthropic/claude-haiku-5.5",
+    "anthropic:claude-haiku-5-5",
+    "openrouter:openai/gpt-6-luna",
+    "openrouter:openai/gpt-6-sol",
+])
+def test_known_image_routes_preserve_native_inputs(model):
+    config = init.build_config({"models": {"compile": model}}, target=None)
+    assert config["compile_image_mode"] == "native"
+
+
+def test_explicit_caption_mode_survives_the_haiku_default():
+    config = init.build_config({"advanced": {"compile_image_mode": "caption"}}, target=None)
+    assert config["models"]["compile"] == "openrouter:anthropic/claude-haiku-5.5"
+    assert config["compile_image_mode"] == "caption"
+
+
 def _generate(tmp_path: Path, answers: dict, *, name: str = "answers.json") -> Path:
     answers_path = tmp_path / name
     answers_path.write_text(json.dumps(answers), encoding="utf-8")
@@ -83,10 +100,11 @@ def test_generates_a_complete_project_from_answers(tmp_path):
     ):
         assert (target / name).exists(), f"missing {name}"
     engine = (target / "engine" / "engine.yaml").read_text(encoding="utf-8")
-    assert "compile: openrouter:openai/gpt-6-luna" in engine
-    assert "recall: openrouter:openai/gpt-6-luna" in engine
+    assert "compile: openrouter:anthropic/claude-haiku-5.5" in engine
+    assert "recall: openrouter:anthropic/claude-haiku-5.5" in engine
     assert "live_discover: openrouter:openai/gpt-6-sol" in engine
-    assert "live_pick: openrouter:openai/gpt-6-luna" in engine
+    assert "live_pick: openrouter:anthropic/claude-haiku-5.5" in engine
+    assert "live_web_search_model: anthropic/claude-haiku-5.5" in engine
     assert "image_mode: native" in engine
     # Machinery is a byte copy — the replay story is literal.
     assert (target / "app.py").read_bytes() == (ROOT / "scaffold" / "templates" / "app.py").read_bytes()
