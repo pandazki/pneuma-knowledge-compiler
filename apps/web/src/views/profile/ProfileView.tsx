@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pencil, Sparkles, UserRound } from "lucide-react";
 import { useApp } from "@/lib/store";
 import {
@@ -193,62 +193,85 @@ interface ProfileFormProps {
   uid: string;
   /** What seeds the fields: the current profile, or an AI draft. */
   seed: UserProfile;
-  disabled?: boolean;
+  disabled: boolean;
+  saving: boolean;
+  onSaving: (saving: boolean) => void;
+  onEdit?: () => void;
+  canSave: () => boolean;
   onSaved: (saved: UserProfile) => void;
   onCancel: () => void;
   cancelLabel?: string;
+  cancelDisabled?: boolean;
+  focusName?: boolean;
 }
 
-function ProfileForm({ uid, seed, disabled, onSaved, onCancel, cancelLabel }: ProfileFormProps) {
+function ProfileForm({
+  uid, seed, disabled, saving, onSaving, onEdit, canSave, onSaved, onCancel, cancelLabel, cancelDisabled, focusName,
+}: ProfileFormProps) {
   const t = useT();
   const tOr = useTOr();
   const [form, setForm] = useState<FormState>(() => toForm(seed));
-  const [saving, setSaving] = useState(false);
+  const locked = disabled || saving;
+  const requestPending = useRef(false);
+  const nameField = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const set = <K extends keyof FormState>(k: K, v: FormState[K]) =>
-    setForm((f) => ({ ...f, [k]: v }));
+  useEffect(() => {
+    if (focusName) nameField.current?.focus();
+  }, [focusName]);
+
+  function set<K extends keyof FormState>(key: K, value: FormState[K]) {
+    onEdit?.();
+    setForm((current) => ({ ...current, [key]: value }));
+  }
 
   async function save() {
+    if (requestPending.current || !canSave()) return;
     setErr(null);
     if (!form.display_name.trim()) {
       setErr(t("profile.form.nameRequired"));
       return;
     }
-    setSaving(true);
+    requestPending.current = true;
+    onSaving(true);
     try {
       const saved = await putUserProfile(uid, toPatch(form));
-      onSaved(saved);
+      if (canSave()) onSaved(saved);
     } catch (e) {
-      setErr(t("profile.form.saveFailed", { detail: (e as Error).message }));
+      if (canSave()) setErr(t("profile.form.saveFailed", { detail: (e as Error).message }));
     } finally {
-      setSaving(false);
+      requestPending.current = false;
+      onSaving(false);
     }
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <form className="flex flex-col gap-6" onSubmit={(event) => {
+      event.preventDefault();
+      void save();
+    }}>
       <FormGroup label={t("profile.group.basics")}>
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
+            ref={nameField}
             label={t("profile.field.displayName")}
             value={form.display_name}
             onChange={(e) => set("display_name", e.target.value)}
-            disabled={disabled}
+            disabled={locked}
             required
           />
           <TextField
             label={t("profile.field.occupation")}
             value={form.occupation}
             onChange={(e) => set("occupation", e.target.value)}
-            disabled={disabled}
+            disabled={locked}
             placeholder={t("profile.placeholder.occupation")}
           />
           <TextField
             label={t("profile.field.gender")}
             value={form.gender}
             onChange={(e) => set("gender", e.target.value)}
-            disabled={disabled}
+            disabled={locked}
           />
           <NumberField
             label={t("profile.field.birthYear")}
@@ -256,14 +279,14 @@ function ProfileForm({ uid, seed, disabled, onSaved, onCancel, cancelLabel }: Pr
             onChange={(v) => set("birth_year", v)}
             min={1900}
             max={2100}
-            disabled={disabled}
+            disabled={locked}
           />
         </div>
         <TextArea
           label={t("profile.field.bio")}
           value={form.bio}
           onChange={(e) => set("bio", e.target.value)}
-          disabled={disabled}
+          disabled={locked}
           autoRows
           maxRows={6}
           placeholder={t("profile.placeholder.bio")}
@@ -272,7 +295,7 @@ function ProfileForm({ uid, seed, disabled, onSaved, onCancel, cancelLabel }: Pr
           label={t("profile.field.interests")}
           value={form.interestsText}
           onChange={(e) => set("interestsText", e.target.value)}
-          disabled={disabled}
+          disabled={locked}
           hint={t("profile.hint.interests")}
           placeholder={t("profile.placeholder.interests")}
         />
@@ -285,14 +308,14 @@ function ProfileForm({ uid, seed, disabled, onSaved, onCancel, cancelLabel }: Pr
             value={form.industry}
             onChange={(v) => set("industry", v)}
             options={enumOptions(tOr, INDUSTRIES, form.industry)}
-            disabled={disabled}
+            disabled={locked}
           />
           {form.industry === "other" && (
             <TextField
               label={t("profile.field.industryOther")}
               value={form.industry_other}
               onChange={(e) => set("industry_other", e.target.value)}
-              disabled={disabled}
+              disabled={locked}
               placeholder={t("profile.placeholder.industryOther")}
             />
           )}
@@ -301,14 +324,14 @@ function ProfileForm({ uid, seed, disabled, onSaved, onCancel, cancelLabel }: Pr
             value={form.role}
             onChange={(v) => set("role", v)}
             options={enumOptions(tOr, ROLES, form.role)}
-            disabled={disabled}
+            disabled={locked}
           />
           {form.role === "other" && (
             <TextField
               label={t("profile.field.roleOther")}
               value={form.role_other}
               onChange={(e) => set("role_other", e.target.value)}
-              disabled={disabled}
+              disabled={locked}
               placeholder={t("profile.placeholder.roleOther")}
             />
           )}
@@ -326,7 +349,7 @@ function ProfileForm({ uid, seed, disabled, onSaved, onCancel, cancelLabel }: Pr
           }))}
           // Empty for a level outside the vocabulary, which reads as "no hint".
           hint={tOr(`profile.levelStyle.${form.level}`, "")}
-          disabled={disabled}
+          disabled={locked}
         />
       </FormGroup>
 
@@ -336,19 +359,19 @@ function ProfileForm({ uid, seed, disabled, onSaved, onCancel, cancelLabel }: Pr
             label={t("profile.field.city")}
             value={form.city}
             onChange={(e) => set("city", e.target.value)}
-            disabled={disabled}
+            disabled={locked}
           />
           <TextField
             label={t("profile.field.country")}
             value={form.country}
             onChange={(e) => set("country", e.target.value)}
-            disabled={disabled}
+            disabled={locked}
           />
           <TextField
             label={t("profile.field.timezone")}
             value={form.timezone}
             onChange={(e) => set("timezone", e.target.value)}
-            disabled={disabled}
+            disabled={locked}
             placeholder="Asia/Shanghai"
           />
           <Select
@@ -356,28 +379,28 @@ function ProfileForm({ uid, seed, disabled, onSaved, onCancel, cancelLabel }: Pr
             value={form.language}
             onChange={(v) => set("language", v)}
             options={rawOptions(LANGUAGES, form.language)}
-            disabled={disabled}
+            disabled={locked}
           />
           <Select
             label={t("profile.field.responseLanguage")}
             value={form.response_language}
             onChange={(v) => set("response_language", v)}
             options={rawOptions(LANGUAGES, form.response_language)}
-            disabled={disabled}
+            disabled={locked}
           />
           <Select
             label={t("profile.field.units")}
             value={form.units}
             onChange={(v) => set("units", v)}
             options={rawOptions(UNITS, form.units)}
-            disabled={disabled}
+            disabled={locked}
           />
           <Select
             label={t("profile.field.privacy")}
             value={form.privacy_level}
             onChange={(v) => set("privacy_level", v)}
             options={rawOptions(PRIVACY, form.privacy_level)}
-            disabled={disabled}
+            disabled={locked}
           />
         </div>
       </FormGroup>
@@ -389,13 +412,13 @@ function ProfileForm({ uid, seed, disabled, onSaved, onCancel, cancelLabel }: Pr
             value={form.workspace_mode}
             onChange={(v) => set("workspace_mode", v)}
             options={rawOptions(WORKSPACE_MODES, form.workspace_mode)}
-            disabled={disabled}
+            disabled={locked}
           />
           <TextField
             label={t("profile.field.workspaceStack")}
             value={form.workspace_stack}
             onChange={(e) => set("workspace_stack", e.target.value)}
-            disabled={disabled}
+            disabled={locked}
             placeholder="TypeScript + Python"
           />
           <Select
@@ -403,13 +426,13 @@ function ProfileForm({ uid, seed, disabled, onSaved, onCancel, cancelLabel }: Pr
             value={form.workspace_automation}
             onChange={(v) => set("workspace_automation", v)}
             options={rawOptions(AUTOMATION_LEVELS, form.workspace_automation)}
-            disabled={disabled}
+            disabled={locked}
           />
           <TextField
             label={t("profile.field.workspaceSince")}
             value={form.workspace_since}
             onChange={(e) => set("workspace_since", e.target.value)}
-            disabled={disabled}
+            disabled={locked}
             placeholder="2024-05-01"
           />
         </div>
@@ -422,14 +445,14 @@ function ProfileForm({ uid, seed, disabled, onSaved, onCancel, cancelLabel }: Pr
       )}
 
       <div className="flex items-center gap-2 border-t border-line pt-4">
-        <Button variant="primary" loading={saving} disabled={disabled} onClick={() => void save()}>
+        <Button type="submit" variant="primary" loading={saving} disabled={locked}>
           {t("profile.form.save")}
         </Button>
-        <Button variant="ghost" disabled={saving} onClick={onCancel}>
+        <Button type="button" variant="ghost" disabled={saving || cancelDisabled} onClick={onCancel}>
           {cancelLabel ?? t("profile.form.cancel")}
         </Button>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -536,6 +559,11 @@ function ProfileFields({ p }: { p: UserProfile }) {
 /* ------------------------------------------------------------------- The view */
 
 export default function ProfileView() {
+  const identityEpoch = useApp((s) => s.identityEpoch);
+  return <ProfileWorkspace key={identityEpoch} identityEpoch={identityEpoch} />;
+}
+
+function ProfileWorkspace({ identityEpoch }: { identityEpoch: number }) {
   const t = useT();
   const currentUser = useApp((s) => s.currentUser);
   const profile = useApp((s) => s.currentProfile);
@@ -545,7 +573,11 @@ export default function ProfileView() {
   );
   const finishProfileCreation = useApp((s) => s.finishProfileCreation);
   /** Historical snapshots are read-only: every mutating control is disabled (DESIGN.md §4.3). */
-  const readOnly = useApp((s) => s.currentSnapshot != null);
+  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
+  const mounted = useRef(false);
+  const generatingRequest = useRef<AbortController | null>(null);
+  const formEdited = useRef(false);
+  const profileHeading = useRef<HTMLHeadingElement>(null);
 
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -560,6 +592,54 @@ export default function ProfileView() {
   const [sentence, setSentence] = useState("");
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
+  const [candidate, setCandidate] = useState<UserProfile | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      generatingRequest.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!readOnly) return;
+    generatingRequest.current?.abort();
+    setCandidate(null);
+  }, [readOnly]);
+
+  function canEdit() {
+    const s = useApp.getState();
+    return mounted.current && s.view === "profile" && s.identityEpoch === identityEpoch &&
+      s.currentUser === currentUser && s.lens === "owner" &&
+      s.currentSnapshot == null && s.currentKbSnapshot == null;
+  }
+
+  function trackSave(active: boolean) {
+    if (!mounted.current) return;
+    if (active) {
+      generatingRequest.current?.abort();
+      setCandidate(null);
+    }
+    setSaving(active);
+  }
+
+  function closeEditor() {
+    setEditing(false);
+    requestAnimationFrame(() => profileHeading.current?.focus());
+  }
+
+  function skipProfile() {
+    if (currentUser && !saving && canEdit()) finishProfileCreation(currentUser, false);
+  }
+
+  function applyDraft(profile: UserProfile) {
+    if (!canEdit()) return;
+    setDraft((prior) => ({ profile, nonce: (prior?.nonce ?? 0) + 1 }));
+    formEdited.current = false;
+    setCandidate(null);
+  }
 
   // This view loads the profile itself so it can show a real error state: store.loadProfile
   // swallows failures and degrades, which cannot drive an ErrorState. On success the result
@@ -593,18 +673,27 @@ export default function ProfileView() {
   }, [currentUser, onboarding, attempt, setProfile]);
 
   async function generate() {
-    const s = sentence.trim();
-    if (!s || !currentUser) return;
+    const description = sentence.trim();
+    if (!description || !currentUser || !canEdit() || generatingRequest.current || saving) return;
+    const controller = new AbortController();
+    generatingRequest.current = controller;
+    setCandidate(null);
     setGenError(null);
     setGenerating(true);
     try {
-      const p = await generateProfile(s, currentUser);
-      setDraft((d) => ({ profile: p, nonce: (d?.nonce ?? 0) + 1 }));
-      setEditing(true);
+      const next = await generateProfile(description, currentUser, controller.signal);
+      if (controller.signal.aborted || !canEdit()) return;
+      if (formEdited.current) setCandidate(next);
+      else applyDraft(next);
     } catch (e) {
-      setGenError(t("profile.ai.failed", { detail: (e as Error).message }));
+      if (!controller.signal.aborted && canEdit()) {
+        setGenError(t("profile.ai.failed", { detail: (e as Error).message }));
+      }
     } finally {
-      setGenerating(false);
+      if (generatingRequest.current === controller) {
+        generatingRequest.current = null;
+        if (mounted.current) setGenerating(false);
+      }
     }
   }
 
@@ -624,20 +713,28 @@ export default function ProfileView() {
               void generate();
             }
           }}
-          disabled={readOnly || generating}
+          disabled={readOnly || generating || saving}
           placeholder={t("profile.ai.placeholder")}
         />
         <Button
           variant="primary"
           loading={generating}
-          disabled={readOnly || !sentence.trim()}
+          disabled={readOnly || saving || !sentence.trim()}
           onClick={() => void generate()}
         >
           <Sparkles size={14} aria-hidden />
           {t("profile.ai.generate")}
         </Button>
       </div>
-      {genError && <p className="mt-2 text-12 text-danger">{genError}</p>}
+      {genError && <p role="alert" className="mt-2 text-12 text-danger">{genError}</p>}
+      {candidate && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <p role="status" className="text-13 text-ink-2">{t("profile.draft.keepEdits")}</p>
+          <Button size="sm" disabled={readOnly || saving} onClick={() => applyDraft(candidate)}>
+            {t("profile.draft.apply")}
+          </Button>
+        </div>
+      )}
     </section>
   );
 
@@ -705,7 +802,11 @@ export default function ProfileView() {
             : t(profilePresentation(profile.source).description)
         }
         actions={
-          !onboarding && !editing ? (
+          onboarding ? (
+            <Button size="sm" variant="ghost" disabled={readOnly || saving} onClick={skipProfile}>
+              {t("profile.form.skip")}
+            </Button>
+          ) : !editing ? (
             <Button size="sm" disabled={readOnly} onClick={() => setEditing(true)}>
               <Pencil size={13} aria-hidden />
               {t("profile.action.edit")}
@@ -713,6 +814,8 @@ export default function ProfileView() {
           ) : undefined
         }
       />
+
+      {readOnly && <Callout tone="info">{t("profile.snapshot")}</Callout>}
 
       {/* Identity: the avatar letter tile, display_name, the mono id, the synthetic stamp. */}
       <section className="flex flex-wrap items-center gap-4">
@@ -724,7 +827,9 @@ export default function ProfileView() {
         </span>
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 className="font-serif text-24 text-balance text-ink">{profile.display_name}</h2>
+            <h2 ref={profileHeading} tabIndex={-1} className="font-serif text-24 text-balance text-ink outline-none">
+              {profile.display_name}
+            </h2>
             {/* Only an explicitly mock profile is synthetic. Unknown is not invented. */}
             {profilePresentation(profile.source).synthetic && <Stamp tone="neutral">SYNTHETIC</Stamp>}
           </div>
@@ -751,16 +856,17 @@ export default function ProfileView() {
               uid={currentUser}
               seed={draft?.profile ?? profile}
               disabled={readOnly}
+              saving={saving}
+              onSaving={trackSave}
+              onEdit={() => { formEdited.current = true; }}
+              canSave={canEdit}
               onSaved={(saved) => {
                 setProfile(currentUser, saved);
-                setDraft(null);
-                finishProfileCreation(true);
+                finishProfileCreation(currentUser, true);
               }}
-              onCancel={() => {
-                setDraft(null);
-                finishProfileCreation(false);
-              }}
+              onCancel={skipProfile}
               cancelLabel={t("profile.form.skip")}
+              cancelDisabled={readOnly}
             />
           </section>
         </>
@@ -771,11 +877,15 @@ export default function ProfileView() {
             uid={currentUser}
             seed={profile}
             disabled={readOnly}
+            saving={saving}
+            onSaving={trackSave}
+            canSave={canEdit}
+            focusName
             onSaved={(saved) => {
               setProfile(currentUser, saved);
-              setEditing(false);
+              closeEditor();
             }}
-            onCancel={() => setEditing(false)}
+            onCancel={closeEditor}
           />
         </section>
       ) : (

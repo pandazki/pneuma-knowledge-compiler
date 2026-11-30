@@ -451,7 +451,7 @@ interface AppState {
    */
   createUser: (uid: string) => void;
   /** Leave new-profile onboarding and continue to the first-source import step. */
-  finishProfileCreation: (saved: boolean) => void;
+  finishProfileCreation: (uid: string, saved: boolean) => void;
   /** open the global source galley sheet on a source (+ optional block range), in place —
    * no view switch: a citation is a footnote to follow, not a navigation. */
   focusSource: (sourceId: string, range?: { start: number; end: number } | null) => void;
@@ -823,6 +823,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   setProfile: (uid, profile) => {
+    if (get().currentUser === uid) profileToken += 1;
     set((s) => ({
       users: withCurrent(s.users, uid),
       currentProfile: uid === s.currentUser ? profile : s.currentProfile,
@@ -842,7 +843,9 @@ export const useApp = create<AppState>((set, get) => ({
       todo.map(async (id) => {
         try {
           const profile = await getUserProfile(id);
-          set((s) => ({ profileNames: { ...s.profileNames, [id]: profile.display_name } }));
+          set((s) => id in s.profileNames
+            ? s
+            : { profileNames: { ...s.profileNames, [id]: profile.display_name } });
         } finally {
           namesInFlight.delete(id);
         }
@@ -1162,7 +1165,9 @@ export const useApp = create<AppState>((set, get) => ({
     writeHash("profile", null);
   },
 
-  finishProfileCreation: (saved) => {
+  finishProfileCreation: (uid, saved) => {
+    const state = get();
+    if (state.currentUser !== uid || state.profileOnboardingUser !== uid || state.view !== "profile") return;
     set({
       profileOnboardingUser: null,
       view: "ingest",

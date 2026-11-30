@@ -6,7 +6,13 @@ import { transformWithEsbuild } from "vite";
 const url = new URL("../src/lib/collection.ts", import.meta.url);
 const source = await readFile(url, "utf8");
 const transformed = await transformWithEsbuild(source, url.pathname, { loader: "ts", format: "esm", target: "es2022" });
-const { collectionReadOnly, collectionScope, scopeDraft, invitationStatus } = await import(
+const {
+  collectionReadOnly,
+  collectionScope,
+  hasRelativeRemotePaths,
+  scopeDraft,
+  invitationStatus,
+} = await import(
   `data:text/javascript;base64,${Buffer.from(transformed.code).toString("base64")}`,
 );
 
@@ -63,4 +69,12 @@ test("server redemption and revocation win over the browser expiry clock", () =>
   const now = Date.parse("2026-09-07T12:00:00Z");
   assert.equal(invitationStatus({ status: "redeemed", expires_at: expired }, now), "redeemed");
   assert.equal(invitationStatus({ status: "revoked", expires_at: expired }, now), "revoked");
+});
+
+test("remote invitations require exact, absolute target paths", () => {
+  const selected = { ...scopeDraft(), allProjects: false };
+  assert.equal(hasRelativeRemotePaths({ ...selected, projects: "/project/one\n relative " }), true);
+  assert.equal(hasRelativeRemotePaths({ ...selected, projects: " /project/one\n\n/project/two" }), false);
+  assert.equal(hasRelativeRemotePaths({ ...scopeDraft(), projects: "unused/relative-draft" }), false);
+  assert.equal(collectionScope({ ...selected, projects: "/project/one\0" }), null);
 });

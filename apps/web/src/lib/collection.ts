@@ -104,13 +104,21 @@ export function collectionScope(draft: CollectionScopeDraft): CollectionScope | 
   const projects = draft.allProjects
     ? ["all"]
     : [...new Set(draft.projects.split("\n").map((path) => path.trim()).filter(Boolean))];
-  if (projects.length === 0 || draft.harnesses.length === 0) return null;
+  if (projects.length === 0 || projects.length > 100 || draft.harnesses.length === 0) return null;
+  if (projects.some((path) => path.includes("\0"))) return null;
   if (!draft.allProjects && projects.includes("all")) return null;
   const since = draft.since ? `${draft.since}T00:00:00.000Z` : null;
   if (since && (Number.isNaN(Date.parse(since)) || new Date(since).toISOString() !== since)) {
     return null;
   }
   return { projects, harnesses: [...draft.harnesses], since };
+}
+
+/** Remote collectors accept exact absolute paths on the target machine. */
+export function hasRelativeRemotePaths(draft: CollectionScopeDraft): boolean {
+  return !draft.allProjects && draft.projects.split("\n")
+    .map((path) => path.trim())
+    .some((path) => path !== "" && !path.startsWith("/"));
 }
 
 /** Server redemption/revocation wins over this browser's expiry clock. */

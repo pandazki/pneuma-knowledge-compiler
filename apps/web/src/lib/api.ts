@@ -270,10 +270,15 @@ export function putUserProfile(userId: string, patch: UserProfilePatch): Promise
  * (mirroring the deterministic random fill). Pass a userId to pin the id already typed;
  * otherwise the service derives one from the persona.
  */
-export function generateProfile(sentence: string, userId?: string): Promise<UserProfile> {
+export function generateProfile(
+  sentence: string,
+  userId?: string,
+  signal?: AbortSignal,
+): Promise<UserProfile> {
   return req<UserProfile>("/v1/profile/generate", {
     method: "POST",
     body: JSON.stringify({ sentence, user_id: userId ?? null }),
+    signal,
   });
 }
 

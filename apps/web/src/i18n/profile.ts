@@ -43,6 +43,9 @@ export const profile = defineMessages({
     "profile.source.legend": "（unstated = 未声明，user = 用户填写，mock = 合成示例）",
 
     "profile.action.edit": "编辑画像",
+    "profile.snapshot": "当前正在浏览快照。切换到 HEAD 后可编辑当前画像。",
+    "profile.draft.keepEdits": "草稿已生成，当前填写内容已保留。你可以用草稿替换表单。",
+    "profile.draft.apply": "应用生成的草稿",
     "profile.section.edit": "编辑画像",
     "profile.section.core": "核心字段",
     "profile.section.confirm": "确认画像",
@@ -168,6 +171,9 @@ export const profile = defineMessages({
     "profile.source.legend": " (unstated = not declared, user = user supplied, mock = synthetic example)",
 
     "profile.action.edit": "Edit profile",
+    "profile.snapshot": "You’re viewing a snapshot. Switch to HEAD to edit the current profile.",
+    "profile.draft.keepEdits": "Your edits are still in the form. You can replace them with the generated draft.",
+    "profile.draft.apply": "Apply generated draft",
     "profile.section.edit": "Edit the profile",
     "profile.section.core": "Core fields",
     "profile.section.confirm": "Confirm the profile",
