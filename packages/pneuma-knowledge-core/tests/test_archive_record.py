@@ -795,6 +795,7 @@ def test_new_document_can_share_an_archived_subjects_name():
     )
     assert draft.documents()[record.path].body == record.body
     assert draft.documents()[MOVED.path].body == MOVED.body
+    assert run_gate(draft, SOURCES) == []
     assert draft.archive_refusals == []
 
 
