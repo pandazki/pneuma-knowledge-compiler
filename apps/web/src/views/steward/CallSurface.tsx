@@ -86,7 +86,13 @@ export function CallSurface({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const startRef = useRef<HTMLButtonElement | null>(null);
 
-  const onEvent = useCallback((event: CallEvent) => setCall((s) => reduce(s, event)), []);
+  // A retry can start and fail in one render, leaving the visible status unchanged.
+  const onEvent = useCallback((event: CallEvent) => {
+    if (event.type === "failed" || event.type === "ended") {
+      sessionRef.current = null;
+    }
+    setCall((state) => reduce(state, event));
+  }, []);
 
   const play = useCallback((stream: MediaStream) => {
     const el = audioRef.current;
@@ -110,12 +116,6 @@ export function CallSurface({
   }, [locale, onEvent, play, userId]);
 
   const hangUp = useCallback(() => sessionRef.current?.end(), []);
-
-  // A finished session is not reusable: releasing it here is what makes "call again" a NEW
-  // call rather than a second start on a peer connection that is already closed.
-  useEffect(() => {
-    if (call.status === "ended" || call.status === "failed") sessionRef.current = null;
-  }, [call.status]);
 
   // Leaving the surface ends the call. The cleanup runs on Back, on a view change and on an
   // unmount alike, which is the whole of "an in-progress call keeps running only while the
@@ -187,7 +187,7 @@ export function CallSurface({
   const controls = (
     <div className={cn("flex shrink-0 flex-col items-center gap-3 py-6", hasTranscript && "border-t border-line")}>
         {audioBlocked && (
-          <Button onClick={() => void audioRef.current?.play().then(() => setAudioBlocked(false))}>
+          <Button onClick={() => void audioRef.current?.play().then(() => setAudioBlocked(false), () => undefined)}>
             <Volume2 size={16} aria-hidden />{t("call.audioBlocked")}
           </Button>
         )}

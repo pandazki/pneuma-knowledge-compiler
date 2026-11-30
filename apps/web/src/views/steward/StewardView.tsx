@@ -74,7 +74,8 @@ export default function StewardView() {
   const [status, setStatus] = useState<StewardStatus | null>(null);
   // The call is its own feature on its own endpoint: an engine that predates it answers 404
   // and this stays null, which is the whole of "the button is not there".
-  const [callStatus, setCallStatus] = useState<CallStatus | null>(null);
+  const [callProbe, setCallProbe] = useState<{ userId: string; status: CallStatus | null } | null>(null);
+  const callStatus = callProbe && callProbe.userId === currentUser ? callProbe.status : null;
   const [callOpen, setCallOpen] = useState(false);
   const [callArmed, setCallArmed] = useState(false);
   const [socketState, setSocketState] = useState<LiveContextSocketStatus>("connecting");
@@ -103,8 +104,8 @@ export default function StewardView() {
     if (!currentUser) return;
     let live = true;
     getCallStatus(currentUser)
-      .then((s) => live && setCallStatus(s))
-      .catch(() => live && setCallStatus(null));
+      .then((status) => live && setCallProbe({ userId: currentUser, status }))
+      .catch(() => live && setCallProbe({ userId: currentUser, status: null }));
     return () => {
       live = false;
     };
@@ -221,6 +222,7 @@ export default function StewardView() {
     return (
       <div className="flex h-full min-h-0 flex-col">
         <CallSurface
+          key={currentUser}
           userId={currentUser}
           status={callStatus}
           armed={callArmed}
