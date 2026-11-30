@@ -1,19 +1,11 @@
 import { defineMessages } from "./define";
 
-/**
- * The Recall view: one query, three lanes. The lane names (`rag` / `fast` / `deep`) are the
- * machine values AND the visible labels — they read the same in both languages, which is why
- * `recall.mode.*` carries identical strings rather than nothing at all: the label still goes
- * through the dictionary, so a future language can rename it without touching the call site.
- *
- * Answer bodies, hit snippets and trail errors arrive from the service and are data — only
- * the frame around them is translated.
- */
 export const recall = defineMessages({
   zh: {
-    "recall.title": "检索 Recall",
+    "recall.editQuery": "编辑问题",
+    "recall.title": "检索与提问",
     "recall.description":
-      "同一个查询可在 rag / fast / deep 三条 lane 上重跑对比：命中账、直接作答、带核验的深查。",
+      "选择查原文或提问。回答里的引用可以直接打开。",
     "recall.descriptionShort": "rag / fast / deep 三条检索 lane。",
     // The reading room's own words for the same surface: a visitor asks a library, not a
     // retrieval pipeline. Same page, same lanes — only the frame changes with the lens.
@@ -28,9 +20,9 @@ export const recall = defineMessages({
     "recall.query.placeholderAsk": "自然语言提问，如「发布前还缺什么」",
 
     "recall.mode.aria": "检索模式",
-    "recall.mode.rag": "rag",
-    "recall.mode.fast": "fast",
-    "recall.mode.deep": "deep",
+    "recall.mode.rag": "查原文",
+    "recall.mode.fast": "快速回答",
+    "recall.mode.deep": "深入查证",
 
     "recall.action.search": "检索",
     "recall.action.stop": "停止等待",
@@ -103,11 +95,17 @@ export const recall = defineMessages({
     "recall.episodeSummaries.derived": "派生摘要 · 非逐字",
     "recall.windows.title": "原文摘录（{count}）",
     "recall.windows.description": "未编译为断言的原始内容，同样可定位回原文。",
+    "recall.intent.rag": "按词语或主题查找资料中的段落。",
+    "recall.intent.fast": "基于库中的证据回答，点引用可读原文。",
+    "recall.intent.deep": "逐步查找并核验依据，适合需要交叉比对的问题。",
+    "recall.inspection": "查看检索过程",
+    "recall.hitDetails": "匹配详情",
   },
   en: {
-    "recall.title": "Recall",
+    "recall.editQuery": "Edit question",
+    "recall.title": "Search & ask",
     "recall.description":
-      "Run one query down all three lanes — rag / fast / deep — and compare: the hit ledger, a direct answer, a deep search with every citation verified.",
+      "Search the sources or ask a question and follow its citations.",
     "recall.descriptionShort": "Three retrieval lanes: rag / fast / deep.",
     "recall.readingTitle": "Ask",
     "recall.readingDescription":
@@ -123,9 +121,9 @@ export const recall = defineMessages({
       "A question in plain language, e.g. “what is still missing before the release”",
 
     "recall.mode.aria": "Retrieval mode",
-    "recall.mode.rag": "rag",
-    "recall.mode.fast": "fast",
-    "recall.mode.deep": "deep",
+    "recall.mode.rag": "Find passages",
+    "recall.mode.fast": "Quick answer",
+    "recall.mode.deep": "Investigate",
 
     "recall.action.search": "Search",
     "recall.action.stop": "Stop waiting",
@@ -202,5 +200,10 @@ export const recall = defineMessages({
     "recall.windows.title": "Source excerpts ({count})",
     "recall.windows.description":
       "Raw content not compiled into claims; it still locates back to the original.",
+    "recall.intent.rag": "Find original passages by keyword or topic.",
+    "recall.intent.fast": "Get an answer grounded in the library, with links to its evidence.",
+    "recall.intent.deep": "Trace a question across sources and verify the evidence.",
+    "recall.inspection": "Inspect retrieval",
+    "recall.hitDetails": "Match details",
   },
 });

@@ -168,7 +168,8 @@ export function EvolveTaskDetail({
   function canDecide() {
     const state = useApp.getState();
     return !acting && !adoptionPending && detail?.status === "draft" &&
-      state.currentUser === userId && state.lens === "owner" && state.currentSnapshot == null;
+      state.currentUser === userId && state.lens === "owner" &&
+      state.currentSnapshot == null && state.currentKbSnapshot == null;
   }
 
   function openDecision(next: "adopt" | "drop") {

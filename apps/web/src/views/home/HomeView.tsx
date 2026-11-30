@@ -54,8 +54,8 @@ function HomeAbsent({ t }: { t: TFunction }) {
 function HomeBody({ home, t }: { home: HomeStatus; t: TFunction }) {
   return (
     <>
-      <MachineStatus home={home} t={t} />
       <CollectionPanel />
+      <MachineStatus home={home} t={t} />
     </>
   );
 }

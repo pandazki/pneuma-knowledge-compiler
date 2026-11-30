@@ -43,10 +43,12 @@ export default function ReviewView() {
 function ReviewReport({ currentUser }: { currentUser: string | null }) {
   const t = useT();
   const currentSnapshot = useApp((s) => s.currentSnapshot);
+  const frozen = useApp((s) => s.currentKbSnapshot != null);
+  const withoutEdition = frozen && !currentSnapshot;
   const libraryRevision = useApp((s) => s.libraryRevision);
   const setView = useApp((s) => s.setView);
   const jump = useApp((s) => s.jump);
-  const readOnly = currentSnapshot != null;
+  const readOnly = currentSnapshot != null || frozen;
 
   const [report, setReport] = useState<CheckReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -58,7 +60,7 @@ function ReviewReport({ currentUser }: { currentUser: string | null }) {
   const [enqueueError, setEnqueueError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!currentUser) {
+    if (!currentUser || withoutEdition) {
       setReport(null);
       setLoading(false);
       return;
@@ -83,7 +85,7 @@ function ReviewReport({ currentUser }: { currentUser: string | null }) {
     };
     // `libraryRevision` is the "the library moved" signal a round raises; the report is
     // derived from canonical, so it is stale the moment a round commits.
-  }, [currentUser, currentSnapshot, libraryRevision, attempt]);
+  }, [currentUser, currentSnapshot, withoutEdition, libraryRevision, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -93,7 +95,7 @@ function ReviewReport({ currentUser }: { currentUser: string | null }) {
   async function runRound() {
     const state = useApp.getState();
     if (!currentUser || state.currentUser !== currentUser || state.lens !== "owner" ||
-      state.currentSnapshot != null || enqueueing) return;
+      state.currentSnapshot != null || state.currentKbSnapshot != null || enqueueing) return;
     setEnqueueing(true);
     setEnqueueError(null);
     setEnqueued(null);
@@ -156,18 +158,20 @@ function ReviewReport({ currentUser }: { currentUser: string | null }) {
         </Callout>
       )}
 
-      {loading && (
+      {withoutEdition && <Callout tone="info">{t("review.noFrozenEdition")}</Callout>}
+
+      {loading && !withoutEdition && (
         <div aria-busy>
           <p className="text-12 text-ink-3">{t("review.loading")}</p>
           <SkeletonText className="mt-3" lines={6} />
         </div>
       )}
 
-      {error && !loading && (
+      {error && !loading && !withoutEdition && (
         <ErrorState title={t("review.error.title")} error={error} onRetry={retry} />
       )}
 
-      {report && !loading && !error && (
+      {report && !loading && !error && !withoutEdition && (
         <>
           <ReportHeader report={report} counts={counts} />
           {report.findings.length === 0 ? (
@@ -212,30 +216,32 @@ function ReportHeader({
   // has never heard of is counted and named rather than folded into "other".
   const kinds = Object.keys(counts);
   return (
-    <section className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-14 text-ink">
+    <section className="flex flex-col gap-2 border-b border-line pb-3">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h2 className="font-serif text-20 text-ink">
           {t("review.counts.findings", { count: report.findings.length })}
-        </span>
+        </h2>
         {kinds.map((kind) => (
           <span key={kind} className="text-12 text-ink-2">
             {tOr(`review.kind.${kind}`, kind)} · {counts[kind]}
           </span>
         ))}
-        <hr aria-hidden className="hidden min-w-8 flex-1 border-0 border-t border-line sm:block" />
-        <span className="flex shrink-0 items-baseline gap-2 text-12 text-ink-3">
-          <Mono>{shortSha(report.ref)}</Mono>
-          {report.read_at && <span>{t("review.readAt", { time: fmtDateTime(report.read_at) })}</span>}
-        </span>
       </div>
-      <p className="max-w-measure text-13 text-ink-2">
-        {t("review.counts.base", {
-          files: report.files,
-          subjects: report.subjects,
-          claims: report.claims,
-          edges: report.edges,
-        })}
-      </p>
+      <details className="text-13 text-ink-3">
+        <summary className="cursor-pointer">{t("review.reportDetails")}</summary>
+        <p className="mt-2 max-w-measure text-ink-2">
+          {t("review.counts.base", {
+            files: report.files,
+            subjects: report.subjects,
+            claims: report.claims,
+            edges: report.edges,
+          })}
+        </p>
+        <p className="mt-1 flex flex-wrap items-baseline gap-2 text-12">
+          <Mono title={report.ref}>{shortSha(report.ref)}</Mono>
+          {report.read_at && <span>{t("review.readAt", { time: fmtDateTime(report.read_at) })}</span>}
+        </p>
+      </details>
     </section>
   );
 }

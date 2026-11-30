@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import { loginStatus, openConsole, runAction, setLogin, type Perform } from '../lib/commands';
 import { t, type Locale, type Message } from '../lib/i18n';
@@ -30,13 +30,18 @@ export default function Settings({ state, busy, perform, locale, preference, onL
   const [key, setKey] = useState('');
   const [keyName, setKeyName] = useState('OPENROUTER_API_KEY');
   const [replacing, setReplacing] = useState(false);
+  const replaceButton = useRef<HTMLButtonElement>(null);
+  const credentialField = useRef<HTMLInputElement>(null);
   const [login, setLoginState] = useState<LoginStatus | null>(null);
   const [directory, setDirectory] = useState('');
   const directoryField = useRef<HTMLInputElement>(null);
-  const [interval, setInterval] = useState('15');
+  const savedInterval = String(state.shallow.sync_config?.interval_minutes ?? 15);
+  const [interval, setInterval] = useState(savedInterval);
+  const intervalField = useRef<HTMLInputElement>(null);
   const intervalMinutes = Number(interval);
+  const intervalDirty = interval !== savedInterval;
   const validInterval = Number.isSafeInteger(intervalMinutes) && intervalMinutes >= 1;
-  useEffect(() => { setInterval(String(state.shallow.sync_config?.interval_minutes ?? 15)); }, [state.shallow.sync_config?.interval_minutes]);
+  useEffect(() => { setInterval(savedInterval); }, [savedInterval]);
   useEffect(() => { void perform(async () => { setLoginState(await loginStatus()); }); }, [perform]);
   const deep = library ? deepLibrary(state, library) : undefined;
   const storedName = credentialName(library?.choices.embedding);
@@ -44,6 +49,7 @@ export default function Settings({ state, busy, perform, locale, preference, onL
   const loginRow = loginReadout(login);
   // A stored key is a readout, not a waiting field; the field is revealed to replace it.
   const editing = readout === 'absent' || replacing;
+  const credentialReady = state.shallow.configured && !busy && !!key.trim() && /^[A-Z][A-Z0-9_]*$/.test(keyName);
   const stamped = (deep ?? library)?.steps.credentials;
   const savedAt = typeof stamped === 'string' ? stamped : null;
   const verdict = readout === 'absent' || readout === 'unknown' ? null : t(locale, verdicts[readout]);
@@ -52,6 +58,42 @@ export default function Settings({ state, busy, perform, locale, preference, onL
   ] satisfies { value: Backend; label: string }[];
   const provenance = [savedAt ? t(locale, 'keySavedAt', { time: timeLabel(savedAt) }) : null, verdict].filter(Boolean).join(' · ');
   useEffect(() => { setKeyName(storedName); setKey(''); setReplacing(false); }, [library?.name, storedName]);
+  useLayoutEffect(() => { if (replacing) credentialField.current?.focus(); }, [replacing]);
+  const cancelCredential = () => {
+    setReplacing(false);
+    setKeyName(storedName);
+    setKey('');
+    replaceButton.current?.focus({ preventScroll: true });
+  };
+  const saveCredential = () => {
+    if (!credentialReady) return;
+    const value = key; setKey('');
+    void perform(async () => {
+      try { await runAction({ kind: 'credential', key: keyName, value }); }
+      catch (error) {
+        // The submitted value is scrubbed out of the tool's words on the Rust side,
+        // so a refusal can state its reason; only silence falls back to a generic line.
+        throw String(error ?? '').trim() || t(locale, 'keySaveFailed');
+      }
+    }, t(locale, 'keySaved')).then(saved => {
+      const active = document.activeElement;
+      const restoreFocus = active === document.body || active?.closest('#key-controls');
+      if (saved) {
+        setReplacing(false);
+        if (restoreFocus) replaceButton.current?.focus({ preventScroll: true });
+      } else if (restoreFocus) {
+        credentialField.current?.focus({ preventScroll: true });
+      }
+    });
+  };
+  const cancelInterval = () => {
+    setInterval(savedInterval);
+    intervalField.current?.focus({ preventScroll: true });
+  };
+  const saveInterval = () => {
+    if (busy || !state.shallow.configured || !validInterval || !intervalDirty) return;
+    void perform(() => runAction({ kind: 'sync_interval', minutes: intervalMinutes }), t(locale, 'intervalSaved'));
+  };
   const addDirectory = (trigger?: HTMLButtonElement) => {
     if (busy || !library || !directory.trim()) return;
     void perform(() => runAction({ kind: 'watch_add', library: library.name, path: directory }), t(locale, 'added')).then(saved => {
@@ -99,28 +141,28 @@ export default function Settings({ state, busy, perform, locale, preference, onL
         {readout !== 'absent' && <dl className="ledger"><div className="readout credential-readout">
           <dt>{t(locale, 'embeddingKey')}</dt>
           <dd className="credential-value">{readout === 'unknown' ? t(locale, 'unknown') : storedName}</dd>
-          <dd className="readout-action"><button type="button" className="action-button" aria-expanded={replacing} aria-controls="key-controls" disabled={busy}
-            onClick={() => { setReplacing(value => !value); setKeyName(storedName); setKey(''); }}>{t(locale, replacing ? 'cancel' : 'replace')}</button></dd>
+          <dd className="readout-action"><button id="replace-key" ref={replaceButton} type="button" className="action-button" aria-expanded={replacing} aria-controls="key-controls" aria-disabled={busy || undefined}
+            onClick={() => { if (!busy) replacing ? cancelCredential() : setReplacing(true); }}>{t(locale, replacing ? 'cancel' : 'replace')}</button></dd>
           {provenance && <dd className="readout-note">{provenance}</dd>}
         </div></dl>}
-        {editing && <div id="key-controls" className="key-controls">
+        {editing && <div id="key-controls" className="key-controls" onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+            event.preventDefault();
+            saveCredential();
+          }
+          if (event.key === 'Escape' && replacing) {
+            event.preventDefault();
+            if (!busy) cancelCredential();
+          }
+        }}>
           <label className={readout === 'absent' ? undefined : 'sr-only'} htmlFor="key-name">{t(locale, 'credentialName')}</label>
           <input id="key-name" aria-describedby="key-help" value={keyName} disabled={busy || !state.shallow.configured}
             onChange={event => setKeyName(event.target.value)} autoCapitalize="characters" spellCheck={false} />
           <label className="sr-only" htmlFor="embedding-key">{t(locale, 'embeddingKey')}</label>
-          <div className="input-action"><input id="embedding-key" type="password" value={key} autoComplete="new-password" autoCorrect="off" autoCapitalize="none"
-            spellCheck={false} placeholder={t(locale, 'pasteKey')} disabled={busy || !state.shallow.configured} onChange={event => setKey(event.target.value)} />
-            <button type="button" className="action-button" disabled={busy || !key.trim() || !/^[A-Z][A-Z0-9_]*$/.test(keyName)} onClick={() => {
-              const value = key; setKey('');
-              void perform(async () => {
-                try { await runAction({ kind: 'credential', key: keyName, value }); }
-                catch (error) {
-                  // The submitted value is scrubbed out of the tool's words on the Rust side,
-                  // so a refusal can state its reason; only silence falls back to a generic line.
-                  throw String(error ?? '').trim() || t(locale, 'keySaveFailed');
-                }
-              }, t(locale, 'keySaved')).then(saved => { if (saved) setReplacing(false); });
-            }}>{t(locale, 'save')}</button></div>
+          <div className="input-action"><input id="embedding-key" ref={credentialField} type="password" value={key} autoComplete="new-password" autoCorrect="off" autoCapitalize="none"
+            spellCheck={false} placeholder={t(locale, 'pasteKey')} disabled={!state.shallow.configured} readOnly={busy} onChange={event => setKey(event.target.value)} />
+            <button type="button" className="action-button" disabled={!credentialReady} onClick={saveCredential}>{t(locale, 'save')}</button></div>
           <p id="key-help" className="muted setting-help">{t(locale, 'keyHelp')}</p>
         </div>}
         <SettingRow id="semantic" label={t(locale, 'semantic')}>
@@ -158,17 +200,26 @@ export default function Settings({ state, busy, perform, locale, preference, onL
             <button type="button" className="interval-step" aria-label={t(locale, 'decreaseInterval')} aria-controls="sync-interval"
               disabled={busy || !state.shallow.configured || !validInterval || intervalMinutes <= 1}
               onClick={() => setInterval(String(intervalMinutes - 1))}>−</button>
-            <span className="interval-value"><input id="sync-interval" type="number" min="1" step="1" value={interval}
-              aria-describedby="interval-unit interval-help" disabled={busy || !state.shallow.configured} onChange={event => setInterval(event.target.value)} />
+            <span className="interval-value"><input id="sync-interval" ref={intervalField} type="number" min="1" step="1" value={interval}
+              aria-describedby="interval-unit interval-help" disabled={!state.shallow.configured} readOnly={busy} onChange={event => setInterval(event.target.value)}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'Enter') { event.preventDefault(); saveInterval(); }
+                if (event.key === 'Escape' && intervalDirty) { event.preventDefault(); if (!busy) cancelInterval(); }
+              }} />
               <span id="interval-unit">{t(locale, 'minuteUnit')}</span></span>
             <button type="button" className="interval-step" aria-label={t(locale, 'increaseInterval')} aria-controls="sync-interval"
               disabled={busy || !state.shallow.configured || !validInterval || intervalMinutes >= Number.MAX_SAFE_INTEGER}
               onClick={() => setInterval(String(intervalMinutes + 1))}>+</button>
-            <button type="button" className="action-button" disabled={busy || !state.shallow.configured || !validInterval} onClick={() => void perform(
-              () => runAction({ kind: 'sync_interval', minutes: intervalMinutes }), t(locale, 'intervalSaved'))}>{t(locale, 'save')}</button>
+
           </div>
         </SettingRow>
         <p id="interval-help" className="muted setting-help">{t(locale, 'intervalHelp')}</p>
+        {intervalDirty && <div className="settings-draft-actions">
+          <button type="button" className="action-button" disabled={busy} onClick={cancelInterval}>{t(locale, 'cancel')}</button>
+          <button type="button" className="action-button accent-button" disabled={busy || !state.shallow.configured || !validInterval}
+            onClick={() => { intervalField.current?.focus({ preventScroll: true }); saveInterval(); }}>{t(locale, 'save')}</button>
+        </div>}
       </section>
 
       <section className="setting-group" aria-labelledby="directories-heading">

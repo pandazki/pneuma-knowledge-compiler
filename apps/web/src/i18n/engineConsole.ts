@@ -7,6 +7,9 @@ import { defineMessages } from "./define";
  */
 export const engineConsole = defineMessages({
   zh: {
+    "engineConsole.workspace.title": "引擎配置",
+    "engineConsole.workspace.intro": "查看当前生效的配置，按阶段调整，再审阅草稿。",
+    "engineConsole.workspace.pipeline": "查看流水线和访问路径",
     "engineConsole.title": "引擎控制台",
     "engineConsole.description":
       "一台可检查、可调试、可版本化的知识编译引擎。拖动画布，选择阶段开始检查。",
@@ -286,6 +289,9 @@ export const engineConsole = defineMessages({
     "engineConsole.version.cleanShort": "引擎目录与 HEAD 一致",
   },
   en: {
+    "engineConsole.workspace.title": "Engine configuration",
+    "engineConsole.workspace.intro": "See what is active, adjust the stage that owns it, and review your draft before applying.",
+    "engineConsole.workspace.pipeline": "Explore the pipeline and access paths",
     "engineConsole.title": "Engine Console",
     "engineConsole.description":
       "An inspectable, tunable, versioned knowledge compiler. Pan the canvas and select a stage to inspect it.",

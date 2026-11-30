@@ -33,10 +33,10 @@ function freezeMoment(iso: string | null): string {
  */
 export function SnapshotPicker() {
   const user = useApp((s) => s.currentUser);
-  return <SnapshotMenu key={user} />;
+  return <SnapshotMenu key={user} user={user} />;
 }
 
-function SnapshotMenu() {
+function SnapshotMenu({ user }: { user: string | null }) {
   const t = useT();
   const [target, setTarget] = useState<{ id: string; label: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -130,18 +130,11 @@ function SnapshotMenu() {
     ),
   ];
 
-  const empty =
-    snapshots.length === 0 &&
-    snapshotTotal === 0 &&
-    kbSnapshots.length === 0 &&
-    currentSnapshot == null &&
-    !error;
   const initialLoading = loading && snapshots.length === 0;
   const loaded = Math.min(snapshots.length, snapshotTotal);
 
   const onChange = (value: string) => {
     if (value === HEAD) {
-      setKbSnapshot(null);
       setSnapshot(null);
       return;
     }
@@ -257,14 +250,8 @@ function SnapshotMenu() {
         filterPlaceholder={t("nav.snapshot.filterPlaceholder")}
         emptyText={t("nav.snapshot.empty")}
         footer={footer}
-        disabled={empty || initialLoading}
-        disabledNote={
-          initialLoading
-            ? t("nav.snapshot.loadingNote")
-            : empty
-              ? t("nav.snapshot.noneNote")
-              : undefined
-        }
+        disabled={!user || initialLoading}
+        disabledNote={initialLoading ? t("nav.snapshot.loadingNote") : undefined}
       />
       <Dialog
         open={target !== null}

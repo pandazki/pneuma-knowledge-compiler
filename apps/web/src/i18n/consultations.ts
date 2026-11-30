@@ -100,6 +100,7 @@ export const consultations = defineMessages({
 
     "consultations.detail.select": "选一条咨询来读它的证据链。",
     "consultations.detail.title": "咨询详情",
+    "consultations.detail.technical": "记录详情",
     "consultations.counts": "递交 {handed} 条 · 引用 {cited} 条",
     "consultations.directCount": "其中 {count} 条直接引用",
     "consultations.detail.answer": "答案",
@@ -198,6 +199,7 @@ export const consultations = defineMessages({
 
     "consultations.detail.select": "Pick a consultation to read its evidence chain.",
     "consultations.detail.title": "Consultation detail",
+    "consultations.detail.technical": "Record details",
     "consultations.counts": "{handed} handed · {cited} cited",
     "consultations.directCount": "{count} direct",
     "consultations.detail.answer": "Answer",

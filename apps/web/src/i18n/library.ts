@@ -13,11 +13,16 @@ export const library = defineMessages({
     "library.descriptionShort": "编译产出的正本文档：版样、断言（claim）锚点、脚注引用。",
 
     "library.empty.title": "还没有正本",
+    "library.empty.snapshotTitle": "此快照没有知识文档",
+    "library.empty.snapshotDescription": "快照仍可保留来源。切换到当前知识库可浏览最新文档。",
     "library.empty.description":
       "这个知识库尚未编译出正本文档——先去「导入」添加来源，再在「工序」里编译。",
     "library.empty.action": "去导入",
 
     "library.toc.aria": "文档目录",
+    "library.toc.browse": "浏览文档",
+    "library.proof.sections": "文内导航",
+    "library.proof.details": "文档信息",
     "library.toc.count": "目录 · {count} 篇",
     "library.toc.expandDir": "展开 {name} · {count} 篇",
     "library.toc.collapseDir": "折叠 {name} · {count} 篇",
@@ -40,7 +45,7 @@ export const library = defineMessages({
     "library.neighborhood.more": "同向另有 {count} 句",
     "library.neighborhood.volume": "写在已结卷 {name}",
 
-    "library.overview.title": "总览与信息",
+    "library.overview.title": "总览",
     "library.overview.note":
       "这份文档当前的画像：由编译整体重写，每一句都落在下面账本里的断言上。",
     "library.overview.definition": "定义",
@@ -52,7 +57,7 @@ export const library = defineMessages({
     // 已结卷在磁盘上带着历史拼写 `archived_from` / `type: archive`——键不改，读给人看的词按裁定来。
     "library.frontmatter.volumeOf": "所属当前卷",
     "library.frontmatter.closedVolume": "已结卷",
-    "library.body.title": "正文",
+    "library.body.title": "断言",
     "library.body.locateClaim": "定位断言 {anchor}",
 
     "library.supersession.aria": "正文视图：当前 / 历史",
@@ -79,11 +84,16 @@ export const library = defineMessages({
       "The canonical documents the compiler produced: serif proofs, claim anchors, footnote citations.",
 
     "library.empty.title": "No canonical knowledge yet",
+    "library.empty.snapshotTitle": "No documents in this snapshot",
+    "library.empty.snapshotDescription": "This snapshot can still contain sources. Switch to the current library to browse the latest documents.",
     "library.empty.description":
       "This knowledge base has not compiled a canonical document yet — add a source through Ingest, then compile it in Process.",
     "library.empty.action": "Go to Ingest",
 
     "library.toc.aria": "Document contents",
+    "library.toc.browse": "Browse documents",
+    "library.proof.sections": "On this page",
+    "library.proof.details": "Document details",
     "library.toc.count": "Contents · {count} document{count||s}",
     "library.toc.expandDir": "Expand {name} · {count} document{count||s}",
     "library.toc.collapseDir": "Collapse {name} · {count} document{count||s}",
@@ -108,7 +118,7 @@ export const library = defineMessages({
     "library.neighborhood.more": "{count} further sentence{count||s} the same way",
     "library.neighborhood.volume": "written in closed volume {name}",
 
-    "library.overview.title": "Overview & facts",
+    "library.overview.title": "Overview",
     "library.overview.note":
       "The document's current picture, rewritten whole by a compile — every sentence rests on a claim in the ledger below.",
     "library.overview.definition": "Definition",
@@ -121,7 +131,7 @@ export const library = defineMessages({
     // The keys stay; the words a reader sees are the ones the design decided on.
     "library.frontmatter.volumeOf": "Closed volume of",
     "library.frontmatter.closedVolume": "closed volume",
-    "library.body.title": "Body",
+    "library.body.title": "Claims",
     "library.body.locateClaim": "Locate claim {anchor}",
 
     "library.supersession.aria": "Body view: current or history",

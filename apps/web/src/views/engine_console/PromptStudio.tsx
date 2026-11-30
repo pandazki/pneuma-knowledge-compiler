@@ -49,7 +49,7 @@ import { SegmentedControl } from "@/ui/SegmentedControl";
 import { Skeleton, SkeletonText } from "@/ui/Skeleton";
 import { TextArea } from "@/ui/TextArea";
 import { EffectBadge, OriginBadge } from "./badges";
-import { EngineSelect } from "./EngineSelect";
+import { Select } from "@/ui/Select";
 
 // Mirrors the compact layout in engineConsole.css.
 const COMPACT_STUDIO_QUERY = "(width < 80rem)";
@@ -293,23 +293,23 @@ export function PromptStudio({
       ) : (
         <div className="prompt-studio__grid">
           <div className="prompt-studio__compact-navigation">
-            <EngineSelect
+            <Select
+              wrapperClassName="engine-surface-picker"
               label={t("engineConsole.studio.surfaces")}
-              value={selectedSurface?.id ?? ""}
-              onChange={(event) => {
-                const surface = surfaceById.get(event.target.value);
+              value={selectedSurface?.id ?? null}
+              onChange={(value) => {
+                const surface = surfaceById.get(value);
                 if (surface) selectSurface(surface);
                 setMobilePane("preview");
               }}
-            >
-              {groups.map((group) => (
-                <optgroup key={group.group} label={tOr(`engineConsole.studio.group.${group.group}`, group.group)}>
-                  {group.surfaces.map((surface) => (
-                    <option key={surface.id} value={surface.id}>{pickLocalized(surface.title, locale)}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </EngineSelect>
+              options={groups.map((group) => ({
+                group: group.group,
+                label: tOr(`engineConsole.studio.group.${group.group}`, group.group),
+                options: group.surfaces.map((surface) => ({
+                  value: surface.id, label: pickLocalized(surface.title, locale),
+                })),
+              }))}
+            />
             <SegmentedControl
               aria-label={t("engineConsole.studio.pane")}
               value={mobilePane}
@@ -583,15 +583,14 @@ export function PromptStudio({
           >
             {selectedSurface && selectedSurface.segments.length > 1 && (
               <div className="prompt-studio__compact-clause">
-                <EngineSelect
+                <Select
                   label={t("engineConsole.studio.clausePicker")}
-                  value={selectedSegment?.key ?? ""}
-                  onChange={(event) => setSelectedSegmentKey(event.target.value)}
-                >
-                  {selectedSurface.segments.map((segment) => (
-                    <option key={segment.key} value={segment.key}>{promptSegmentLabel(segment, locale, t)}</option>
-                  ))}
-                </EngineSelect>
+                  value={selectedSegment?.key ?? null}
+                  onChange={setSelectedSegmentKey}
+                  options={selectedSurface.segments.map((segment) => ({
+                    value: segment.key, label: promptSegmentLabel(segment, locale, t),
+                  }))}
+                />
               </div>
             )}
             {selectedSurface && selectedSegment && (

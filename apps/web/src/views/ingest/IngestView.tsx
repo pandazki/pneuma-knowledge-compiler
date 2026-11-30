@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Braces, Plus, Trash2, UserRound } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, Braces, ChevronDown, FileText, MessageSquare, Plus, Trash2, UserRound } from "lucide-react";
 import {
   getIntakeArchetypes,
   ingestDocument,
@@ -7,7 +7,6 @@ import {
   previewDocument,
   type DocumentBody,
   type DocumentPreview,
-  type IngestResult,
   type IntakeArchetype,
   type OfficialImportResult,
 } from "@/lib/api";
@@ -19,12 +18,18 @@ import { EmptyState } from "@/ui/EmptyState";
 import { FilePicker } from "@/ui/FilePicker";
 import { Mono } from "@/ui/Mono";
 import { RadioGroup } from "@/ui/RadioGroup";
-import { SectionRule } from "@/ui/SectionRule";
 import { Select } from "@/ui/Select";
-import { Tabs } from "@/ui/Tabs";
 import { TextArea } from "@/ui/TextArea";
 import { TextField } from "@/ui/TextField";
 import { PageHeader } from "@/components/PageHeader";
+import "./IngestView.css";
+import {
+  useIntakeDraft,
+  useIntakeDrafts,
+  type DocumentDraft,
+  type DocumentReceipt,
+  type IntakeChoice,
+} from "./intakeDrafts";
 import {
   buildOwnerStatementPayload,
   emptyOwnerTurn,
@@ -49,68 +54,181 @@ const AUTO = "__auto__";
 const TREATMENTS = ["full", "distill", "card", "none"];
 const SEMANTICS = ["full", "summary", "none"];
 
+type IntakeSession = { currentUser: string; identityEpoch: number };
+
+function canWriteIntake(session: IntakeSession) {
+  const state = useApp.getState();
+  return state.currentUser === session.currentUser && state.identityEpoch === session.identityEpoch &&
+    state.view === "ingest" && state.lens === "owner" &&
+    state.currentSnapshot == null && state.currentKbSnapshot == null;
+}
+
 export default function IngestView() {
   const t = useT();
   const currentUser = useApp((s) => s.currentUser);
-  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
-  const [tab, setTab] = useState("official");
-
+  const identityEpoch = useApp((s) => s.identityEpoch);
+  const profile = useApp((s) => s.currentProfile);
+  const readOnly = useApp((s) => s.lens !== "owner" || s.currentSnapshot != null || s.currentKbSnapshot != null);
   if (!currentUser) {
+    return <EmptyState icon={UserRound} title={t("ingest.noUser.title")} description={t("ingest.noUser.description")} />;
+  }
+  const destination = profile?.display_name || currentUser;
+  return (
+    <div className="intake-workspace">
+      <PageHeader title={t("ingest.pageTitle")} description={t("ingest.destination", { name: destination })} />
+      {readOnly
+        ? <Callout tone="info" title={t("ingest.readOnly.title")}>{t("ingest.readOnly.body")}</Callout>
+        : <IntakeWorkspace key={identityEpoch} currentUser={currentUser} identityEpoch={identityEpoch} />}
+    </div>
+  );
+}
+
+function IntakeWorkspace(session: IntakeSession) {
+  const t = useT();
+  const choice = useIntakeDrafts((state) => state.choice);
+  const sending = useIntakeDrafts((state) => choice != null && Boolean(state.sending[choice]));
+  const [visited, setVisited] = useState<IntakeChoice[]>(() => choice ? [choice] : []);
+  const picker = useRef<HTMLDivElement>(null);
+  const editors = useRef<HTMLDivElement>(null);
+  const previous = useRef<IntakeChoice | null>(null);
+  const changing = useRef(choice !== null);
+
+  function choose(next: IntakeChoice) {
+    if (!canWriteIntake(session)) return;
+    changing.current = true;
+    setVisited((items) => items.includes(next) ? items : [...items, next]);
+    useIntakeDrafts.setState({ choice: next });
+  }
+
+  function chooseAgain() {
+    if (!canWriteIntake(session)) return;
+    previous.current = choice;
+    changing.current = true;
+    useIntakeDrafts.setState({ choice: null });
+  }
+
+  useEffect(() => {
+    if (!changing.current) return;
+    changing.current = false;
+    if (choice) editors.current?.querySelector<HTMLElement>(".intake-editor:not([hidden]) h2")?.focus();
+    else picker.current?.querySelector<HTMLElement>(`[data-intake-choice="${previous.current}"]`)?.focus();
+  }, [choice]);
+
+  const label = (kind: IntakeChoice) => {
+    if (kind === "document") return t("ingest.tabs.document");
+    if (kind === "owner") return t("ingest.tabs.owner");
+    const option = OFFICIAL_SOURCE_OPTIONS.find((item) => item.kind === kind);
+    return option ? t(option.labelKey) : kind;
+  };
+
+  function choiceButton(kind: IntakeChoice, description: string, icon: ReactNode) {
     return (
-      <EmptyState
-        icon={UserRound}
-        title={t("ingest.noUser.title")}
-        description={t("ingest.noUser.description")}
-      />
+      <button
+        key={kind}
+        type="button"
+        className="intake-choice"
+        data-intake-choice={kind}
+        onClick={() => choose(kind)}
+      >
+        <span className="intake-choice-icon" aria-hidden>{icon}</span>
+        <span className="intake-choice-text">
+          <strong>{label(kind)}</strong>
+          <span>{description}</span>
+          <IntakeDraftFlag kind={kind} />
+        </span>
+        <ArrowRight className="intake-choice-arrow" size={16} aria-hidden />
+      </button>
     );
   }
 
   return (
-    <div className="flex max-w-measure flex-col gap-6">
-      <PageHeader title={t("ingest.pageTitle")} description={t("ingest.pageDescription")} />
-      {readOnly && (
-        <Callout tone="info" title={t("ingest.readOnly.title")}>
-          {t("ingest.readOnly.body")}
-        </Callout>
-      )}
-      <Tabs
-        aria-label={t("ingest.tabs.aria")}
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          {
-            value: "official",
-            label: t("ingest.tabs.official"),
-            panel: <OfficialSourceTab key={currentUser} readOnly={readOnly} />,
-          },
-          {
-            value: "document",
-            label: t("ingest.tabs.document"),
-            panel: <DocumentTab key={currentUser} currentUser={currentUser} readOnly={readOnly} />,
-          },
-          {
-            value: "owner",
-            label: t("ingest.tabs.owner"),
-            panel: <OwnerStatementTab key={currentUser} readOnly={readOnly} />,
-          },
-        ]}
-      />
-    </div>
+    <>
+      <div ref={picker} hidden={choice !== null} className="intake-picker">
+        <section aria-labelledby="intake-choose-material">
+          <h2 id="intake-choose-material">{t("ingest.choice.heading")}</h2>
+          <div className="intake-direct-choices">
+            {choiceButton("document", t("ingest.choice.document"), <FileText size={20} />)}
+            {choiceButton("owner", t("ingest.choice.owner"), <MessageSquare size={20} />)}
+          </div>
+        </section>
+        <section aria-labelledby="intake-choose-contract">
+          <h2 id="intake-choose-contract">{t("ingest.choice.contracts")}</h2>
+          <p className="intake-choice-note">{t("ingest.choice.contractsHint")}</p>
+          <div className="intake-contract-choices">
+            {OFFICIAL_SOURCE_OPTIONS.map((option) => choiceButton(option.kind, t(option.descriptionKey), <Braces size={17} />))}
+          </div>
+        </section>
+      </div>
+      <div ref={editors} hidden={choice === null} className="intake-editors">
+        <div className="intake-back">
+          <Button variant="ghost" size="sm" onClick={chooseAgain}>
+            <ArrowLeft size={15} aria-hidden />{t("ingest.choice.change")}
+          </Button>
+        </div>
+        {sending && <p role="status" className="text-13 text-ink-2">{t("ingest.action.sending")}</p>}
+        {visited.map((kind) => {
+          return (
+            <div key={kind} className="intake-editor" hidden={choice !== kind}>
+              {kind === "document" ? <DocumentTab session={session} />
+                : kind === "owner" ? <OwnerStatementTab session={session} />
+                : <OfficialSourceTab session={session} initialKind={kind} />}
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
+}
+
+function IntakeDraftFlag({ kind }: { kind: IntakeChoice }) {
+  const t = useT();
+  const dirty = useIntakeDrafts((state) => {
+    const draft = state.drafts[kind];
+    if (!draft || draft.receipt) return false;
+    if ("turns" in draft) return draft.turns.some((turn) => turn.text.trim());
+    if ("raw" in draft) return Boolean(draft.raw.trim());
+    return Boolean(draft.title.trim() || draft.text.trim());
+  });
+  return dirty ? <span className="intake-draft">{t("ingest.choice.draft")}</span> : null;
+}
+
+function IntakeHeading({ title, hint, children }: { title: string; hint?: string; children?: ReactNode }) {
+  return <header className="intake-heading">
+    <h2 tabIndex={-1}>{title}</h2>
+    {hint && <p>{hint}</p>}
+    {children}
+  </header>;
+}
+
+function restoreEditorFocus(trigger: HTMLElement) {
+  const editor = trigger.closest(".intake-editor");
+  requestAnimationFrame(() => editor?.querySelector<HTMLElement>("h2")?.focus());
+}
+
+function IntakeDetails({ title, children }: { title: string; children: ReactNode }) {
+  return <details className="intake-details">
+    <summary>{title}<ChevronDown size={15} aria-hidden /></summary>
+    <div className="intake-details-body">{children}</div>
+  </details>;
 }
 
 function OfficialImportResultCallout({ result }: { result: OfficialImportResult }) {
   const t = useT();
   const focusSource = useApp((s) => s.focusSource);
   const deduplicated = result.sources.filter((source) => source.deduplicated).length;
+  const receipt = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) receipt.current?.focus();
+  }, []);
   return (
+    <div ref={receipt} tabIndex={-1} role="status">
     <Callout
       tone="notice"
       title={t("ingest.official.result.title", { count: result.sources.length })}
     >
       <div className="flex min-w-0 flex-col gap-2">
         <p>
-          contract <Mono>{result.contract_schema}</Mono>
+          {t("ingest.label.contract")} <Mono>{result.contract_schema}</Mono>
           {deduplicated > 0 && (
             <>
               {" "}
@@ -143,6 +261,7 @@ function OfficialImportResultCallout({ result }: { result: OfficialImportResult 
         </ol>
       </div>
     </Callout>
+    </div>
   );
 }
 
@@ -157,48 +276,64 @@ function OfficialImportResultCallout({ result }: { result: OfficialImportResult 
  * knowledge only by riding an ordinary compile through the citation gate, exactly as an
  * email would.
  */
-function OwnerStatementTab({ readOnly }: { readOnly: boolean }) {
+function OwnerStatementTab({ session }: { session: IntakeSession }) {
   const t = useT();
-  const currentUser = useApp((s) => s.currentUser);
+  const { currentUser, identityEpoch } = session;
   const loadUsers = useApp((s) => s.loadUsers);
-  const [turns, setTurns] = useState<OwnerTurnDraft[]>(() => [emptyOwnerTurn()]);
-  const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<OfficialImportResult | null>(null);
+  const {
+    draft: { turns, receipt: result },
+    update,
+    sending: submitting,
+    startSending,
+    finishSending,
+  } = useIntakeDraft("owner", identityEpoch, () => ({
+    turns: [emptyOwnerTurn()],
+    receipt: null,
+  }));
   const [error, setError] = useState<string | null>(null);
-  const canEdit = !readOnly && !submitting;
+  const [reviewed, setReviewed] = useState<Record<string, unknown> | null>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const canEdit = !submitting;
+  useEffect(() => {
+    if (reviewed) reviewHeading.current?.focus();
+  }, [reviewed]);
 
   function patch(index: number, next: Partial<OwnerTurnDraft>) {
-    setTurns((prior) =>
-      prior.map((turn, i) => (i === index ? { ...turn, ...next } : turn)),
-    );
+    update((draft) => ({
+      turns: draft.turns.map((turn, i) => (i === index ? { ...turn, ...next } : turn)),
+      receipt: null,
+    }));
     setError(null);
-    setResult(null);
   }
 
-  async function onImport() {
-    if (!currentUser) return;
+  function prepareReview() {
+    if (!canWriteIntake(session)) return;
     setError(null);
-    setResult(null);
-    let payload: Record<string, unknown>;
     try {
-      payload = buildOwnerStatementPayload(
+      setReviewed(buildOwnerStatementPayload(
         turns,
         { ownerId: currentUser, dialogueId: mintDialogueId() },
         { t },
-      );
+      ));
     } catch (caught) {
       setError((caught as Error).message);
-      return;
     }
-    setSubmitting(true);
+  }
+
+  async function onImport() {
+    if (!reviewed || !canWriteIntake(session) || !startSending()) return;
+    setError(null);
     try {
-      setResult(await importOfficialSource(currentUser, payload));
-      setTurns([emptyOwnerTurn()]);
-      void loadUsers();
+      const receipt = await importOfficialSource(currentUser, reviewed);
+      update({ receipt, turns: [emptyOwnerTurn()] });
+      if (canWriteIntake(session)) {
+        setReviewed(null);
+        void loadUsers();
+      }
     } catch (caught) {
-      setError((caught as Error).message);
+      if (canWriteIntake(session)) setError((caught as Error).message);
     } finally {
-      setSubmitting(false);
+      finishSending();
     }
   }
 
@@ -209,17 +344,24 @@ function OwnerStatementTab({ readOnly }: { readOnly: boolean }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <p className="max-w-measure text-13 leading-relaxed text-ink-2">
-        {t("ingest.owner.description")}
-      </p>
+      <IntakeHeading title={t("ingest.tabs.owner")} hint={t("ingest.choice.owner")} />
 
-      <section className="flex flex-col gap-4">
-        <SectionRule no={1} title={t("ingest.owner.step1")} />
+      {!reviewed && !result && <section className="flex flex-col gap-4">
         {turns.map((turn, index) => (
-          <div
-            key={index}
-            className="flex flex-col gap-3 border-b border-line pb-4 last:border-b-0"
-          >
+          <div key={index} className="intake-turn">
+            <div className="intake-turn-heading">
+              <strong>{t(turn.role === "owner" ? "ingest.owner.role.owner" : "ingest.owner.role.steward")}</strong>
+              {turns.length > 1 && <span>{t("ingest.owner.turn", { index: index + 1 })}</span>}
+            </div>
+            <TextArea
+              label={t("ingest.owner.text")}
+              value={turn.text}
+              onChange={(event) => patch(index, { text: event.target.value })}
+              placeholder={t("ingest.owner.textPlaceholder")}
+              rows={3}
+              disabled={!canEdit}
+            />
+            <IntakeDetails title={t("ingest.owner.turnDetails")}>
             <div className="flex flex-wrap items-end gap-3">
               <Select
                 wrapperClassName="min-w-32"
@@ -240,9 +382,6 @@ function OwnerStatementTab({ readOnly }: { readOnly: boolean }) {
                 onChange={(event) => patch(index, { saidAt: event.target.value })}
                 disabled={!canEdit}
               />
-              <span className="pb-2 text-12 text-ink-3">
-                {t("ingest.owner.turn", { index: index + 1 })}
-              </span>
               {turns.length > 1 && (
                 <Button
                   size="sm"
@@ -250,7 +389,7 @@ function OwnerStatementTab({ readOnly }: { readOnly: boolean }) {
                   disabled={!canEdit}
                   aria-label={t("ingest.owner.removeTurn", { index: index + 1 })}
                   onClick={() => {
-                    setTurns((prior) => prior.filter((_, i) => i !== index));
+                    update((draft) => ({ turns: draft.turns.filter((_, i) => i !== index) }));
                     setError(null);
                   }}
                 >
@@ -258,14 +397,7 @@ function OwnerStatementTab({ readOnly }: { readOnly: boolean }) {
                 </Button>
               )}
             </div>
-            <TextArea
-              label={t("ingest.owner.text")}
-              value={turn.text}
-              onChange={(event) => patch(index, { text: event.target.value })}
-              placeholder={t("ingest.owner.textPlaceholder")}
-              rows={3}
-              disabled={!canEdit}
-            />
+            </IntakeDetails>
           </div>
         ))}
         <div>
@@ -273,47 +405,47 @@ function OwnerStatementTab({ readOnly }: { readOnly: boolean }) {
             size="sm"
             variant="ghost"
             disabled={!canEdit}
-            onClick={() => setTurns((prior) => [...prior, emptyOwnerTurn()])}
+            onClick={() => update((draft) => ({ turns: [...draft.turns, emptyOwnerTurn()] }))}
           >
             <Plus size={14} aria-hidden />
             {t("ingest.owner.addTurn")}
           </Button>
         </div>
-        <p className="max-w-measure text-12 leading-relaxed text-ink-3">
-          {t("ingest.owner.orderNote")}
-        </p>
-      </section>
-
-      <section className="flex flex-col gap-4">
-        <SectionRule no={2} title={t("ingest.owner.step2")} />
-        {/* A summary of nothing is noise: with no turn written the disabled button is the
-            whole of what there is to say. */}
-        {written.length > 0 && (
-          <p className="text-13 text-ink-2">
-            {t("ingest.owner.summary", {
-              count: written.length,
-              first: written[0]!.saidAt,
-            })}
-          </p>
-        )}
+        {turns.length > 1 && <p className="text-13 text-ink-2">{t("ingest.owner.orderNote")}</p>}
         {written.length > 0 && !ownerSpoke && (
-          <p className="max-w-measure text-12 leading-relaxed text-ink-3">
-            {t("ingest.owner.error.noOwnerTurn")}
-          </p>
+          <p className="text-13 text-ink-2">{t("ingest.owner.error.noOwnerTurn")}</p>
         )}
-        <div>
-          <Button
-            variant="primary"
-            loading={submitting}
-            disabled={readOnly || written.length === 0 || !ownerSpoke}
-            onClick={() => void onImport()}
-          >
-            {t("ingest.owner.submit")}
+        <IntakeDetails title={t("ingest.owner.how")}>
+          <p className="text-13 text-ink-2">{t("ingest.owner.description")}</p>
+        </IntakeDetails>
+        <div className="intake-actions">
+          <Button variant="primary" disabled={!canEdit || !ownerSpoke} onClick={prepareReview}>
+            {t("ingest.action.review")}<ArrowRight size={15} aria-hidden />
           </Button>
         </div>
-      </section>
+      </section>}
 
-      {result && <OfficialImportResultCallout result={result} />}
+      {reviewed && !result && <section className="intake-review">
+        <header><h2 ref={reviewHeading} tabIndex={-1}>{t("ingest.review.heading")}</h2>
+          <p>{t("ingest.owner.summary", { count: written.length, first: written[0]?.saidAt ?? "" })}</p>
+        </header>
+        <ol className="intake-statement-review">
+          {written.map((turn, index) => <li key={index}>
+            <strong>{t(turn.role === "owner" ? "ingest.owner.role.owner" : "ingest.owner.role.steward")}</strong>
+            <p>{turn.text}</p>
+          </li>)}
+        </ol>
+        <div className="intake-actions">
+          <Button variant="primary" loading={submitting} disabled={!canEdit} onClick={() => void onImport()}>
+            {t("ingest.owner.submit")}
+          </Button>
+          <Button variant="ghost" disabled={submitting} onClick={(event) => { restoreEditorFocus(event.currentTarget); setReviewed(null); setError(null); }}>{t("ingest.action.edit")}</Button>
+        </div>
+      </section>}
+      {result && <>
+        <OfficialImportResultCallout result={result} />
+        <div><Button onClick={() => update({ receipt: null })}>{t("ingest.action.another")}</Button></div>
+      </>}
       {error && (
         <Callout tone="danger" title={t("ingest.owner.failed")}>
           <Mono className="break-all">{error}</Mono>
@@ -325,85 +457,81 @@ function OwnerStatementTab({ readOnly }: { readOnly: boolean }) {
 
 /* ------------------------------------------ The official JSON contracts */
 
-function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
+function OfficialSourceTab({ session, initialKind }: {
+  session: IntakeSession;
+  initialKind: OfficialSourceKind;
+}) {
   const t = useT();
-  const currentUser = useApp((s) => s.currentUser);
+  const { currentUser, identityEpoch } = session;
   const loadUsers = useApp((s) => s.loadUsers);
-  const [kind, setKind] = useState<OfficialSourceKind>("meeting");
-  const [raw, setRaw] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const {
+    draft: { kind, raw, file, receipt: result },
+    update,
+    sending: submitting,
+    startSending,
+    finishSending,
+  } = useIntakeDraft(initialKind, identityEpoch, () => ({
+    kind: initialKind, raw: "", file: null, receipt: null,
+  }));
   const [payload, setPayload] = useState<Record<string, unknown> | null>(null);
   const [summary, setSummary] = useState<OfficialSourceSummary | null>(null);
   const fileRead = useRef<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [reading, setReading] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<OfficialImportResult | null>(null);
+  const [reading, setReading] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A preflight rejection and a failed import land in the same callout, so the stage that set
   // the error also picks the title — "preflight failed" must not be printed over an import.
   const [errorStage, setErrorStage] = useState<"preflight" | "import">("import");
 
   const selected = OFFICIAL_SOURCE_OPTIONS.find((option) => option.kind === kind)!;
-  const canEdit = !readOnly && !submitting;
+  const canEdit = !submitting;
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (summary) reviewHeading.current?.focus();
+  }, [summary]);
 
   function resetPreview() {
     setPayload(null);
     setSummary(null);
-    setResult(null);
     setError(null);
   }
 
-  useEffect(() => {
-    if (readOnly) {
-      setReading(false);
-      setPayload(null);
-      setSummary(null);
-    }
-    return () => { fileRead.current = null; };
-  }, [readOnly]);
+  useEffect(() => () => { fileRead.current = null; }, []);
 
   function setSourceText(value: string) {
     fileRead.current = null;
-    setReading(false);
+    setReading(null);
     setFileError(null);
-    setFile(null);
-    setRaw(value);
+    update({ raw: value, file: null, receipt: null });
     resetPreview();
   }
 
-  function selectKind(value: string) {
-    setKind(value as OfficialSourceKind);
-    setSourceText("");
-  }
-
   async function onFile(next: File | null) {
+    if (!canWriteIntake(session) || submitting) return;
     setSourceText("");
-    setFile(next);
     if (!next) return;
     fileRead.current = next;
-    setReading(true);
+    setReading(next);
     try {
       const content = await next.text();
-      if (fileRead.current !== next) return;
+      if (fileRead.current !== next || !canWriteIntake(session)) return;
       const parsed = JSON.parse(content) as unknown;
       const detected = detectOfficialSourceKind(parsed);
-      if (detected) setKind(detected);
-      setRaw(JSON.stringify(parsed, null, 2));
+      update({ kind: detected ?? kind, raw: JSON.stringify(parsed, null, 2), file: next });
     } catch (caught) {
-      if (fileRead.current !== next) return;
+      if (fileRead.current !== next || !canWriteIntake(session)) return;
       setFileError(t("ingest.official.fileFailed", { detail: (caught as Error).message }));
     } finally {
       if (fileRead.current === next) {
         fileRead.current = null;
-        setReading(false);
+        setReading(null);
       }
     }
   }
 
   function onPreflight() {
+    if (!canWriteIntake(session) || fileRead.current || submitting) return;
     setError(null);
-    setResult(null);
     try {
       const parsed = parseOfficialSourcePayload(raw, kind, { t });
       setPayload(parsed);
@@ -417,61 +545,45 @@ function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
   }
 
   async function onImport() {
-    if (!currentUser || !payload || !canEdit || reading) return;
-    setSubmitting(true);
+    if (!payload || reading || !canWriteIntake(session) || !startSending()) return;
     setError(null);
-    setResult(null);
     try {
-      const imported = await importOfficialSource(currentUser, payload);
-      setResult(imported);
-      setPayload(null);
-      setSummary(null);
-      void loadUsers();
+      const receipt = await importOfficialSource(currentUser, payload);
+      update({ raw: "", file: null, receipt });
+      if (canWriteIntake(session)) {
+        setPayload(null);
+        setSummary(null);
+        void loadUsers();
+      }
     } catch (caught) {
-      setErrorStage("import");
-      setError((caught as Error).message);
+      if (canWriteIntake(session)) {
+        setErrorStage("import");
+        setError((caught as Error).message);
+      }
     } finally {
-      setSubmitting(false);
+      finishSending();
     }
   }
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-4">
-        <SectionRule no={1} title={t("ingest.official.step1")} />
-        <RadioGroup
-          aria-label={t("ingest.official.kindAria")}
-          value={kind}
-          onChange={selectKind}
-          disabled={!canEdit}
-          options={OFFICIAL_SOURCE_OPTIONS.map((option) => ({
-            value: option.kind,
-            label: t(option.labelKey),
-            description: t("ingest.official.optionDescription", {
-              description: t(option.descriptionKey),
-              citationUnit: t(option.citationUnitKey),
-            }),
-          }))}
-        />
-        <p className="text-13 text-ink-2">
-          <Mono>{selected.schema}</Mono> · {selected.provider}
-        </p>
-      </section>
+      <IntakeHeading title={t(selected.labelKey)} hint={t(selected.descriptionKey)}>
+        <span className="intake-file-meta"><Mono>{selected.schema}</Mono><span>{selected.provider}</span></span>
+      </IntakeHeading>
 
-      <section className="flex flex-col gap-4">
-        <SectionRule no={2} title={t("ingest.official.step2")} />
+      {!summary && !result && <section className="flex flex-col gap-4">
         <FilePicker
           label={t("ingest.official.file.label")}
           hint={t("ingest.official.file.hint")}
           accept=".json,application/json"
           error={fileError}
-          file={file}
+          file={reading ?? file}
           onFile={(next) => void onFile(next)}
           disabled={!canEdit}
         />
         {reading && <p role="status" className="text-13 text-ink-2">{t("ingest.document.readingFile")}</p>}
         <TextArea
-          label="source contract"
+          label={t("ingest.label.json")}
           hint={t("ingest.official.contract.hint")}
           value={raw}
           onChange={(event) => setSourceText(event.target.value)}
@@ -480,49 +592,47 @@ function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
           placeholder={`{\n  "schema": "${selected.schema}",\n  …\n}`}
           disabled={!canEdit}
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!canEdit}
-            onClick={() => setSourceText(officialSourceTemplate(kind, { t }))}
-          >
-            <Braces size={14} aria-hidden />
-            {t("ingest.official.loadSample")}
+        <IntakeDetails title={t("ingest.official.formatDetails")}>
+          <p className="text-13 text-ink-2">{t("ingest.official.citationLabel", { unit: t(selected.citationUnitKey) })}</p>
+          <Button size="sm" variant="ghost" disabled={!canEdit}
+            onClick={() => setSourceText(officialSourceTemplate(kind, { t }))}>
+            <Braces size={14} aria-hidden />{t("ingest.official.loadSample")}
           </Button>
+        </IntakeDetails>
+        <div className="intake-actions">
           <Button
-            size="sm"
-            variant="default"
-            disabled={!canEdit || reading || !raw.trim()}
+            variant="primary"
+            disabled={!canEdit || Boolean(reading) || !raw.trim()}
             onClick={onPreflight}
           >
-            {t("ingest.official.preflight")}
+            {t("ingest.action.review")}<ArrowRight size={15} aria-hidden />
           </Button>
         </div>
-      </section>
+      </section>}
 
-      {summary && payload && (
-        <section className="flex flex-col gap-4">
-          <SectionRule no={3} title={t("ingest.official.step3")} />
+      {summary && payload && !result && (
+        <section className="intake-review">
+          <header><h2 ref={reviewHeading} tabIndex={-1}>{t("ingest.review.heading")}</h2></header>
           <div className="border-y border-line py-3">
             <p className="text-16 font-medium text-ink">{summary.title}</p>
             <p className="mt-1 text-13 text-ink-2">
-              provider <Mono>{summary.provider}</Mono> ·{" "}
+              {t("ingest.label.provider")} <Mono>{summary.provider}</Mono> ·{" "}
               <Mono>{summary.itemCount}</Mono> {summary.itemLabel}
             </p>
             <p className="mt-2 text-12 leading-[1.7] text-ink-3">
               {t("ingest.official.confirmNote")}
             </p>
           </div>
-          <div>
+          <div className="intake-actions">
             <Button
               variant="primary"
               loading={submitting}
-              disabled={readOnly}
+              disabled={submitting}
               onClick={() => void onImport()}
             >
               {t("ingest.official.submit", { kind: t(selected.labelKey) })}
             </Button>
+            <Button variant="ghost" disabled={submitting} onClick={(event) => { restoreEditorFocus(event.currentTarget); resetPreview(); }}>{t("ingest.action.edit")}</Button>
           </div>
         </section>
       )}
@@ -539,20 +649,19 @@ function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
           <Mono className="break-all">{error}</Mono>
         </Callout>
       )}
-      {result && <OfficialImportResultCallout result={result} />}
+      {result && <>
+        <OfficialImportResultCallout result={result} />
+        <div><Button onClick={() => update({ kind: initialKind, receipt: null })}>{t("ingest.action.another")}</Button></div>
+      </>}
     </div>
   );
-}
-
-interface DocumentReceipt {
-  title: string;
-  result: IngestResult;
 }
 
 function DocumentResult({ receipt }: { receipt: DocumentReceipt }) {
   const t = useT();
   const focusSource = useApp((s) => s.focusSource);
   const { title, result } = receipt;
+  const tOr = useTOr();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (document.activeElement === document.body) heading.current?.focus();
@@ -582,8 +691,8 @@ function DocumentResult({ receipt }: { receipt: DocumentReceipt }) {
         source_id <Mono>{result.source_id}</Mono>
       </p>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-13 text-ink-2">
-        <span>canonical_treatment <Mono>{result.intake_plan.canonical_treatment}</Mono></span>
-        <span>semantic_indexing <Mono>{result.intake_plan.semantic_indexing}</Mono></span>
+        <span>{tOr(`ingest.plan.canonical.${result.intake_plan.canonical_treatment}`, result.intake_plan.canonical_treatment)}</span>
+        <span>{tOr(`ingest.plan.semantic.${result.intake_plan.semantic_indexing}`, result.intake_plan.semantic_indexing)}</span>
       </p>
       <p className="text-13 leading-relaxed text-ink-2">{result.intake_plan.rationale}</p>
     </section>
@@ -596,29 +705,33 @@ type DocumentReview =
   | { phase: "draft" | "stale" | "previewing" }
   | { phase: "reviewed"; revision: number; input: DocumentBody; preview: DocumentPreview };
 
-function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly: boolean }) {
+function emptyDocument(): DocumentDraft {
+  return { title: "", text: "", file: null, archetype: AUTO, sourceClass: AUTO, receipt: null };
+}
+
+function DocumentTab({ session }: { session: IntakeSession }) {
+  const { currentUser, identityEpoch } = session;
   const t = useT();
   const tOr = useTOr();
   const loadUsers = useApp((s) => s.loadUsers);
-  const [title, setTitle] = useState("");
-  const [text, setText] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [reading, setReading] = useState(false);
+  const {
+    draft: { title, text, file, archetype, sourceClass, receipt: result },
+    update,
+    sending: submitting,
+    startSending,
+    finishSending,
+  } = useIntakeDraft("document", identityEpoch, emptyDocument);
+  const [reading, setReading] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [archetypes, setArchetypes] = useState<IntakeArchetype[]>([]);
-  const [archetype, setArchetype] = useState(AUTO);
-  const [sourceClass, setSourceClass] = useState(AUTO);
   const [review, setReview] = useState<DocumentReview>({ phase: "draft" });
   const [treatment, setTreatment] = useState("full");
   const [semantic, setSemantic] = useState("full");
-  const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<DocumentReceipt | null>(null);
   const [error, setError] = useState<{ phase: "preview" | "confirm"; detail: string } | null>(null);
 
   const revision = useRef(0);
   const previewRequest = useRef<AbortController | null>(null);
   const pendingFile = useRef<{ titleEdited: boolean } | null>(null);
-  const submitLock = useRef(false);
   const previewButton = useRef<HTMLButtonElement | null>(null);
   const reviewHeading = useRef<HTMLHeadingElement | null>(null);
 
@@ -643,27 +756,18 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
     previewRequest.current = null;
     setReview((previous) => previous.phase === "draft" ? previous : { phase: "stale" });
     setError(null);
-    setResult(null);
   }, []);
 
-  const cancelPendingFile = useCallback(() => {
+  function cancelPendingFile() {
     if (!pendingFile.current) return;
     pendingFile.current = null;
-    setReading(false);
-    setFile(null);
-  }, []);
+    setReading(null);
+  }
 
-  useEffect(() => {
-    if (readOnly) {
-      cancelPendingFile();
-      invalidateReview();
-    }
-  }, [readOnly, cancelPendingFile, invalidateReview]);
-
-  const canEdit = !readOnly && !submitting;
+  const canEdit = !submitting;
   const previewing = review.phase === "previewing";
   const canPreview = !!title.trim() && !!text.trim() && canEdit && !reading && !previewing;
-  const reviewed = !readOnly && review.phase === "reviewed" ? review : null;
+  const reviewed = review.phase === "reviewed" ? review : null;
   const preview = reviewed?.preview ?? null;
   const selectedArchetype = archetypes.find((item) => item.key === archetype) ?? null;
 
@@ -676,56 +780,55 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
   }, [review]);
 
   function isWritableTenant() {
-    const state = useApp.getState();
-    return state.currentUser === currentUser && state.lens === "owner" &&
-      state.currentSnapshot == null && state.currentKbSnapshot == null;
+    return canWriteIntake(session);
   }
 
   function changeTitle(next: string) {
     if (pendingFile.current) pendingFile.current.titleEdited = true;
-    setTitle(next);
+    update({ title: next });
     invalidateReview();
   }
 
   function changeText(next: string) {
     cancelPendingFile();
     setFileError(null);
-    setText(next);
+    update({ text: next });
     invalidateReview();
   }
 
   async function onFile(next: File | null) {
-    if (!isWritableTenant() || submitLock.current) return;
+    if (!isWritableTenant() || submitting) return;
     invalidateReview();
     setFileError(null);
-    setFile(next);
+    update({ file: null });
     const request = next ? { titleEdited: false } : null;
     pendingFile.current = request;
-    setReading(request != null);
+    setReading(next);
     if (!next || !request) return;
 
     try {
       const content = await next.text();
       if (pendingFile.current !== request || !isWritableTenant()) return;
-      setText(content);
-      if (!request.titleEdited) {
-        setTitle((current) => current.trim() ? current : next.name.replace(/\.(md|markdown|txt)$/i, ""));
-      }
+      update((draft) => ({
+        text: content,
+        file: next,
+        title: request.titleEdited || draft.title.trim()
+          ? draft.title : next.name.replace(/\.(md|markdown|txt)$/i, ""),
+      }));
     } catch (failure) {
       if (pendingFile.current === request && isWritableTenant()) {
-        setFile(null);
         setFileError(t("ingest.document.fileFailed", { detail: (failure as Error).message }));
       }
     } finally {
       if (pendingFile.current === request) {
         pendingFile.current = null;
-        setReading(false);
+        setReading(null);
       }
     }
   }
 
   async function onPreview() {
-    if (!canPreview || !isWritableTenant() || pendingFile.current || previewRequest.current || submitLock.current) return;
+    if (!canPreview || !isWritableTenant() || pendingFile.current || previewRequest.current) return;
     const request = new AbortController();
     previewRequest.current = request;
     const currentRevision = revision.current;
@@ -738,7 +841,6 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
     const stillCurrent = () => previewRequest.current === request && isWritableTenant();
     setReview({ phase: "previewing" });
     setError(null);
-    setResult(null);
     try {
       const response = await previewDocument(currentUser, input, request.signal);
       if (!stillCurrent()) return;
@@ -755,11 +857,9 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
   }
 
   async function onConfirm() {
-    if (!reviewed || reviewed.revision !== revision.current || !isWritableTenant() || submitLock.current) return;
+    if (!reviewed || reviewed.revision !== revision.current || !isWritableTenant() || !startSending()) return;
     const { input, preview: { proposed_plan: proposedPlan } } = reviewed;
-    submitLock.current = true;
     setError(null);
-    setSubmitting(true);
     try {
       const overridden = treatment !== proposedPlan.canonical_treatment ||
         semantic !== proposedPlan.semantic_indexing;
@@ -769,17 +869,17 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
           ? { plan_override: { canonical_treatment: treatment, semantic_indexing: semantic } }
           : {}),
       });
-      if (reviewed.revision !== revision.current || !isWritableTenant()) return;
-      setResult({ title: input.title, result });
-      setReview({ phase: "draft" });
-      void loadUsers();
+      update({ ...emptyDocument(), receipt: { title: input.title, result } });
+      if (isWritableTenant()) {
+        setReview({ phase: "draft" });
+        void loadUsers();
+      }
     } catch (failure) {
       if (reviewed.revision === revision.current && isWritableTenant()) {
         setError({ phase: "confirm", detail: (failure as Error).message });
       }
     } finally {
-      submitLock.current = false;
-      setSubmitting(false);
+      finishSending();
     }
   }
 
@@ -792,9 +892,8 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Step one: edit */}
-      <section className="flex flex-col gap-4">
-        <SectionRule no={1} title={t("ingest.document.step1")} />
+      <IntakeHeading title={t("ingest.tabs.document")} hint={t("ingest.choice.document")} />
+      {!reviewed && !result && <section className="flex flex-col gap-4">
         <TextField
           label={t("ingest.document.title.label")}
           value={title}
@@ -806,7 +905,7 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
           label={t("ingest.document.file.label")}
           hint={t("ingest.document.file.hint")}
           accept=".md,.markdown,.txt,text/markdown,text/plain"
-          file={file}
+          file={reading ?? file}
           onFile={(file) => void onFile(file)}
           error={fileError}
           disabled={!canEdit}
@@ -823,10 +922,11 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
           placeholder={t("ingest.document.body.placeholder")}
           disabled={!canEdit}
         />
+        <IntakeDetails title={t("ingest.document.policy")}>
         <Select
           label={t("ingest.document.archetype.label")}
           value={archetype}
-          onChange={(next) => { setArchetype(next); invalidateReview(); }}
+          onChange={(next) => { update({ archetype: next }); invalidateReview(); }}
           disabled={!canEdit}
           options={[
             { value: AUTO, label: t("ingest.document.archetype.auto") },
@@ -861,9 +961,9 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
           )
         )}
         <RadioGroup
-          label="source_class"
+          label={t("ingest.document.sourceClass.label")}
           value={sourceClass}
-          onChange={(next) => { setSourceClass(next); invalidateReview(); }}
+          onChange={(next) => { update({ sourceClass: next }); invalidateReview(); }}
           disabled={!canEdit}
           options={[
             {
@@ -886,6 +986,7 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
             },
           ]}
         />
+        </IntakeDetails>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Button
             ref={previewButton}
@@ -897,14 +998,14 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
             {t("ingest.document.preview")}
           </Button>
           <div aria-live="polite" className="text-13 text-ink-2">
-            {review.phase === "stale" && !readOnly && t("ingest.document.reviewStale")}
+            {review.phase === "stale" && t("ingest.document.reviewStale")}
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* Step two: preview → confirm */}
-      {preview && reviewed && (
-        <section aria-labelledby="document-intake-review" className="flex flex-col gap-4 border-t border-line pt-5">
+      {preview && reviewed && !result && (
+        <section aria-labelledby="document-intake-review" className="intake-review">
           <header className="flex flex-col gap-1">
             <h2
               ref={reviewHeading}
@@ -930,6 +1031,7 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
             )}
           </p>
           {preview.normalized.section_tree.length > 0 && (
+            <IntakeDetails title={t("ingest.document.structure")}>
             <ul className="flex flex-col border-y border-line">
               {preview.normalized.section_tree.map((sec, i) => {
                 const depth = Math.max(0, sec.path.length - 1);
@@ -949,15 +1051,14 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
                 );
               })}
             </ul>
+            </IntakeDetails>
           )}
-          <div className="flex flex-col gap-2">
-            <p className="text-13 text-ink-2">
-              {t("ingest.document.proposalPrefix")}canonical_treatment{" "}
-              <Mono>{preview.proposed_plan.canonical_treatment}</Mono> · semantic_indexing{" "}
-              <Mono>{preview.proposed_plan.semantic_indexing}</Mono>
-            </p>
-            <p className="text-13 leading-[1.75] text-ink-3">{preview.proposed_plan.rationale}</p>
-          </div>
+          <dl className="intake-review-facts">
+            <div><dt>{t("ingest.document.treatmentOverride")}</dt><dd>{tOr(`ingest.plan.canonical.${treatment}`, treatment)}</dd></div>
+            <div><dt>{t("ingest.document.semanticOverride")}</dt><dd>{tOr(`ingest.plan.semantic.${semantic}`, semantic)}</dd></div>
+          </dl>
+          <IntakeDetails title={t("ingest.document.policyAdjust")}>
+          <p className="text-13 leading-[1.75] text-ink-2">{preview.proposed_plan.rationale}</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Select
               label={t("ingest.document.treatmentOverride")}
@@ -968,8 +1069,8 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
                 value: option,
                 label:
                   option === preview.proposed_plan.canonical_treatment
-                    ? t("ingest.document.proposedOption", { value: option })
-                    : option,
+                    ? t("ingest.document.proposedOption", { value: tOr(`ingest.plan.canonical.${option}`, option) })
+                    : tOr(`ingest.plan.canonical.${option}`, option),
               }))}
             />
             <Select
@@ -981,12 +1082,13 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
                 value: option,
                 label:
                   option === preview.proposed_plan.semantic_indexing
-                    ? t("ingest.document.proposedOption", { value: option })
-                    : option,
+                    ? t("ingest.document.proposedOption", { value: tOr(`ingest.plan.semantic.${option}`, option) })
+                    : tOr(`ingest.plan.semantic.${option}`, option),
               }))}
             />
           </div>
-          <div>
+          </IntakeDetails>
+          <div className="intake-actions">
             <Button
               variant="primary"
               loading={submitting}
@@ -995,6 +1097,7 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
             >
               {t("ingest.document.confirm")}
             </Button>
+            <Button variant="ghost" disabled={submitting} onClick={(event) => { restoreEditorFocus(event.currentTarget); invalidateReview(); }}>{t("ingest.action.edit")}</Button>
           </div>
         </section>
       )}
@@ -1007,7 +1110,10 @@ function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly:
           <p className="mt-1 break-words">{error.detail}</p>
         </Callout>
       )}
-      {result && !readOnly && <DocumentResult receipt={result} />}
+      {result && <>
+        <DocumentResult receipt={result} />
+        <div><Button onClick={() => update({ receipt: null })}>{t("ingest.action.another")}</Button></div>
+      </>}
     </div>
   );
 }

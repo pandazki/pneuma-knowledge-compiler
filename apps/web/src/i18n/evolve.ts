@@ -64,6 +64,7 @@ export const evolve = defineMessages({
     "evolve.scale.none": "无机械规模摘要",
 
     "evolve.detail.pickHint": "在左侧时间线选中一次演化查看详情。",
+    "evolve.detail.back": "返回提案列表",
     "evolve.detail.loadFailed": "任务加载失败",
     "evolve.detail.title": "演化任务",
     "evolve.detail.created": "创建 {at}",
@@ -211,6 +212,7 @@ export const evolve = defineMessages({
     "evolve.scale.none": "No mechanical scale summary",
 
     "evolve.detail.pickHint": "Select an evolution on the timeline to read its detail.",
+    "evolve.detail.back": "Back to proposals",
     "evolve.detail.loadFailed": "Could not load the task",
     "evolve.detail.title": "Evolution task",
     "evolve.detail.created": "created {at}",

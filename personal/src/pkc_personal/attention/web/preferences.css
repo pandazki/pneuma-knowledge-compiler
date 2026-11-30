@@ -1,0 +1,594 @@
+.fold-settings {
+  --settings-accent-wash: var(--accent-soft, color-mix(in srgb, var(--accent) 10%, var(--surface)));
+  --settings-option-surface: var(--surface);
+  --settings-on-accent: light-dark(#fff, #101a31);
+  --settings-error: light-dark(#9e302e, #f7aaa1);
+  position: fixed;
+  width: min(860px, calc(100% - 32px));
+  max-width: none;
+  max-height: min(740px, calc(100dvh - 32px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow, 0 24px 70px #0d162332);
+  text-align: left;
+  line-height: 1.4;
+}
+
+.fold-settings[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  animation: fold-settings-in 180ms ease-out both;
+}
+
+.fold-settings::backdrop {
+  background: light-dark(#18263858, #080c14a3);
+}
+
+body:has(.fold-settings[open]) {
+  overflow: hidden;
+}
+
+@keyframes fold-settings-in {
+  from { opacity: 0; transform: translateY(6px) scale(.995); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.fold-settings [hidden] {
+  display: none !important;
+}
+
+.fold-settings :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.fold-settings button {
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+}
+
+.fold-settings-header,
+.fold-settings-footer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding-inline: 25px;
+}
+
+.fold-settings-header {
+  padding-block: 21px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.fold-settings-header h2 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 23px;
+  font-weight: 660;
+  letter-spacing: -.025em;
+}
+
+.fold-settings-header p,
+.fold-settings-intro,
+.fold-settings-copy p,
+.fold-settings-footer p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.fold-settings .fold-settings-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--muted);
+}
+
+.fold-settings-close svg {
+  width: 18px;
+  height: 18px;
+}
+
+.fold-settings .fold-settings-close:hover {
+  background: var(--settings-accent-wash);
+  color: var(--ink);
+}
+
+.fold-settings-content {
+  display: grid;
+  grid-template-columns: minmax(220px, .75fr) minmax(0, 1.25fr);
+  align-items: stretch;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.fold-settings-content h3 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 660;
+}
+
+.fold-settings-gallery,
+.fold-settings-form {
+  min-width: 0;
+  padding: 21px 24px;
+}
+
+.fold-settings-gallery {
+  border-inline-end: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.fold-settings-options {
+  display: grid;
+  gap: 3px;
+  margin-top: 12px;
+}
+
+.fold-settings .fold-settings-options button {
+  display: grid;
+  grid-template-columns: 33px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  text-align: start;
+}
+
+.fold-settings .fold-settings-options button:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.fold-settings .fold-settings-options button[aria-checked="true"] {
+  background: var(--settings-accent-wash);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+.fold-settings-view-icon {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--settings-option-surface);
+  color: var(--muted);
+}
+
+.fold-settings-view-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+[aria-checked="true"] > .fold-settings-view-icon {
+  color: var(--accent);
+}
+
+.fold-settings-view-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.fold-settings-view-copy strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.fold-settings-view-copy > span {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.fold-settings-radio-dot {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid color-mix(in srgb, var(--muted) 75%, var(--line));
+  border-radius: 50%;
+}
+
+[aria-checked="true"] > .fold-settings-radio-dot {
+  border-color: var(--accent);
+}
+
+[aria-checked="true"] > .fold-settings-radio-dot::after {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: "";
+}
+
+.fold-settings-rules {
+  display: grid;
+  margin-top: 8px;
+}
+
+.fold-settings-row,
+.fold-settings-custom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(138px, 46%);
+  align-items: start;
+  gap: 12px;
+  padding-block: 12px;
+}
+
+.fold-settings-row + .fold-settings-row,
+.fold-settings-lookback,
+.fold-settings-lookback + .fold-settings-row {
+  border-top: 1px solid var(--line);
+}
+
+.fold-settings-copy {
+  min-width: 0;
+}
+
+.fold-settings-copy label,
+.fold-settings-copy > span,
+.fold-settings-custom > label {
+  font-size: 13px;
+  font-weight: 645;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.fold-settings-lookback {
+  padding-block: 12px;
+}
+
+.fold-settings .fold-settings-switch {
+  position: relative;
+  justify-self: end;
+  align-self: center;
+  width: 39px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 20%, var(--paper));
+  color: var(--ink);
+  transition: background-color 160ms ease-out, border-color 160ms ease-out;
+}
+
+.fold-settings .fold-settings-switch[aria-checked="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.fold-settings-switch > span {
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: 16px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px #09102337;
+  transition: transform 160ms ease-out, width 110ms ease-out;
+}
+
+.fold-settings-switch[aria-checked="true"] > span {
+  background: var(--settings-on-accent);
+  transform: translateX(15px);
+}
+
+.fold-settings-switch:active:not(:disabled) > span {
+  width: 19px;
+}
+
+.fold-settings-switch[aria-checked="true"]:active:not(:disabled) > span {
+  transform: translateX(12px);
+}
+
+.fold-settings-segments {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(55px, 1.32fr);
+  gap: 3px;
+  margin-top: 9px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+.fold-settings .fold-settings-segments button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 32px;
+  padding: 2px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.fold-settings .fold-settings-segments button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.fold-settings .fold-settings-segments button[aria-checked="true"] {
+  color: var(--accent);
+  background: var(--surface);
+  font-weight: 660;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
+.fold-settings-custom {
+  align-items: center;
+  padding-block: 9px 0;
+}
+
+.fold-settings-number {
+  min-width: 0;
+}
+
+.fold-settings-stepper {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 30px;
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+}
+
+.fold-settings-stepper:has([aria-invalid="true"]) {
+  border-color: var(--settings-error);
+}
+
+.fold-settings .fold-settings-stepper button {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.fold-settings-stepper button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.fold-settings .fold-settings-stepper button:hover:not(:disabled) {
+  background: var(--settings-accent-wash);
+  color: var(--ink);
+}
+
+.fold-settings .fold-settings-stepper button:active:not(:disabled) {
+  background: var(--line);
+}
+
+.fold-settings-unit {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+  border-inline: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.fold-settings-unit > span {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.fold-settings .fold-settings-unit input {
+  appearance: none;
+  min-width: 0;
+  width: 100%;
+  align-self: stretch;
+  padding: 3px 0 3px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.fold-settings .fold-settings-unit input:focus-visible {
+  outline-offset: -2px;
+  border-radius: 3px;
+}
+
+.fold-settings-error {
+  margin: 4px 0 0;
+  color: var(--settings-error);
+  font-size: 12px;
+}
+
+.fold-settings-footer {
+  align-items: center;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.fold-settings-footer p {
+  margin: 0;
+}
+
+.fold-settings-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.fold-settings .fold-settings-actions button {
+  min-height: 37px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.fold-settings .fold-settings-actions button:hover:not(:disabled) {
+  background: var(--paper);
+}
+
+.fold-settings .fold-settings-actions .fold-settings-save {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--settings-on-accent);
+}
+
+.fold-settings .fold-settings-save:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 90%, var(--settings-on-accent));
+}
+
+.fold-settings button:disabled,
+.fold-settings input:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+@media (max-width: 620px) {
+  .fold-settings {
+    width: calc(100% - 16px);
+    max-height: calc(100dvh - 16px);
+    border-radius: 16px;
+  }
+
+  .fold-settings-header,
+  .fold-settings-footer {
+    padding-inline: 15px;
+  }
+
+  .fold-settings-header {
+    padding-block: 15px 12px;
+  }
+
+  .fold-settings-header h2 {
+    font-size: 21px;
+  }
+
+  .fold-settings-content {
+    display: block;
+  }
+
+  .fold-settings-gallery,
+  .fold-settings-form {
+    padding: 14px;
+  }
+
+  .fold-settings-gallery {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .fold-settings-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .fold-settings .fold-settings-options button {
+    grid-template-columns: 26px minmax(0, 1fr) 12px;
+    gap: 6px;
+    min-height: 56px;
+    padding: 4px 5px;
+  }
+
+  .fold-settings-view-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+
+  .fold-settings-view-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .fold-settings-radio-dot {
+    width: 12px;
+    height: 12px;
+  }
+
+  .fold-settings-view-copy > span {
+    display: none;
+  }
+
+  .fold-settings-row,
+  .fold-settings-custom {
+    grid-template-columns: minmax(0, 1fr) minmax(130px, 44%);
+    gap: 8px;
+  }
+
+  .fold-settings .fold-settings-segments button,
+  .fold-settings-stepper {
+    min-height: 39px;
+  }
+
+  .fold-settings-footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding-block: 9px;
+    gap: 6px 12px;
+  }
+
+  .fold-settings-footer p {
+    flex: 1 1 120px;
+    font-size: 12px;
+  }
+
+  .fold-settings .fold-settings-actions button {
+    min-height: 42px;
+  }
+
+  .fold-settings .fold-settings-unit input {
+    font-size: 16px;
+  }
+
+  .fold-settings-unit:has([name="threshold"]) > span {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold-settings[open] {
+    animation: none;
+  }
+
+  .fold-settings-switch,
+  .fold-settings-switch > span {
+    transition: none;
+  }
+}

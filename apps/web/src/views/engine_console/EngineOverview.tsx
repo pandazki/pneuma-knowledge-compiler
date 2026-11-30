@@ -1,4 +1,5 @@
-import { Wrench } from "lucide-react";
+import { ArrowRight, ChevronDown, Wrench } from "lucide-react";
+import type { ReactNode } from "react";
 import type { EngineHistoryEntry, EngineSchema, EngineState, EngineValue } from "@/engine/types";
 import { fmtTime } from "@/lib/format";
 import { useT } from "@/lib/useT";
@@ -15,6 +16,8 @@ export interface EngineOverviewProps {
   historyError: string | null;
   pendingCount: number;
   onRepair: () => void;
+  onInspect: (stage: string) => void;
+  navigation: ReactNode;
   onLoadVersionDraft: (files: Record<string, string>) => void;
 }
 
@@ -26,6 +29,8 @@ export function EngineOverview({
   historyError,
   pendingCount,
   onRepair,
+  onInspect,
+  navigation,
   onLoadVersionDraft,
 }: EngineOverviewProps) {
   const t = useT();
@@ -43,8 +48,8 @@ export function EngineOverview({
       })
     : t("engineConsole.value.unavailable");
 
-  const macroRows: Array<[Parameters<typeof t>[0], string]> = [
-    ["engineConsole.overview.chunking", showValue(values["intake.chunk_strategy"], t)],
+  const macroRows: Array<[Parameters<typeof t>[0], string, string]> = [
+    ["engineConsole.overview.chunking", showValue(values["intake.chunk_strategy"], t), "intake"],
     [
       "engineConsole.overview.challenge",
       state
@@ -55,6 +60,7 @@ export function EngineOverview({
             { rounds: Number(values["challenge.max_rounds"] ?? 0) },
           )
         : t("engineConsole.value.unavailable"),
+      "challenge",
     ],
     [
       "engineConsole.overview.evolve",
@@ -69,18 +75,15 @@ export function EngineOverview({
             },
           )
         : t("engineConsole.value.unavailable"),
+      "evolve",
     ],
-    ["engineConsole.overview.answerStyle", showValue(values["recall.answer_style"], t)],
-    ["engineConsole.overview.compileModel", showValue(values["models.compile"], t)],
-    ["engineConsole.overview.overlays", overlayCoverage],
+    ["engineConsole.overview.answerStyle", showValue(values["recall.answer_style"], t), "recall"],
+    ["engineConsole.overview.compileModel", showValue(values["models.compile"], t), "models"],
+    ["engineConsole.overview.overlays", overlayCoverage, "prompts"],
   ];
 
-  if (state?.keyless) {
-    macroRows.splice(4, 0, [
-      "engineConsole.overview.modelAvailability",
-      t("engineConsole.models.keylessNotice"),
-    ]);
-  }
+  let modelAvailability: string | null = null;
+  if (state?.keyless) modelAvailability = t("engineConsole.models.keylessNotice");
 
   return (
     <div className="engine-inspector__swap" data-mode="overview">
@@ -100,9 +103,9 @@ export function EngineOverview({
         </Badge>
       </header>
 
-      <div className="engine-inspector__body">
+      <div className="engine-inspector__body engine-workbench__overview">
         {stateError && (
-          <section className="engine-inspector__section">
+          <section className="engine-inspector__section engine-workbench__warning">
             <Callout tone="danger" variant="inline">
               <span className="flex flex-col items-start gap-2">
                 <span className="text-13">{t("engineConsole.state.error")}</span>
@@ -116,32 +119,24 @@ export function EngineOverview({
           </section>
         )}
 
-        <section className="engine-inspector__section">
-          <h3>{t("engineConsole.overview.ideaHeading")}</h3>
-          <p className="engine-inspector__prose">{t("engineConsole.overview.idea")}</p>
-          <ul className="engine-overview__principles">
-            <li>{t("engineConsole.overview.principleEvidence")}</li>
-            <li>{t("engineConsole.overview.principleAccess")}</li>
-            <li>{t("engineConsole.overview.principleBoundary")}</li>
-            <li>{t("engineConsole.overview.principleDirectory")}</li>
-          </ul>
-        </section>
+        {modelAvailability && (
+          <Callout tone="warn" variant="inline" title={t("engineConsole.overview.modelAvailability")}>
+            <p role="status">{modelAvailability}</p>
+          </Callout>
+        )}
 
-        <section className="engine-inspector__section">
+        <section className="engine-inspector__section engine-workbench__active">
           <h3>{t("engineConsole.overview.configHeading")}</h3>
-          <dl className="engine-overview__rows">
-            {macroRows.map(([labelKey, value]) => (
-              <div
-                key={labelKey}
-                data-keyless={
-                  labelKey === "engineConsole.overview.modelAvailability" || undefined
-                }
-              >
-                <dt>{t(labelKey)}</dt>
-                <dd title={value}>{value}</dd>
-              </div>
+          <ul className="engine-workbench__values">
+            {macroRows.map(([labelKey, value, stage]) => (
+              <li key={labelKey}>
+                <button type="button" onClick={() => onInspect(stage)}
+                  disabled={!schema?.stages.some((candidate) => candidate.id === stage)}>
+                  <span>{t(labelKey)}</span><strong>{value}</strong><ArrowRight size={15} aria-hidden />
+                </button>
+              </li>
             ))}
-          </dl>
+          </ul>
         </section>
 
         <section className="engine-inspector__section">
@@ -173,6 +168,8 @@ export function EngineOverview({
           </dl>
         </section>
 
+        {navigation}
+
         <VersionTimeline
           history={history}
           state={state}
@@ -180,6 +177,17 @@ export function EngineOverview({
           error={historyError}
           onLoadDraft={onLoadVersionDraft}
         />
+
+        <details className="engine-workbench__explainer">
+          <summary>{t("engineConsole.overview.ideaHeading")} <ChevronDown size={15} aria-hidden /></summary>
+          <p className="engine-inspector__prose">{t("engineConsole.overview.idea")}</p>
+          <ul className="engine-overview__principles">
+            <li>{t("engineConsole.overview.principleEvidence")}</li>
+            <li>{t("engineConsole.overview.principleAccess")}</li>
+            <li>{t("engineConsole.overview.principleBoundary")}</li>
+            <li>{t("engineConsole.overview.principleDirectory")}</li>
+          </ul>
+        </details>
       </div>
     </div>
   );

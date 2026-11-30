@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, MessagesSquare } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BookOpen, ChevronDown, MessagesSquare, Plus } from "lucide-react";
 import { deriveVisitorClass } from "@/lib/lenses";
 import { useApp, type AskTurn } from "@/lib/store";
 import {
@@ -35,7 +35,7 @@ import { ErrorState } from "@/ui/ErrorState";
 import { Mono } from "@/ui/Mono";
 import { NumberField } from "@/ui/NumberField";
 import { SearchField } from "@/ui/SearchField";
-import { SectionRule } from "@/ui/SectionRule";
+import "./briefings.css";
 import { Select } from "@/ui/Select";
 import { SkeletonText } from "@/ui/Skeleton";
 import { TextField } from "@/ui/TextField";
@@ -68,12 +68,11 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
   const askCache = useApp((s) => s.askCache);
   const setAskCache = useApp((s) => s.setAskCache);
   const selectBriefing = useApp((s) => s.selectBriefing);
-  const { scopeQuery, selected: selectedIds, briefing, question, turns } = askCache;
+  const { composing, budget, scopeQuery, selected: selectedIds, briefing, question, turns } = askCache;
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const [sourcePage, setSourcePage] = useState<Page<SourceSummary> | null>(null);
-  const [sourcePageState, setSourcePageState] =
-    useState<CursorPageState>(firstPage);
+  const [sourcePageState, setSourcePageState] = useState<CursorPageState>(firstPage);
   const [sourceQuery, setSourceQuery] = useState("");
   const [sourceKind, setSourceKind] = useState("all");
   const [sourcesLoading, setSourcesLoading] = useState(false);
@@ -81,8 +80,7 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
   const sourceRequestVersion = useRef(0);
   const [history, setHistory] = useState<BriefingSummary[] | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
-  // budget_chars is a build input the store does not keep; session-only, default 4000.
-  const [budget, setBudget] = useState<number | null>(4000);
+  const [choosingSources, setChoosingSources] = useState(false);
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -104,8 +102,15 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
   // it has shown, and an answer cites whatever the briefing holds — so every cited source the
   // page has not met is looked up once, through the same cache Recall and Process use.
   const cited = useMemo(
-    () => [...new Set(turns.flatMap((turn) => turn.citations.map((c) => c.source_id)))],
-    [turns],
+    () => [
+      ...new Set([
+        ...turns.flatMap((turn) => turn.citations.map((c) => c.source_id)),
+        ...(history ?? []).flatMap((entry) =>
+          entry.scope?.query?.trim() ? [] : (entry.scope?.source_ids ?? []).slice(0, 1),
+        ),
+      ]),
+    ],
+    [turns, history],
   );
   const { titles, remember } = useSourceTitles(currentUser, cited);
 
@@ -149,7 +154,9 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
       });
   }, [currentUser]);
 
-  useEffect(loadSources, [loadSources]);
+  useEffect(() => {
+    if (composing && choosingSources) loadSources();
+  }, [composing, choosingSources, loadSources]);
   useEffect(loadHistory, [loadHistory]);
 
   const jumpToCitation = useCallback(
@@ -186,6 +193,22 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
     setAskError(null);
   }
 
+  function showShelf() {
+    pickBriefing(null);
+    setAskCache({ composing: false });
+    setChoosingSources(false);
+    setBuildError(null);
+  }
+
+  function scopeTitle(entry: BriefingSummary) {
+    const topic = entry.scope?.query?.trim();
+    if (topic) return topic;
+    const ids = entry.scope?.source_ids ?? [];
+    if (ids.length)
+      return (titles[ids[0]] || ids[0]) + (ids.length > 1 ? ` +${ids.length - 1}` : "");
+    return t("ask.shelf.untitled", { id: entry.briefing_id.slice(-8) });
+  }
+
   function toggleSource(id: string) {
     const next = selected.has(id) ? selectedIds.filter((x) => x !== id) : [...selectedIds, id];
     setAskCache({ selected: next });
@@ -202,8 +225,12 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
     liveBuild.reset();
     const isCurrent = () => {
       const state = useApp.getState();
-      return !request.signal.aborted && state.currentUser === currentUser &&
-        state.currentSnapshot === currentSnapshot && state.currentKbSnapshot?.snapshot_id === frozen?.snapshot_id;
+      return (
+        !request.signal.aborted &&
+        state.currentUser === currentUser &&
+        state.currentSnapshot === currentSnapshot &&
+        state.currentKbSnapshot?.snapshot_id === frozen?.snapshot_id
+      );
     };
 
     try {
@@ -223,7 +250,9 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
             setAskError(null);
             void loadHistory();
           },
-          onError: (error) => { if (isCurrent()) setBuildError(error); },
+          onError: (error) => {
+            if (isCurrent()) setBuildError(error);
+          },
         },
         request.signal,
       );
@@ -247,9 +276,11 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
     liveAsk.reset();
     const isCurrent = () => {
       const state = useApp.getState();
-      return !request.signal.aborted &&
+      return (
+        !request.signal.aborted &&
         state.currentUser === currentUser &&
-        state.askCache.briefing?.briefing_id === briefing.briefing_id;
+        state.askCache.briefing?.briefing_id === briefing.briefing_id
+      );
     };
 
     try {
@@ -270,13 +301,14 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
               handles: res.citation_handles ?? {},
               usage: res.token_usage,
               cost: res.cost ?? null,
-              verbatim:
-                res.verbatim_fetches.length > 0 ? res.verbatim_fetches : undefined,
+              verbatim: res.verbatim_fetches.length > 0 ? res.verbatim_fetches : undefined,
               stages: res.stages,
             };
             setAskCache({ turns: [...turns, turn], question: "" });
           },
-          onError: (error) => { if (isCurrent()) setAskError(error); },
+          onError: (error) => {
+            if (isCurrent()) setAskError(error);
+          },
         },
         request.signal,
         visitorClass,
@@ -291,264 +323,292 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
     }
   }
 
-  return (
-    <div className="flex flex-col gap-8">
-      <PageHeader title={t("ask.title")} description={t("ask.description")} />
+  const current = history?.find((entry) => entry.briefing_id === briefing?.briefing_id);
+  const shelf = !briefing && !composing;
 
+  return (
+    <div className="briefing-room flex flex-col gap-6">
+      <PageHeader title={t("ask.title")} description={shelf ? t("ask.description") : undefined} />
+      {!shelf && (
+        <Button className="self-start" size="sm" variant="ghost" onClick={showShelf}>
+          <ArrowLeft size={14} aria-hidden /> {t("ask.shelf.back")}
+        </Button>
+      )}
       {briefing == null ? (
         <>
-          {/* ------------------------------------------------ build a briefing */}
-          <section>
-            <SectionRule no={1} title={t("ask.build.title")} />
-            <div className="mt-4 flex max-w-measure flex-col gap-4">
-              <TextField
-                label={t("ask.build.queryLabel")}
-                value={scopeQuery}
-                onChange={(e) => setAskCache({ scopeQuery: e.target.value })}
-                placeholder={t("ask.build.queryPlaceholder")}
-                hint={t("ask.build.queryHint")}
-              />
-              <div>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="text-13 font-medium text-ink-2">
-                    {t("ask.build.sourcesLabel")}
-                  </p>
-                  <p className="text-12 text-ink-3" aria-live="polite">
-                    {t("ask.build.selectedLabel")} <Mono>{selected.size}</Mono>
-                    <span> · {t("ask.build.matchLabel")} </span>
-                    <Mono>{fmtCount(sourcePage?.page.total ?? 0)}</Mono>
-                  </p>
-                </div>
-                <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
-                  <SearchField
-                    id="ask-source-search"
-                    name="source-query"
-                    aria-label={t("ask.build.searchAria")}
-                    placeholder={t("ask.build.searchPlaceholder")}
-                    value={sourceQuery}
-                    onChange={(value) => {
-                      setSourceQuery(value);
-                      setSourcePageState(firstPage());
-                    }}
-                  />
-                  <Select
-                    aria-label={t("ask.build.kindAria")}
-                    value={sourceKind}
-                    onChange={(value) => {
-                      setSourceKind(value);
-                      setSourcePageState(firstPage());
-                    }}
-                    options={[
-                      { value: "all", label: t("ask.build.kind.all") },
-                      { value: "meeting", label: t("ask.build.kind.meeting") },
-                      {
-                        value: "document_library",
-                        label: t("ask.build.kind.documentLibrary"),
-                      },
-                      { value: "im", label: t("ask.build.kind.im") },
-                      { value: "email", label: t("ask.build.kind.email") },
-                    ]}
-                  />
-                </div>
-                {selectedIds.length > 0 && (
-                  <details className="mt-2 rounded-2 border border-line bg-surface px-3 py-2">
-                    <summary className="cursor-pointer text-13 text-ink-2">
-                      {t("ask.build.selectedSummary")} <Mono>{selectedIds.length}</Mono>
-                    </summary>
-                    <ol className="mt-2 border-t border-line pt-1">
-                      {selectedIds.map((sourceId) => (
-                        <li
-                          key={sourceId}
-                          className="flex items-baseline justify-between gap-3 py-1 text-12"
-                        >
-                          <span className="min-w-0 truncate text-ink-2">
-                            {titles[sourceId] ?? sourceId}
-                          </span>
-                          <button
-                            type="button"
-                            className="shrink-0 rounded-1 px-1.5 py-0.5 text-ink-3 hover:bg-hover hover:text-ink"
-                            onClick={() => toggleSource(sourceId)}
-                          >
-                            {t("ask.build.remove")}
-                          </button>
-                        </li>
-                      ))}
-                    </ol>
-                  </details>
-                )}
-                {sourcesError ? (
-                  <div className="mt-2">
-                    <ErrorState
-                      title={t("ask.build.sourcesError")}
-                      error={sourcesError}
-                      onRetry={loadSources}
-                    />
-                  </div>
-                ) : sources == null ? (
-                  <SkeletonText lines={3} className="mt-2" />
-                ) : sources.length === 0 ? (
-                  <p className="mt-2 text-13 text-ink-3">
-                    {sourceQuery.trim() || sourceKind !== "all"
-                      ? t("ask.build.noMatch")
-                      : t("ask.build.noSources")}
-                  </p>
-                ) : (
-                  <>
-                    <ol className="mt-2 border-t border-line">
-                      {sources.map((s) => (
-                        <li key={s.source_id} className="border-b border-line py-2">
-                          <Checkbox
-                            checked={selected.has(s.source_id)}
-                            onCheckedChange={() => toggleSource(s.source_id)}
-                            label={s.title}
-                            hint={
-                              <Mono>
-                                {s.source_id} · {tOr(`enum.sourceKind.${s.kind}`, s.kind)} ·{" "}
-                                {t("sources.blockCount", { count: s.block_count })}
-                              </Mono>
-                            }
-                          />
-                        </li>
-                      ))}
-                    </ol>
-                    <PaginationBar
-                      pageIndex={sourcePageState.previous.length}
-                      limit={SOURCE_PAGE_SIZE}
-                      itemCount={sources.length}
-                      total={sourcePage?.page.total ?? sources.length}
-                      hasNext={sourcePage?.page.next_cursor != null}
-                      loading={sourcesLoading}
-                      noun={t("ask.build.sourceNoun")}
-                      onPrevious={() => setSourcePageState((state) => previousPage(state))}
-                      onNext={() => {
-                        const cursor = sourcePage?.page.next_cursor;
-                        if (cursor) {
-                          setSourcePageState((state) => nextPage(state, cursor));
-                        }
-                      }}
-                    />
-                  </>
-                )}
-              </div>
-              <NumberField
-                label={t("ask.build.budgetLabel")}
-                value={budget}
-                onChange={setBudget}
-                min={500}
-                max={20000}
-                step={500}
-              />
-              <p className="text-12 text-ink-3">
-                {t("ask.build.snapshotLabel")}
-                {missingCommit ? (
-                  <span>{frozen.label}</span>
-                ) : currentSnapshot ? (
-                  <>
-                    <Mono>{currentSnapshot}</Mono>
-                    {t("ask.build.snapshotReadOnly")}
-                  </>
-                ) : (
-                  t("ask.build.snapshotHead")
-                )}
-              </p>
-              {buildError && (
-                <ErrorState
-                  title={t("ask.build.error")}
-                  error={buildError}
-                  onRetry={() => void onBuild()}
+          {composing && (
+            <section className="briefing-builder">
+              <h2>{t("ask.build.title")}</h2>
+              <div className="mt-4 flex flex-col gap-4">
+                <TextField
+                  autoFocus
+                  label={t("ask.build.queryLabel")}
+                  value={scopeQuery}
+                  onChange={(e) => setAskCache({ scopeQuery: e.target.value })}
+                  placeholder={t("ask.build.queryPlaceholder")}
+                  hint={t("ask.build.queryHint")}
                 />
-              )}
-              {/* A build runs no model at all — retrieval, expansion, assembly — which is
+                <div className="briefing-picker">
+                  <button
+                    type="button"
+                    aria-expanded={choosingSources}
+                    className="flex w-full items-center justify-between gap-3 py-2 text-left text-14"
+                    onClick={() => setChoosingSources((open) => !open)}
+                  >
+                    <span>
+                      {t("ask.build.sourcesLabel")}
+                      {selected.size > 0 && ` · ${selected.size}`}
+                    </span>
+                    <ChevronDown
+                      size={15}
+                      aria-hidden
+                      className={choosingSources ? "rotate-180" : ""}
+                    />
+                  </button>
+                  {choosingSources && (
+                    <>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                        <SearchField
+                          id="ask-source-search"
+                          name="source-query"
+                          aria-label={t("ask.build.searchAria")}
+                          placeholder={t("ask.build.searchPlaceholder")}
+                          value={sourceQuery}
+                          onChange={(value) => {
+                            setSourceQuery(value);
+                            setSourcePageState(firstPage());
+                          }}
+                        />
+                        <Select
+                          aria-label={t("ask.build.kindAria")}
+                          value={sourceKind}
+                          onChange={(value) => {
+                            setSourceKind(value);
+                            setSourcePageState(firstPage());
+                          }}
+                          options={[
+                            { value: "all", label: t("ask.build.kind.all") },
+                            { value: "meeting", label: t("ask.build.kind.meeting") },
+                            {
+                              value: "document_library",
+                              label: t("ask.build.kind.documentLibrary"),
+                            },
+                            { value: "im", label: t("ask.build.kind.im") },
+                            { value: "email", label: t("ask.build.kind.email") },
+                          ]}
+                        />
+                      </div>
+                      {selectedIds.length > 0 && (
+                        <details className="mt-2 rounded-2 border border-line bg-surface px-3 py-2">
+                          <summary className="cursor-pointer text-13 text-ink-2">
+                            {t("ask.build.selectedSummary")} <Mono>{selectedIds.length}</Mono>
+                          </summary>
+                          <ol className="mt-2 border-t border-line pt-1">
+                            {selectedIds.map((sourceId) => (
+                              <li
+                                key={sourceId}
+                                className="flex items-baseline justify-between gap-3 py-1 text-12"
+                              >
+                                <span className="min-w-0 truncate text-ink-2">
+                                  {titles[sourceId] ?? sourceId}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="shrink-0 rounded-1 px-1.5 py-0.5 text-ink-3 hover:bg-hover hover:text-ink"
+                                  onClick={() => toggleSource(sourceId)}
+                                >
+                                  {t("ask.build.remove")}
+                                </button>
+                              </li>
+                            ))}
+                          </ol>
+                        </details>
+                      )}
+                      {sourcesError ? (
+                        <div className="mt-2">
+                          <ErrorState
+                            title={t("ask.build.sourcesError")}
+                            error={sourcesError}
+                            onRetry={loadSources}
+                          />
+                        </div>
+                      ) : sources == null ? (
+                        <SkeletonText lines={3} className="mt-2" />
+                      ) : sources.length === 0 ? (
+                        <p className="mt-2 text-13 text-ink-3">
+                          {sourceQuery.trim() || sourceKind !== "all"
+                            ? t("ask.build.noMatch")
+                            : t("ask.build.noSources")}
+                        </p>
+                      ) : (
+                        <>
+                          <ol className="mt-2 border-t border-line">
+                            {sources.map((s) => (
+                              <li key={s.source_id} className="border-b border-line py-2">
+                                <Checkbox
+                                  checked={selected.has(s.source_id)}
+                                  onCheckedChange={() => toggleSource(s.source_id)}
+                                  label={s.title}
+                                  hint={
+                                    <Mono>
+                                      {s.source_id} · {tOr(`enum.sourceKind.${s.kind}`, s.kind)} ·{" "}
+                                      {t("sources.blockCount", { count: s.block_count })}
+                                    </Mono>
+                                  }
+                                />
+                              </li>
+                            ))}
+                          </ol>
+                          <PaginationBar
+                            pageIndex={sourcePageState.previous.length}
+                            limit={SOURCE_PAGE_SIZE}
+                            itemCount={sources.length}
+                            total={sourcePage?.page.total ?? sources.length}
+                            hasNext={sourcePage?.page.next_cursor != null}
+                            loading={sourcesLoading}
+                            noun={t("ask.build.sourceNoun")}
+                            onPrevious={() => setSourcePageState((state) => previousPage(state))}
+                            onNext={() => {
+                              const cursor = sourcePage?.page.next_cursor;
+                              if (cursor) {
+                                setSourcePageState((state) => nextPage(state, cursor));
+                              }
+                            }}
+                          />
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+                <details className="briefing-options">
+                  <summary>{t("ask.shelf.size")}</summary>
+                  <NumberField
+                    label={t("ask.build.budgetLabel")}
+                    value={budget}
+                    onChange={(value) => setAskCache({ budget: value })}
+                    min={500}
+                    max={20000}
+                    step={500}
+                  />
+                </details>
+                <p className="text-12 text-ink-3">
+                  {t("ask.build.snapshotLabel")}
+                  {missingCommit ? (
+                    <span>{frozen.label}</span>
+                  ) : currentSnapshot ? (
+                    <>
+                      <Mono>{currentSnapshot}</Mono>
+                      {t("ask.build.snapshotReadOnly")}
+                    </>
+                  ) : (
+                    t("ask.build.snapshotHead")
+                  )}
+                </p>
+                {buildError && (
+                  <ErrorState
+                    title={t("ask.build.error")}
+                    error={buildError}
+                    onRetry={() => void onBuild()}
+                  />
+                )}
+                {/* A build runs no model at all — retrieval, expansion, assembly — which is
                   exactly why watching it is worth something: when it takes nine seconds the
                   whole question is which of the three it spent them in. */}
-              {building && (
-                <StageStrip
-                  live={liveBuild.stages}
-                  description={t("ask.stages.buildDescription")}
-                />
-              )}
-              <div className="flex flex-col gap-1.5">
-                <Button
-                  variant="primary"
-                  loading={building}
-                  disabled={!canBuild}
-                  onClick={() => void onBuild()}
-                >
-                  {t("ask.build.action")}
-                </Button>
-                {/* A disabled control with no reason beside it reads as a broken one: the
-                    hint states the one condition a pack needs, and disappears once it holds. */}
-                {!canBuild && (
-                  <p className="text-12 text-ink-3">{t(missingCommit ? "ask.build.missingCommit" : "ask.build.disabledHint")}</p>
+                {building && (
+                  <StageStrip
+                    live={liveBuild.stages}
+                    description={t("ask.stages.buildDescription")}
+                  />
                 )}
+                <div className="flex flex-col gap-1.5">
+                  <Button
+                    variant="primary"
+                    loading={building}
+                    disabled={!canBuild}
+                    onClick={() => void onBuild()}
+                  >
+                    {t("ask.build.action")}
+                  </Button>
+                  {/* A disabled control with no reason beside it reads as a broken one: the
+                    hint states the one condition a pack needs, and disappears once it holds. */}
+                  {!canBuild && (
+                    <p className="text-12 text-ink-3">
+                      {t(missingCommit ? "ask.build.missingCommit" : "ask.build.disabledHint")}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          </section>
+            </section>
+          )}
 
-          {/* ------------------------------------------------ past briefings */}
-          <section>
-            <SectionRule no={2} title={t("ask.history.title")} />
-            {history == null ? (
-              <SkeletonText lines={3} className="mt-4 max-w-measure" />
-            ) : historyError ? (
-              <div className="mt-4">
-                <ErrorState
-                  title={t("ask.history.error")}
-                  error={historyError}
-                  onRetry={loadHistory}
-                />
+          {shelf && (
+            <section>
+              <div className="briefing-shelf-heading">
+                <h2>{t("ask.history.title")}</h2>
+                <Button variant="primary" onClick={() => setAskCache({ composing: true })}>
+                  <Plus size={15} aria-hidden />
+                  {t("ask.build.title")}
+                </Button>
               </div>
-            ) : history.length === 0 ? (
-              <p className="mt-4 text-13 text-ink-3">{t("ask.history.empty")}</p>
-            ) : (
-              <ol className="mt-2 border-t border-line">
-                {history.map((b) => (
-                  <li key={b.briefing_id} className="border-b border-line px-1 py-2">
-                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          pickBriefing({
-                            briefing_id: b.briefing_id,
-                            snapshot_ref: b.snapshot_ref,
-                            // A history row carries no claims / source counts; show what it has.
-                            claims_count: 0,
-                            source_count: 0,
-                            char_count: b.char_count,
-                          })
-                        }
-                        className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1 rounded-1 px-1 py-0.5 text-left transition-colors duration-120 hover:bg-hover"
-                      >
-                        <Mono className="text-13 text-accent">{b.briefing_id}</Mono>
-                        <Mono className="text-12 text-ink-3" title={b.created_at ?? undefined}>
-                          {b.created_at ? fmtTime(b.created_at) : t("ask.history.noTime")}
-                        </Mono>
-                        <Mono className="ml-auto text-12 text-ink-3">
-                          {t("ask.history.chars", { count: b.char_count })}
-                        </Mono>
-                      </button>
-                      <BriefingText userId={currentUser} briefingId={b.briefing_id} />
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
-            <p className="mt-2 text-12 text-ink-3">{t("ask.history.hint")}</p>
-          </section>
+              {history == null ? (
+                <SkeletonText lines={3} className="mt-4 max-w-measure" />
+              ) : historyError ? (
+                <div className="mt-4">
+                  <ErrorState
+                    title={t("ask.history.error")}
+                    error={historyError}
+                    onRetry={loadHistory}
+                  />
+                </div>
+              ) : history.length === 0 ? (
+                <p className="mt-4 text-13 text-ink-3">{t("ask.history.empty")}</p>
+              ) : (
+                <ol className="briefing-shelf">
+                  {history.map((b) => (
+                    <li key={b.briefing_id} className="border-b border-line py-2">
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            pickBriefing({
+                              briefing_id: b.briefing_id,
+                              snapshot_ref: b.snapshot_ref,
+                              // A history row carries no claims / source counts; show what it has.
+                              claims_count: 0,
+                              source_count: 0,
+                              char_count: b.char_count,
+                            })
+                          }
+                          className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1 rounded-1 px-1 py-0.5 text-left transition-colors duration-120 hover:bg-hover"
+                        >
+                          <BookOpen size={17} aria-hidden className="shrink-0 text-accent" />
+                          <span className="min-w-0 flex-1">
+                            <strong className="block break-words font-serif text-18 font-medium">
+                              {scopeTitle(b)}
+                            </strong>
+                            <span className="mt-1 block text-12 text-ink-2">
+                              {b.created_at ? fmtTime(b.created_at) : t("ask.history.noTime")} ·{" "}
+                              {t("ask.history.chars", { count: b.char_count })}
+                            </span>
+                          </span>
+                          <ArrowUpRight size={14} aria-hidden />
+                        </button>
+                        <BriefingText userId={currentUser} briefingId={b.briefing_id} />
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          )}
         </>
       ) : (
         <>
           <section aria-labelledby="ask-briefing-heading" className="border-y border-line py-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h2 id="ask-briefing-heading" className="text-13 font-medium text-ink">
-                  {t("ask.current.title")}
-                </h2>
-                <Mono className="break-all text-12 text-ink-2">{briefing.briefing_id}</Mono>
-              </div>
-              <Button size="sm" variant="ghost" disabled={asking} onClick={() => pickBriefing(null)}>
-                {t("ask.current.rebuild")}
-              </Button>
+              <h2 id="ask-briefing-heading" className="break-words font-serif text-24 leading-snug">
+                {current ? scopeTitle(current) : t("ask.current.title")}
+              </h2>
             </div>
             <div className="mt-1 max-w-measure">
               <BriefingText
@@ -562,12 +622,19 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
                       className="mt-2"
                       items={[
                         {
-                          term: "snapshot_ref",
+                          term: t("ask.shelf.record"),
+                          definition: <Mono>{briefing.briefing_id}</Mono>,
+                        },
+                        {
+                          term: t("ask.build.snapshotLabel"),
                           definition: <Mono>{briefing.snapshot_ref || t("ask.blank")}</Mono>,
                         },
                         ...(briefing.claims_count > 0 || briefing.source_count > 0
                           ? [
-                              { term: "claims", definition: <Mono>{fmtCount(briefing.claims_count)}</Mono> },
+                              {
+                                term: t("ask.shelf.claims"),
+                                definition: <Mono>{fmtCount(briefing.claims_count)}</Mono>,
+                              },
                               {
                                 term: t("ask.current.anchoredSources"),
                                 definition: <Mono>{fmtCount(briefing.source_count)}</Mono>,
@@ -580,7 +647,10 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
                         },
                       ]}
                     />
-                    <StageStrip stages={briefing.stages} description={t("ask.stages.buildDescription")} />
+                    <StageStrip
+                      stages={briefing.stages}
+                      description={t("ask.stages.buildDescription")}
+                    />
                   </>
                 }
               />
@@ -595,10 +665,12 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
               <div className="mt-4 flex flex-col divide-y divide-line border-y border-line">
                 {turns.map((turn, i) => (
                   <article key={i} className="py-5">
-                    <h3 className="whitespace-pre-wrap break-words text-14 font-medium text-ink">{turn.question}</h3>
+                    <h3 className="whitespace-pre-wrap break-words text-14 font-medium text-ink">
+                      {turn.question}
+                    </h3>
                     <div className="prose mt-2 max-w-measure">
                       {turn.answer ? (
-                        <CitedAnswer text={turn.answer} handles={turn.handles} />
+                        <CitedAnswer titles={titles} text={turn.answer} handles={turn.handles} />
                       ) : (
                         t("ask.blank")
                       )}
@@ -623,10 +695,17 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
                     {(Boolean(turn.stages?.length) || Boolean(turn.verbatim?.length)) && (
                       <details className="group/run mt-2">
                         <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-1.5 rounded-1 px-1 text-13 text-ink-2 hover:bg-hover [&::-webkit-details-marker]:hidden">
-                          <ChevronDown size={14} aria-hidden className="transition-transform duration-120 group-open/run:rotate-180" />
+                          <ChevronDown
+                            size={14}
+                            aria-hidden
+                            className="transition-transform duration-120 group-open/run:rotate-180"
+                          />
                           {t("ask.thread.runDetails")}
                         </summary>
-                        <StageStrip stages={turn.stages} description={t("ask.stages.askDescription")} />
+                        <StageStrip
+                          stages={turn.stages}
+                          description={t("ask.stages.askDescription")}
+                        />
                         {turn.verbatim && turn.verbatim.length > 0 && (
                           <>
                             <p className="mt-3 text-12 text-ink-2">
@@ -646,11 +725,13 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
 
             {asking && (
               <div className="mt-4 flex flex-col gap-3">
-                <p role="status" className="text-13 font-medium text-ink-2">{t("ask.thread.answering")}</p>
-                <StageStrip live={liveAsk.stages} description={t("ask.stages.askDescription")} />
+                <p role="status" className="text-13 font-medium text-ink-2">
+                  {t("ask.thread.answering")}
+                </p>
                 {liveAsk.text && (
                   <p className="prose text-14 whitespace-pre-wrap break-words">{liveAsk.text}</p>
                 )}
+                <StageStrip live={liveAsk.stages} description={t("ask.stages.askDescription")} />
               </div>
             )}
             {askError && (
@@ -661,10 +742,14 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
             )}
             <form
               className="mt-4 flex flex-col gap-3"
-              onSubmit={(event) => { event.preventDefault(); void onAsk(); }}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void onAsk();
+              }}
             >
               <TextArea
                 id="ask-question"
+                autoFocus={turns.length === 0}
                 name="question"
                 rows={2}
                 autoRows
@@ -672,7 +757,8 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
                 value={question}
                 onChange={(event) => setAskCache({ question: event.target.value })}
                 onKeyDown={(event) => {
-                  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
+                    return;
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
                 }}
@@ -684,7 +770,12 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-12 text-ink-2">{t("ask.thread.keyboard")}</p>
-                <Button type="submit" variant="primary" loading={asking} disabled={!question.trim()}>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={asking}
+                  disabled={!question.trim()}
+                >
                   {t(askError ? "common.retry" : "ask.thread.action")}
                 </Button>
               </div>

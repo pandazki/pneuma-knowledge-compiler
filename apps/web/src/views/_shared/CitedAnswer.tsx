@@ -12,8 +12,10 @@ import { Footnote } from "@/ui/Footnote";
 export function CitedAnswer({
   text,
   handles,
+  titles,
 }: {
   text: string;
+  titles?: Record<string, string>;
   handles?: Record<string, string> | null;
 }) {
   const focusSource = useApp((state) => state.focusSource);
@@ -42,7 +44,7 @@ export function CitedAnswer({
             return (
               <Footnote
                 index={index + 1}
-                citation={citation}
+                citation={{ ...citation, title: titles?.[citation.sourceId] || citation.sourceId }}
                 onJump={(entry) =>
                   focusSource(
                     entry.sourceId,

@@ -1,0 +1,124 @@
+.intake-workspace {
+  width: min(100%, 64rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.intake-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+  gap: 2rem;
+  align-items: start;
+}
+
+.intake-picker h2,
+.intake-heading h2,
+.intake-review h2 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: var(--text-24);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.intake-choice-note,
+.intake-heading p,
+.intake-review header p {
+  margin-top: 0.4rem;
+  color: var(--ink-2);
+  font-size: var(--text-14);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.intake-direct-choices, .intake-contract-choices { margin-top: 0.9rem; }
+.intake-direct-choices { display: grid; gap: 0.65rem; }
+.intake-contract-choices { border-top: 1px solid var(--line); }
+
+.intake-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.85rem;
+  width: 100%;
+  padding: 0.85rem;
+  text-align: start;
+  color: var(--ink);
+  cursor: pointer;
+  border-bottom: 1px solid var(--line);
+  transition: background 140ms ease;
+}
+.intake-choice:hover { background: var(--hover); }
+.intake-direct-choices .intake-choice {
+  padding: 1.05rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-2);
+  background: var(--raised);
+}
+.intake-direct-choices .intake-choice:hover { background: var(--accent-soft); }
+.intake-choice-icon,
+.intake-choice-arrow { margin-top: 0.15rem; color: var(--ink-3); }
+.intake-direct-choices .intake-choice-icon { color: var(--accent); }
+.intake-choice-text { display: grid; justify-items: start; gap: 0.2rem; min-width: 0; }
+.intake-choice-text strong { font-size: var(--text-15); font-weight: 600; }
+.intake-choice-text span { color: var(--ink-2); font-size: var(--text-13); line-height: 1.55; }
+.intake-choice-text .intake-draft { color: var(--accent); }
+
+.intake-editors { width: min(100%, 45rem); }
+.intake-back { margin: -0.35rem 0 1rem; }
+.intake-heading { min-width: 0; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.intake-heading h2, .intake-review h2 { width: fit-content; scroll-margin-block-start: calc(var(--masthead-height, 3rem) + 1rem); }
+.intake-file-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.8rem;
+  margin-top: 0.85rem;
+  color: var(--ink-2);
+  font-size: var(--text-12);
+  overflow-wrap: anywhere;
+}
+
+.intake-details { border-block: 1px solid var(--line); min-width: 0; }
+.intake-details summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.65rem;
+  gap: 1rem;
+  color: var(--ink);
+  font-size: var(--text-13);
+  font-weight: 600;
+  cursor: pointer;
+}
+.intake-details summary::-webkit-details-marker { display: none; }
+.intake-details summary svg { flex: none; color: var(--ink-3); }
+.intake-details[open] > summary svg { rotate: 180deg; }
+.intake-details-body { display: flex; flex-direction: column; align-items: stretch; gap: 0.8rem; padding: 0.25rem 0 1rem; }
+
+.intake-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
+.intake-review {
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+  padding: clamp(0.9rem, 3vw, 1.4rem);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-2);
+}
+.intake-review-facts { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.intake-review-facts dt { color: var(--ink-2); font-size: var(--text-12); }
+.intake-review-facts dd { margin-top: 0.25rem; font-weight: 600; overflow-wrap: anywhere; }
+.intake-turn { display: flex; flex-direction: column; gap: 0.7rem; padding-bottom: 0.75rem; }
+.intake-turn-heading { display: flex; gap: 0.55rem; align-items: baseline; color: var(--ink); font-size: var(--text-14); }
+.intake-turn-heading span { font-size: var(--text-12); color: var(--ink-3); }
+.intake-statement-review { display: grid; gap: 0.9rem; }
+.intake-statement-review li { border-top: 1px solid var(--line); padding-top: 0.75rem; overflow-wrap: anywhere; }
+.intake-statement-review strong { color: var(--ink-2); font-size: var(--text-12); }
+.intake-statement-review p { margin-top: 0.3rem; white-space: pre-wrap; }
+.intake-workspace [hidden] { display: none; }
+
+@media (max-width: 700px) {
+  .intake-picker { grid-template-columns: minmax(0, 1fr); gap: 1.6rem; }
+}

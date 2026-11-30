@@ -214,19 +214,24 @@ function HistoryLedger({ currentUser }: { currentUser: string | null }) {
 
   return (
     <>
-      <div className="mb-6 grid gap-5 border-b border-line pb-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+      <div className="mb-5 flex flex-col gap-3 border-b border-line pb-4">
         <PageHeader
           className="mb-0 lg:pt-1"
           title={t("history.title")}
           description={headerDescription}
         />
-        <ActivityHeatmap
-          compact
-          className="max-w-full lg:w-96"
-          days={activityDays}
-          title={t("history.heatmap.title")}
-          kindLabels={{ patch: t("history.heatmap.patch") }}
-        />
+        {activityDays.length > 0 && (
+          <details className="max-w-full self-start">
+            <summary className="cursor-pointer text-13 text-ink-3">{t("history.heatmap.title")}</summary>
+            <ActivityHeatmap
+              compact
+              className="mt-2 max-w-full lg:w-96"
+              days={activityDays}
+              title={t("history.heatmap.title")}
+              kindLabels={{ patch: t("history.heatmap.patch") }}
+            />
+          </details>
+        )}
       </div>
       {loadError ? (
         <ErrorState
@@ -527,7 +532,7 @@ function PatchDetail({
           <FileDiff className="mt-1 shrink-0 text-accent" size={18} aria-hidden />
           <div className="min-w-0">
             <h2 tabIndex={-1} className="font-serif text-24 text-ink text-balance focus-visible:shadow-none">
-              {patchTitle(patch, t)}
+              {patch.brief?.trim() || patchTitle(patch, t)}
             </h2>
             <p className="mt-1 text-13 text-ink-3">
               {fmtTime(patch.ts)} · {t("history.tech.patch")}{" "}
@@ -542,16 +547,7 @@ function PatchDetail({
                 {t("history.openJob")}
               </button>
             )}
-            {patch.brief?.trim() ? (
-              <div className="mt-3 max-w-measure">
-                <span className="text-12 text-ink-3">
-                  {t("history.brief.label")}
-                </span>
-                <p className="mt-1 font-serif text-14 leading-relaxed text-ink-2">
-                  {patch.brief.trim()}
-                </p>
-              </div>
-            ) : (
+            {!patch.brief?.trim() && (
               <p className="mt-3 max-w-measure font-serif text-14 leading-relaxed text-ink-2">
                 {patchSummary(patch, t)}
               </p>

@@ -13,6 +13,15 @@ export const gallery = defineMessages({
     "gallery.description":
       "全部 primitives 的默认 / focus 说明 / disabled / error / loading / empty。此页不进目录，仅供验收与回归。",
 
+    "gallery.index.title": "按组件浏览",
+    "gallery.index.buttons": "按钮",
+    "gallery.index.text": "文本输入",
+    "gallery.index.choice": "选择",
+    "gallery.index.numbers": "数值",
+    "gallery.index.toggles": "开关",
+    "gallery.index.overlays": "浮层",
+    "gallery.index.feedback": "反馈",
+    "gallery.index.typography": "排版",
     "gallery.section.buttons": "按钮 Button / IconButton",
     "gallery.section.text": "文本输入 TextField / SearchField / TextArea",
     "gallery.section.choice": "选择 Select / Combobox / SegmentedControl",
@@ -158,6 +167,15 @@ export const gallery = defineMessages({
     "gallery.description":
       "Every primitive in its default / focus / disabled / error / loading / empty state. This page stays out of the contents; it exists for acceptance shots and regressions.",
 
+    "gallery.index.title": "Browse by component",
+    "gallery.index.buttons": "Buttons",
+    "gallery.index.text": "Text inputs",
+    "gallery.index.choice": "Choice",
+    "gallery.index.numbers": "Numbers",
+    "gallery.index.toggles": "Toggles",
+    "gallery.index.overlays": "Overlays",
+    "gallery.index.feedback": "Feedback",
+    "gallery.index.typography": "Typography",
     "gallery.section.buttons": "Buttons — Button / IconButton",
     "gallery.section.text": "Text input — TextField / SearchField / TextArea",
     "gallery.section.choice": "Choice — Select / Combobox / SegmentedControl",

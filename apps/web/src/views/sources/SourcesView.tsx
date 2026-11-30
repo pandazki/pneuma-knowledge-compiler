@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Database, Layers, PackageOpen } from "lucide-react";
+import { ArrowUpRight, Database, Layers, PackageOpen } from "lucide-react";
 import {
   crawlSources,
   fetchLocator,
@@ -223,15 +223,6 @@ export default function SourcesView() {
           title={t("nav.view.sources")}
           description={t("sources.description")}
         />
-        <ActivityHeatmap
-          className="mb-4 shrink-0"
-          days={density}
-          maxWeeks={CALENDAR_WEEKS}
-          title={`${t("sources.heatmap.title")} · ${t("sources.heatmap.hint")}`}
-          kindLabels={kindLabels}
-          selectedDate={selectedDay(filter)}
-          onSelectDay={(date) => setFilter((current) => toggleDay(current, date))}
-        />
         <SourceFilterBar
           filter={filter}
           onChange={setFilter}
@@ -242,6 +233,21 @@ export default function SourcesView() {
           loading={loading}
           loaded={sources.length}
         />
+
+        <details className="my-2 shrink-0 border-b border-line px-2 pb-2">
+          <summary className="min-h-8 cursor-pointer py-1.5 text-13 text-ink-2">
+            {t("sources.heatmap.open")}
+          </summary>
+        <ActivityHeatmap
+          className="mt-2"
+          days={density}
+          maxWeeks={CALENDAR_WEEKS}
+          title={`${t("sources.heatmap.title")} · ${t("sources.heatmap.hint")}`}
+          kindLabels={kindLabels}
+          selectedDate={selectedDay(filter)}
+          onSelectDay={(date) => setFilter((current) => toggleDay(current, date))}
+        />
+        </details>
 
         {hits.length === 0 ? (
           <EmptyState
@@ -278,16 +284,10 @@ export default function SourcesView() {
         }}
         side="right"
         title={t("sources.detail.title")}
-        actions={highlight && (
-          <span className="flex items-baseline gap-2 px-2 text-12 text-ink-2">
-            <span className="hidden sm:inline">{t("common.sourceSpan.citedRange")}</span>
-            <Mono className="text-accent">{citationRangeLabel(highlight.start, highlight.end)}</Mono>
-          </span>
-        )}
         contentClassName="w-[min(48rem,100vw)]"
       >
         {selectedId && (
-          <div className="p-5">
+          <div className="px-4 pb-6 sm:px-7">
             <SourceGalley
               key={`${currentUser}\0${selectedId}`}
               userId={currentUser}
@@ -396,67 +396,41 @@ function CatalogueRow({
         title={t("sources.list.openAria", { title: source.title })}
         onClick={() => onSelect(source.source_id)}
         className={cn(
-          // The right padding keeps the digest dot clear of the region's hairline rail.
-          "relative flex w-full items-baseline gap-3 py-2 pl-2 pr-3 text-left",
-          "transition-colors duration-120 ease-out",
+          "group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 py-3 text-left transition-colors duration-120",
           selected ? "bg-accent-soft" : "hover:bg-hover",
         )}
       >
-        {selected && (
-          <span aria-hidden className="absolute inset-y-0 left-0 w-px bg-accent" />
-        )}
-        {/* The day the material happened — and, when that is unknown, a visible admission
-            that the row is placed by its import instead. */}
-        <span
-          className="flex w-[7.5rem] shrink-0 items-baseline gap-1"
-          title={
-            timeline.basis === "occurred"
-              ? t("sources.timeline.occurred")
-              : t("sources.timeline.ingestedHint")
-          }
-        >
-          <Mono
-            className={cn("text-12", timeline.basis === "occurred" ? "text-ink-2" : "text-ink-3")}
-          >
-            {fmtDay(timeline.date)}
-          </Mono>
-          {timeline.basis === "ingested" && (
-            <span className="text-11 text-ink-3" aria-label={t("sources.timeline.ingested")}>
-              ≈
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="break-words text-14 font-medium text-ink">{source.title}</span>
+          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-12 text-ink-3">
+            <span title={t(timeline.basis === "occurred" ? "sources.timeline.occurred" : "sources.timeline.ingestedHint")}>
+              <Mono>{fmtDay(timeline.date)}</Mono>
+              {timeline.basis === "ingested" && (
+                <span aria-label={t("sources.timeline.ingested")}> ≈</span>
+              )}
             </span>
-          )}
-        </span>
-
-        <span className="min-w-0 flex-1 truncate text-14 text-ink">{source.title}</span>
-
-        <span className="hidden shrink-0 items-baseline gap-1.5 sm:flex">
-          {/* An archived row is only ever here because the reader asked for it, so it says
-              which one it is rather than sitting silently among the live ones. */}
-          {isArchivedSource(source) && (
-            <span
-              title={t("archive.sources.archivedAt", {
-                date: fmtDateTime(source.archived_at ?? ""),
-              })}
-            >
-              <Badge tone="warn">{t("archive.badge")}</Badge>
-            </span>
-          )}
-          <Badge>
+            <span aria-hidden>·</span>
             <SourceKindName kind={source.kind} />
-          </Badge>
-          <Badge>{tOr(`enum.sourceClass.${source.source_class}`, source.source_class)}</Badge>
+            {isArchivedSource(source) && (
+              <span title={fmtDateTime(source.archived_at ?? "")}><Badge tone="warn">{t("archive.badge")}</Badge></span>
+            )}
+            <span className="hidden sm:inline">
+              {tOr(`enum.sourceClass.${source.source_class}`, source.source_class)}
+            </span>
+          </span>
         </span>
-        <Mono className="w-[4.5rem] shrink-0 text-right text-12 whitespace-nowrap text-ink-3">
-          {fmtCount(source.block_count)} blk
-        </Mono>
-        <span
-          aria-label={t(digested ? "sources.directory.digested" : "sources.directory.undigested")}
-          title={t(digested ? "sources.directory.digested" : "sources.directory.undigested")}
-          className={cn(
-            "size-1.5 shrink-0 self-center rounded-full border",
-            digested ? "border-accent bg-accent" : "border-line-2",
-          )}
-        />
+        <span className="flex shrink-0 items-center gap-3 text-ink-3">
+          <Mono className="hidden whitespace-nowrap text-12 sm:inline">{t("sources.blockCount", { count: source.block_count })}</Mono>
+          <span
+            aria-label={t(digested ? "sources.directory.digested" : "sources.directory.undigested")}
+            title={t(digested ? "sources.directory.digested" : "sources.directory.undigested")}
+            className={cn(
+              "hidden size-1.5 shrink-0 rounded-full border sm:inline-block",
+              digested ? "border-accent bg-accent" : "border-line-2",
+            )}
+          />
+          <ArrowUpRight size={14} aria-hidden className="transition-colors group-hover:text-accent" />
+        </span>
       </button>
     </li>
   );
@@ -477,13 +451,14 @@ function SourceGalley({
   const [detail, setDetail] = useState<SourceDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exact, setExact] = useState<
-    | { block: number; status: "loading" }
-    | { block: number; status: "ready" | "error"; text: string }
+    | { range: BlockRange; status: "loading" }
+    | { range: BlockRange; status: "ready" | "error"; text: string }
     | null
   >(null);
   const [activeTab, setActiveTab] = useState("source");
   const [archiveOpen, setArchiveOpen] = useState(false);
   const blockRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const entered = useRef("");
   const detailRequest = useRef<AbortController | null>(null);
   const spanRequest = useRef<AbortController | null>(null);
   const lens = useApp((s) => s.lens);
@@ -519,36 +494,43 @@ function SourceGalley({
     };
   }, [load]);
 
-  // Span landing: once the detail is in, scroll the target block range into view.
+  // The range comes from the citation address; focus the first cited block once the reader mounts.
   useEffect(() => {
-    if (!detail || !highlight) return;
-    blockRefs.current.get(highlight.start)?.scrollIntoView({
-      block: "center",
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "auto"
-        : "smooth",
+    if (!detail || !highlight || activeTab !== "source") return;
+    const key = `${highlight.start}-${highlight.end}`;
+    const frame = requestAnimationFrame(() => {
+      const element = blockRefs.current.get(highlight.start);
+      if (!element) return;
+      element.scrollIntoView({ block: "center" });
+      if (entered.current !== key) {
+        element.focus({ preventScroll: true });
+        entered.current = key;
+      }
     });
+    return () => cancelAnimationFrame(frame);
   }, [activeTab, detail, highlight]);
 
   const inRange = (index: number) =>
     highlight != null && index >= highlight.start && index <= highlight.end;
 
   const blockRef = (index: number) => (element: HTMLElement | null) => {
-    if (element) blockRefs.current.set(index, element);
-    else blockRefs.current.delete(index);
+    if (element) {
+      element.tabIndex = -1;
+      blockRefs.current.set(index, element);
+    } else blockRefs.current.delete(index);
   };
 
-  async function onFetchBlock(index: number) {
+  async function onFetchRange(range: BlockRange) {
     spanRequest.current?.abort();
     const controller = new AbortController();
     spanRequest.current = controller;
-    setExact({ block: index, status: "loading" });
+    setExact({ range, status: "loading" });
     try {
-      const res = await fetchLocator(userId, sourceId, { blocks: [index, index] }, controller.signal);
-      if (!controller.signal.aborted) setExact({ block: index, status: "ready", text: res.text });
+      const res = await fetchLocator(userId, sourceId, { blocks: [range.start, range.end] }, controller.signal);
+      if (!controller.signal.aborted) setExact({ range, status: "ready", text: res.text });
     } catch (e) {
       if (!controller.signal.aborted) setExact({
-        block: index, status: "error",
+        range, status: "error",
         text: t("common.sourceSpan.fetchFailed", { detail: (e as Error).message }),
       });
     }
@@ -564,54 +546,26 @@ function SourceGalley({
   }
 
   return (
-    <article className="flex flex-col gap-6">
-      {/* header: title + metadata */}
-      <header className="flex flex-col gap-3 border-b border-line pb-5">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-          <div className="min-w-0">
-            <p className="mb-1 flex flex-wrap items-center gap-1.5">
-              <Badge tone="accent">
-                <SourceKindName kind={detail.kind} />
-              </Badge>
-              <Badge>{tOr(`enum.sourceOrigin.${detail.origin}`, detail.origin)}</Badge>
-              <Badge>{tOr(`enum.sourceClass.${detail.source_class}`, detail.source_class)}</Badge>
-              {archived && <Badge tone="warn">{t("archive.badge")}</Badge>}
-            </p>
-            <h2 className="font-serif text-24 text-balance text-ink">{detail.title}</h2>
-            <p className="mt-1 text-13 text-ink-2">
-              <SourceKindSummary detail={detail} />
-            </p>
-          </div>
-          {/* The normalised source timestamp can be the original session's first turn.
-              Name the source's time without presenting it as an ingest receipt. */}
-          <p className="flex shrink-0 flex-col items-start gap-0.5 text-12 text-ink-3 sm:items-end">
-            <span>{t("sources.detail.sourceTime")}</span>
-            <Mono title={detail.created_at}>{fmtDateTime(detail.created_at)}</Mono>
-            <span>{detail.mime}</span>
-            {archived && (
-              <span>
-                {t("archive.sources.archivedAt", {
-                  date: fmtDateTime(detail.archived_at ?? ""),
-                })}
-              </span>
-            )}
+    <article className="flex flex-col gap-4">
+      {highlight && (
+        <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-raised py-2">
+          <p className="flex items-baseline gap-2 text-13 text-ink-2">
+            {t("common.sourceSpan.citedRange")}
+            <Mono className="text-accent">{citationRangeLabel(highlight.start, highlight.end)}</Mono>
           </p>
+          <Button size="sm" className="min-h-9" onClick={() => void onFetchRange(highlight)}>
+            {t("sources.readCitedPassage")}
+          </Button>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Mono className="min-w-0 flex-1 break-all text-12 text-ink-3">
-            {detail.source_id}
-          </Mono>
-          {/* Archiving is the owner's judgement about attention; the reading room has no
-              door to it. L0 stays reachable either way (I3) — this page keeps answering. */}
-          {canArchive && (
-            <Button size="sm" variant="ghost" onClick={() => setArchiveOpen(true)}>
-              {t(archived ? "archive.action.restore" : "archive.action.archive")}
-            </Button>
-          )}
-        </div>
-        {/* Keyed by the owner: a switch of library remounts the dialog, so no proposal,
-            note or in-flight confirm crosses from one owner's library into the next
-            one's (I1 at the UI). */}
+      )}
+      <header className="pt-4">
+        <h2 className="max-w-measure font-serif text-24 text-balance text-ink">{detail.title}</h2>
+        <p className="mt-2 flex flex-wrap items-baseline gap-2 text-13 text-ink-2">
+          <span><SourceKindName kind={detail.kind} /></span>
+          <span aria-hidden>·</span>
+          <time dateTime={detail.created_at}>{fmtDateTime(detail.created_at)}</time>
+          {archived && <Badge tone="warn">{t("archive.badge")}</Badge>}
+        </p>
         {canArchive && (
           <ArchiveProposalDialog
             key={userId}
@@ -624,7 +578,29 @@ function SourceGalley({
         )}
       </header>
 
-      <SourceCollectionProvenance userId={userId} sourceId={detail.source_id} />
+      <details className="border-y border-line py-2">
+        <summary className="min-h-9 cursor-pointer py-2 font-medium text-13 text-ink">
+          {t("sources.detail.metadata")}
+        </summary>
+        <div className="flex flex-col gap-3 pb-3">
+          <p className="flex flex-wrap items-center gap-2 text-12 text-ink-3">
+            <Mono className="break-all">{detail.source_id}</Mono>
+            <span>{detail.mime}</span>
+            <Badge>{tOr(`enum.sourceOrigin.${detail.origin}`, detail.origin)}</Badge>
+            <Badge>{tOr(`enum.sourceClass.${detail.source_class}`, detail.source_class)}</Badge>
+          </p>
+          <p className="text-13 text-ink-2"><SourceKindSummary detail={detail} /></p>
+          {archived && (
+            <p className="text-12 text-ink-3">{t("archive.sources.archivedAt", { date: fmtDateTime(detail.archived_at ?? "") })}</p>
+          )}
+          <SourceCollectionProvenance userId={userId} sourceId={detail.source_id} />
+          {canArchive && (
+            <Button size="sm" variant="ghost" className="self-start" onClick={() => setArchiveOpen(true)}>
+              {t(archived ? "archive.action.restore" : "archive.action.archive")}
+            </Button>
+          )}
+        </div>
+      </details>
 
       <Dialog
         open={exact !== null}
@@ -634,7 +610,9 @@ function SourceGalley({
             setExact(null);
           }
         }}
-        title={exact && t("sources.exactSpan.title", { block: exact.block })}
+        title={exact && t("sources.exactSpan.rangeTitle", {
+          range: citationRangeLabel(exact.range.start, exact.range.end),
+        })}
         description={detail.title}
         contentClassName="max-w-xl"
       >
@@ -643,7 +621,7 @@ function SourceGalley({
         {exact?.status === "error" && (
           <div className="flex flex-col items-start gap-3">
             <p className="text-13 text-danger" role="alert">{exact.text}</p>
-            <Button size="sm" onClick={() => void onFetchBlock(exact.block)}>{t("common.retry")}</Button>
+            <Button size="sm" onClick={() => void onFetchRange(exact.range)}>{t("common.retry")}</Button>
           </div>
         )}
       </Dialog>
@@ -660,7 +638,7 @@ function SourceGalley({
               <SourceReader
                 detail={detail}
                 inRange={inRange}
-                onFetchBlock={(index) => void onFetchBlock(index)}
+                onFetchBlock={(index) => void onFetchRange({ start: index, end: index })}
                 blockRef={blockRef}
               />
             ),
@@ -672,7 +650,7 @@ function SourceGalley({
               <CompilerGalley
                 detail={detail}
                 inRange={inRange}
-                onFetchBlock={(index) => void onFetchBlock(index)}
+                onFetchBlock={(index) => void onFetchRange({ start: index, end: index })}
                 blockRef={blockRef}
               />
             ),

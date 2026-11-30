@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Pencil, Sparkles, UserRound } from "lucide-react";
+import { ChevronDown, Pencil, Sparkles, UserRound } from "lucide-react";
 import { useApp } from "@/lib/store";
 import {
   generateProfile,
@@ -16,17 +16,17 @@ import { UserPicker } from "@/components/UserPicker";
 import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
-import { DefinitionList } from "@/ui/DefinitionList";
 import { EmptyState } from "@/ui/EmptyState";
 import { ErrorState } from "@/ui/ErrorState";
 import { Mono } from "@/ui/Mono";
 import { NumberField } from "@/ui/NumberField";
-import { SectionRule } from "@/ui/SectionRule";
 import { Select } from "@/ui/Select";
 import { Skeleton, SkeletonText } from "@/ui/Skeleton";
 import { Stamp } from "@/ui/Stamp";
+import { Tabs } from "@/ui/Tabs";
 import { TextArea } from "@/ui/TextArea";
 import { TextField } from "@/ui/TextField";
+import "./ProfileView.css";
 
 /* ------------------------------------ Value domains (mirroring user.py's enums) */
 
@@ -79,9 +79,13 @@ function enumOptions(tOr: TOrFunction, domain: readonly string[], current: strin
   return values.map((v) => ({ value: v, label: tOr(coreKey(v), v) }));
 }
 
-const rawOptions = (domain: readonly string[], current: string) => {
+function preferenceLabel(tOr: TOrFunction, value: string) {
+  return tOr(`profile.value.${value}`, value);
+}
+
+const preferenceOptions = (tOr: TOrFunction, domain: readonly string[], current: string) => {
   const values = domain.includes(current) ? [...domain] : [current, ...domain];
-  return values.map((v) => ({ value: v, label: v }));
+  return values.map((value) => ({ value, label: preferenceLabel(tOr, value) }));
 };
 
 /* ------------------------------------------------------------- The edit form */
@@ -180,13 +184,11 @@ function toPatch(f: FormState): UserProfilePatch {
   };
 }
 
-function FormGroup({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-col gap-4 border-t border-line pt-4 first:border-t-0 first:pt-0">
-      <p className="text-12 text-ink-3">{label}</p>
-      {children}
-    </div>
-  );
+function ProfileDisclosure({ label, children }: { label: string; children: ReactNode }) {
+  return <details className="profile-disclosure">
+    <summary>{label}<ChevronDown size={15} aria-hidden /></summary>
+    <div className="profile-disclosure-body">{children}</div>
+  </details>;
 }
 
 interface ProfileFormProps {
@@ -215,21 +217,35 @@ function ProfileForm({
   const requestPending = useRef(false);
   const nameField = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [nameError, setNameError] = useState(false);
+  const [section, setSection] = useState("identity");
+  const errorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (focusName) nameField.current?.focus();
   }, [focusName]);
 
+  useEffect(() => {
+    if (section === "identity" && nameError) nameField.current?.focus();
+  }, [section, nameError]);
+
+  useEffect(() => {
+    if (err) errorRef.current?.focus();
+  }, [err]);
+
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     onEdit?.();
+    if (key === "display_name") setNameError(false);
     setForm((current) => ({ ...current, [key]: value }));
   }
 
   async function save() {
-    if (requestPending.current || !canSave()) return;
+    if (requestPending.current || locked || !canSave()) return;
     setErr(null);
     if (!form.display_name.trim()) {
-      setErr(t("profile.form.nameRequired"));
+      setSection("identity");
+      setNameError(true);
+      nameField.current?.focus();
       return;
     }
     requestPending.current = true;
@@ -245,43 +261,18 @@ function ProfileForm({
     }
   }
 
-  return (
-    <form className="flex flex-col gap-6" onSubmit={(event) => {
-      event.preventDefault();
-      void save();
-    }}>
-      <FormGroup label={t("profile.group.basics")}>
-        <div className="grid gap-4 sm:grid-cols-2">
+  const identity = (
+    <div className="profile-form-group">
+      <header><h3>{t("profile.edit.identity")}</h3><p>{t("profile.edit.identityHint")}</p></header>
           <TextField
             ref={nameField}
             label={t("profile.field.displayName")}
             value={form.display_name}
             onChange={(e) => set("display_name", e.target.value)}
             disabled={locked}
-            required
+            aria-required="true"
+            error={nameError ? t("profile.form.nameRequired") : undefined}
           />
-          <TextField
-            label={t("profile.field.occupation")}
-            value={form.occupation}
-            onChange={(e) => set("occupation", e.target.value)}
-            disabled={locked}
-            placeholder={t("profile.placeholder.occupation")}
-          />
-          <TextField
-            label={t("profile.field.gender")}
-            value={form.gender}
-            onChange={(e) => set("gender", e.target.value)}
-            disabled={locked}
-          />
-          <NumberField
-            label={t("profile.field.birthYear")}
-            value={form.birth_year}
-            onChange={(v) => set("birth_year", v)}
-            min={1900}
-            max={2100}
-            disabled={locked}
-          />
-        </div>
         <TextArea
           label={t("profile.field.bio")}
           value={form.bio}
@@ -299,9 +290,100 @@ function ProfileForm({
           hint={t("profile.hint.interests")}
           placeholder={t("profile.placeholder.interests")}
         />
-      </FormGroup>
 
-      <FormGroup label={t("profile.group.style")}>
+      <ProfileDisclosure label={t("profile.edit.personalDetails")}>
+        <div className="profile-control-grid">
+          <TextField
+            label={t("profile.field.gender")}
+            value={form.gender}
+            onChange={(e) => set("gender", e.target.value)}
+            disabled={locked}
+          />
+          <NumberField
+            label={t("profile.field.birthYear")}
+            value={form.birth_year}
+            onChange={(v) => set("birth_year", v)}
+            min={1900}
+            max={2100}
+            disabled={locked}
+          />
+
+        </div>
+      </ProfileDisclosure>
+    </div>
+  );
+
+  const answers = (
+    <div className="profile-form-group">
+      <header><h3>{t("profile.edit.answers")}</h3><p>{t("profile.edit.answersHint")}</p></header>
+      <div className="profile-control-grid">
+          <Select
+            label={t("profile.field.responseLanguage")}
+            value={form.response_language}
+            onChange={(v) => set("response_language", v)}
+            options={preferenceOptions(tOr, LANGUAGES, form.response_language)}
+            disabled={locked}
+          />
+          <Select
+            label={t("profile.field.units")}
+            value={form.units}
+            onChange={(v) => set("units", v)}
+            options={preferenceOptions(tOr, UNITS, form.units)}
+            disabled={locked}
+          />
+          <Select
+            label={t("profile.field.privacy")}
+            value={form.privacy_level}
+            onChange={(v) => set("privacy_level", v)}
+            options={preferenceOptions(tOr, PRIVACY, form.privacy_level)}
+            disabled={locked}
+          />
+          <TextField
+            label={t("profile.field.timezone")}
+            value={form.timezone}
+            onChange={(e) => set("timezone", e.target.value)}
+            disabled={locked}
+            placeholder="Asia/Shanghai"
+          />
+
+      </div>
+      <ProfileDisclosure label={t("profile.edit.regionalDetails")}>
+        <div className="profile-control-grid">
+          <TextField
+            label={t("profile.field.city")}
+            value={form.city}
+            onChange={(e) => set("city", e.target.value)}
+            disabled={locked}
+          />
+          <TextField
+            label={t("profile.field.country")}
+            value={form.country}
+            onChange={(e) => set("country", e.target.value)}
+            disabled={locked}
+          />
+          <Select
+            label={t("profile.field.language")}
+            value={form.language}
+            onChange={(v) => set("language", v)}
+            options={preferenceOptions(tOr, LANGUAGES, form.language)}
+            disabled={locked}
+          />
+
+        </div>
+      </ProfileDisclosure>
+    </div>
+  );
+
+  const working = (
+    <div className="profile-form-group">
+      <header><h3>{t("profile.edit.work")}</h3><p>{t("profile.edit.workHint")}</p></header>
+          <TextField
+            label={t("profile.field.occupation")}
+            value={form.occupation}
+            onChange={(e) => set("occupation", e.target.value)}
+            disabled={locked}
+            placeholder={t("profile.placeholder.occupation")}
+          />
         <div className="grid gap-4 sm:grid-cols-2">
           <Select
             label={t("profile.field.industry")}
@@ -345,73 +427,20 @@ function ProfileForm({
             : [form.level, ...LEVELS]
           ).map((l) => ({
             value: l,
-            label: `${(LEVELS as readonly string[]).indexOf(l) + 1 || "?"} · ${tOr(coreKey(l), l)}`,
+            label: tOr(coreKey(l), l),
           }))}
           // Empty for a level outside the vocabulary, which reads as "no hint".
           hint={tOr(`profile.levelStyle.${form.level}`, "")}
           disabled={locked}
         />
-      </FormGroup>
 
-      <FormGroup label={t("profile.group.locale")}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <TextField
-            label={t("profile.field.city")}
-            value={form.city}
-            onChange={(e) => set("city", e.target.value)}
-            disabled={locked}
-          />
-          <TextField
-            label={t("profile.field.country")}
-            value={form.country}
-            onChange={(e) => set("country", e.target.value)}
-            disabled={locked}
-          />
-          <TextField
-            label={t("profile.field.timezone")}
-            value={form.timezone}
-            onChange={(e) => set("timezone", e.target.value)}
-            disabled={locked}
-            placeholder="Asia/Shanghai"
-          />
-          <Select
-            label={t("profile.field.language")}
-            value={form.language}
-            onChange={(v) => set("language", v)}
-            options={rawOptions(LANGUAGES, form.language)}
-            disabled={locked}
-          />
-          <Select
-            label={t("profile.field.responseLanguage")}
-            value={form.response_language}
-            onChange={(v) => set("response_language", v)}
-            options={rawOptions(LANGUAGES, form.response_language)}
-            disabled={locked}
-          />
-          <Select
-            label={t("profile.field.units")}
-            value={form.units}
-            onChange={(v) => set("units", v)}
-            options={rawOptions(UNITS, form.units)}
-            disabled={locked}
-          />
-          <Select
-            label={t("profile.field.privacy")}
-            value={form.privacy_level}
-            onChange={(v) => set("privacy_level", v)}
-            options={rawOptions(PRIVACY, form.privacy_level)}
-            disabled={locked}
-          />
-        </div>
-      </FormGroup>
-
-      <FormGroup label={t("profile.group.workspace")}>
-        <div className="grid gap-4 sm:grid-cols-2">
+      <ProfileDisclosure label={t("profile.edit.workspaceDetails")}>
+        <div className="profile-control-grid">
           <Select
             label={t("profile.field.workspaceMode")}
             value={form.workspace_mode}
             onChange={(v) => set("workspace_mode", v)}
-            options={rawOptions(WORKSPACE_MODES, form.workspace_mode)}
+            options={preferenceOptions(tOr, WORKSPACE_MODES, form.workspace_mode)}
             disabled={locked}
           />
           <TextField
@@ -425,7 +454,7 @@ function ProfileForm({
             label={t("profile.field.workspaceAutomation")}
             value={form.workspace_automation}
             onChange={(v) => set("workspace_automation", v)}
-            options={rawOptions(AUTOMATION_LEVELS, form.workspace_automation)}
+            options={preferenceOptions(tOr, AUTOMATION_LEVELS, form.workspace_automation)}
             disabled={locked}
           />
           <TextField
@@ -436,15 +465,31 @@ function ProfileForm({
             placeholder="2024-05-01"
           />
         </div>
-      </FormGroup>
 
-      {err && (
-        <Callout tone="danger" title={t("profile.form.saveFailedTitle")}>
-          {err}
-        </Callout>
-      )}
+      </ProfileDisclosure>
+    </div>
+  );
 
-      <div className="flex items-center gap-2 border-t border-line pt-4">
+  return (
+    <form className="profile-form" onSubmit={(event) => {
+      event.preventDefault();
+      void save();
+    }}>
+      <Tabs
+        aria-label={t("profile.edit.sections")}
+        value={section}
+        onChange={setSection}
+        contentClassName="profile-form-tab"
+        tabs={[
+          { value: "identity", label: t("profile.edit.identity"), panel: identity },
+          { value: "answers", label: t("profile.edit.answersShort"), panel: answers },
+          { value: "work", label: t("profile.edit.workShort"), panel: working },
+        ]}
+      />
+      {err && <div ref={errorRef} role="alert" tabIndex={-1}>
+        <Callout tone="danger" title={t("profile.form.saveFailedTitle")}>{err}</Callout>
+      </div>}
+      <div className="profile-form-actions">
         <Button type="submit" variant="primary" loading={saving} disabled={locked}>
           {t("profile.form.save")}
         </Button>
@@ -463,96 +508,68 @@ function joinParts(parts: (string | null | undefined)[]): string | null {
   return s || null;
 }
 
+type ProfileFact = { label: string; value: ReactNode };
+
+function FactList({ rows }: { rows: ProfileFact[] }) {
+  return <dl className="profile-facts">
+    {rows.map(({ label, value }) => <div key={label}>
+      <dt>{label}</dt><dd>{value}</dd>
+    </div>)}
+  </dl>;
+}
+
 function ProfileFields({ p }: { p: UserProfile }) {
   const t = useT();
   const tOr = useTOr();
-  const levelIdx = (LEVELS as readonly string[]).indexOf(p.level);
-  const dash = <span className="text-ink-3">—</span>;
+  const fallback = (value: string | null | undefined) => value || t("profile.value.unset");
+  const preference = (value: string | null | undefined) =>
+    value ? preferenceLabel(tOr, value) : t("profile.value.unset");
   return (
-    <DefinitionList
-      termClassName="sm:w-32"
-      items={[
-        { term: "user_id", definition: <Mono>{p.user_id}</Mono> },
-        { term: t("profile.term.industry"), definition: coreLabel(tOr, p.industry, p.industry_other) },
-        { term: t("profile.term.role"), definition: coreLabel(tOr, p.role, p.role_other) },
-        {
-          term: t("profile.term.level"),
-          definition: (
-            <>
-              {coreLabel(tOr, p.level, null)}
-              {levelIdx >= 0 && (
-                <Mono className="ml-2 text-12 text-ink-3">
-                  {levelIdx + 1}/{LEVELS.length}
-                </Mono>
-              )}
-            </>
-          ),
-        },
-        { term: t("profile.term.levelStyle"), definition: p.level_style || dash },
-        { term: t("profile.term.occupation"), definition: p.occupation || dash },
-        { term: t("profile.term.bio"), definition: p.bio || dash },
-        {
-          term: t("profile.term.interests"),
-          definition:
-            p.interests.length > 0 ? (
-              <span className="flex flex-wrap gap-1.5">
-                {p.interests.map((it) => (
-                  <Badge key={it}>{it}</Badge>
-                ))}
-              </span>
-            ) : (
-              dash
-            ),
-        },
-        {
-          term: t("profile.term.region"),
-          definition:
-            joinParts([
-              joinParts([p.locale.city, p.locale.country]),
-              p.locale.timezone,
-              p.locale.language,
-            ]) ?? dash,
-        },
-        {
-          term: t("profile.term.workspace"),
-          // The values are wire codes (independent / agentic / a stack string): labelled, not
-          // translated.
-          definition:
-            joinParts([
-              p.workspace.operating_mode
-                ? t("profile.summary.mode", { value: p.workspace.operating_mode })
-                : null,
-              p.workspace.primary_stack
-                ? t("profile.summary.stack", { value: p.workspace.primary_stack })
-                : null,
-              p.workspace.automation_level
-                ? t("profile.summary.automation", { value: p.workspace.automation_level })
-                : null,
-              p.workspace.active_since
-                ? t("profile.summary.since", { value: fmtDay(p.workspace.active_since) })
-                : null,
-            ]) ?? dash,
-        },
-        {
-          term: t("profile.term.preferences"),
-          definition:
-            joinParts([
-              p.preferences.response_language
-                ? t("profile.summary.responseLanguage", {
-                    value: p.preferences.response_language,
-                  })
-                : null,
-              p.preferences.units
-                ? t("profile.summary.units", { value: p.preferences.units })
-                : null,
-              p.preferences.privacy_level
-                ? t("profile.summary.privacy", { value: p.preferences.privacy_level })
-                : null,
-            ]) ?? dash,
-        },
-        { term: t("profile.term.joinedAt"), definition: p.joined_at ? fmtDate(p.joined_at) : dash },
-      ]}
-    />
+    <div className="profile-reading">
+      <div className="profile-notes">
+        <section aria-labelledby="profile-about-heading">
+          <h2 id="profile-about-heading">{t("profile.read.about")}</h2>
+          {p.bio && <p className="profile-bio">{p.bio}</p>}
+          {p.interests.length > 0 && <ul className="profile-interests" aria-label={t("profile.term.interests")}>
+            {p.interests.map((interest, index) => <li key={index}><Badge>{interest}</Badge></li>)}
+          </ul>}
+          {!p.bio && p.interests.length === 0 && <p className="profile-empty">{t("profile.read.aboutEmpty")}</p>}
+        </section>
+        <section aria-labelledby="profile-responses-heading">
+          <h2 id="profile-responses-heading">{t("profile.edit.answers")}</h2>
+          <FactList rows={[
+            { label: t("profile.field.responseLanguage"), value: preference(p.preferences.response_language) },
+            { label: t("profile.field.timezone"), value: fallback(p.locale.timezone) },
+            { label: t("profile.field.units"), value: preference(p.preferences.units) },
+            { label: t("profile.field.privacy"), value: preference(p.preferences.privacy_level) },
+          ]} />
+        </section>
+        <section aria-labelledby="profile-work-heading">
+          <h2 id="profile-work-heading">{t("profile.edit.work")}</h2>
+          <FactList rows={[
+            { label: t("profile.term.industry"), value: coreLabel(tOr, p.industry, p.industry_other) },
+            { label: t("profile.term.role"), value: coreLabel(tOr, p.role, p.role_other) },
+            { label: t("profile.term.level"), value: coreLabel(tOr, p.level, null) },
+            { label: t("profile.field.workspaceMode"), value: preference(p.workspace.operating_mode) },
+            { label: t("profile.field.workspaceAutomation"), value: preference(p.workspace.automation_level) },
+          ]} />
+          {p.level_style && <p className="profile-answer-note">{p.level_style}</p>}
+        </section>
+      </div>
+      <ProfileDisclosure label={t("profile.read.more")}>
+        <FactList rows={[
+          { label: t("profile.read.libraryId"), value: <Mono>{p.user_id}</Mono> },
+          { label: t("profile.read.provenance"), value: t(profilePresentation(p.source).description) },
+          { label: t("profile.term.region"), value: fallback(joinParts([p.locale.city, p.locale.country])) },
+          { label: t("profile.field.language"), value: preference(p.locale.language) },
+          { label: t("profile.field.workspaceStack"), value: fallback(p.workspace.primary_stack) },
+          { label: t("profile.field.workspaceSince"), value: p.workspace.active_since ? fmtDay(p.workspace.active_since) : t("profile.value.unset") },
+          { label: t("profile.field.gender"), value: fallback(p.gender) },
+          { label: t("profile.field.birthYear"), value: p.birth_year ?? t("profile.value.unset") },
+          { label: t("profile.term.joinedAt"), value: p.joined_at ? fmtDate(p.joined_at) : t("profile.value.unset") },
+        ]} />
+      </ProfileDisclosure>
+    </div>
   );
 }
 
@@ -565,6 +582,7 @@ export default function ProfileView() {
 
 function ProfileWorkspace({ identityEpoch }: { identityEpoch: number }) {
   const t = useT();
+  const tOr = useTOr();
   const currentUser = useApp((s) => s.currentUser);
   const profile = useApp((s) => s.currentProfile);
   const setProfile = useApp((s) => s.setProfile);
@@ -573,7 +591,7 @@ function ProfileWorkspace({ identityEpoch }: { identityEpoch: number }) {
   );
   const finishProfileCreation = useApp((s) => s.finishProfileCreation);
   /** Historical snapshots are read-only: every mutating control is disabled (DESIGN.md §4.3). */
-  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
+  const readOnly = useApp((s) => s.lens !== "owner" || s.currentSnapshot != null || s.currentKbSnapshot != null);
   const mounted = useRef(false);
   const generatingRequest = useRef<AbortController | null>(null);
   const formEdited = useRef(false);
@@ -698,9 +716,8 @@ function ProfileWorkspace({ identityEpoch }: { identityEpoch: number }) {
   }
 
   const aiSection = (
-    <section>
-      <SectionRule no={2} title={t("profile.ai.title")} className="mb-3" />
-      <p className="mb-3 max-w-measure text-13 text-ink-2">{t("profile.ai.lead")}</p>
+    <ProfileDisclosure label={t("profile.ai.title")}>
+      <p className="max-w-measure text-13 text-ink-2">{t("profile.ai.lead")}</p>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
         <TextField
           wrapperClassName="flex-1"
@@ -708,7 +725,7 @@ function ProfileWorkspace({ identityEpoch }: { identityEpoch: number }) {
           value={sentence}
           onChange={(e) => setSentence(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void generate();
             }
@@ -735,7 +752,7 @@ function ProfileWorkspace({ identityEpoch }: { identityEpoch: number }) {
           </Button>
         </div>
       )}
-    </section>
+    </ProfileDisclosure>
   );
 
   if (!currentUser) {
@@ -793,86 +810,59 @@ function ProfileWorkspace({ identityEpoch }: { identityEpoch: number }) {
   }
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className="profile-workspace">
       <PageHeader
         title={onboarding ? t("profile.onboarding.title") : t("nav.view.profile")}
-        description={
-          onboarding
-            ? t("profile.onboarding.description")
-            : t(profilePresentation(profile.source).description)
-        }
-        actions={
-          onboarding ? (
-            <Button size="sm" variant="ghost" disabled={readOnly || saving} onClick={skipProfile}>
-              {t("profile.form.skip")}
-            </Button>
-          ) : !editing ? (
-            <Button size="sm" disabled={readOnly} onClick={() => setEditing(true)}>
-              <Pencil size={13} aria-hidden />
-              {t("profile.action.edit")}
-            </Button>
-          ) : undefined
-        }
+        description={onboarding ? t("profile.onboarding.description") : t("profile.read.description")}
+        actions={!onboarding && !editing ? (
+          <Button size="sm" variant="default" disabled={readOnly} onClick={() => setEditing(true)}>
+            <Pencil size={14} aria-hidden />{t("profile.action.edit")}
+          </Button>
+        ) : undefined}
       />
 
       {readOnly && <Callout tone="info">{t("profile.snapshot")}</Callout>}
 
-      {/* Identity: the avatar letter tile, display_name, the mono id, the synthetic stamp. */}
-      <section className="flex flex-wrap items-center gap-4">
-        <span
-          aria-hidden
-          className="inline-flex size-14 shrink-0 items-center justify-center rounded-2 bg-active font-serif text-24 text-ink"
-        >
-          {profile.avatar.initial}
-        </span>
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 ref={profileHeading} tabIndex={-1} className="font-serif text-24 text-balance text-ink outline-none">
-              {profile.display_name}
-            </h2>
-            {/* Only an explicitly mock profile is synthetic. Unknown is not invented. */}
-            {profilePresentation(profile.source).synthetic && <Stamp tone="neutral">SYNTHETIC</Stamp>}
+      {!onboarding && (
+        <section className="profile-identity" aria-labelledby="profile-identity-name">
+          <span aria-hidden className="profile-avatar">{profile.avatar.initial}</span>
+          <div>
+            <div className="profile-identity-line">
+              <h2 id="profile-identity-name" ref={profileHeading} tabIndex={-1}>{profile.display_name}</h2>
+              {profilePresentation(profile.source).synthetic && <Stamp tone="neutral">{t("profile.read.synthetic")}</Stamp>}
+            </div>
+            <p>{joinParts([
+              profile.occupation,
+              joinParts([profile.locale.city, profile.locale.country]),
+            ]) || coreLabel(tOr, profile.role, profile.role_other)}</p>
           </div>
-          <Mono className="text-13 text-ink-3">{profile.user_id}</Mono>
-          <p className="text-12 text-ink-3">
-            {t("profile.source.prefix")} <Mono>source = {profile.source}</Mono>
-            {t("profile.source.legend")}
-          </p>
-        </div>
-      </section>
+        </section>
+      )}
 
       {onboarding ? (
-        <>
+        <section className="profile-editor">
           {aiSection}
-          {draft && (
-            <Callout tone="notice" title={t("profile.draft.title")}>
-              {t("profile.draft.body")}
-            </Callout>
-          )}
-          <section>
-            <SectionRule no={2} title={t("profile.section.confirm")} className="mb-4" />
-            <ProfileForm
-              key={draft ? `draft-${draft.nonce}` : "base"}
-              uid={currentUser}
-              seed={draft?.profile ?? profile}
-              disabled={readOnly}
-              saving={saving}
-              onSaving={trackSave}
-              onEdit={() => { formEdited.current = true; }}
-              canSave={canEdit}
-              onSaved={(saved) => {
-                setProfile(currentUser, saved);
-                finishProfileCreation(currentUser, true);
-              }}
-              onCancel={skipProfile}
-              cancelLabel={t("profile.form.skip")}
-              cancelDisabled={readOnly}
-            />
-          </section>
-        </>
+          {draft && <Callout tone="notice" title={t("profile.draft.title")}>{t("profile.draft.body")}</Callout>}
+          <ProfileForm
+            key={draft ? `draft-${draft.nonce}` : "base"}
+            uid={currentUser}
+            seed={draft?.profile ?? profile}
+            disabled={readOnly}
+            saving={saving}
+            onSaving={trackSave}
+            onEdit={() => { formEdited.current = true; }}
+            canSave={canEdit}
+            onSaved={(saved) => {
+              setProfile(currentUser, saved);
+              finishProfileCreation(currentUser, true);
+            }}
+            onCancel={skipProfile}
+            cancelLabel={t("profile.form.skip")}
+            cancelDisabled={readOnly}
+          />
+        </section>
       ) : editing ? (
-        <section>
-          <SectionRule no={1} title={t("profile.section.edit")} className="mb-4" />
+        <section className="profile-editor" aria-label={t("profile.section.edit")}>
           <ProfileForm
             uid={currentUser}
             seed={profile}
@@ -889,10 +879,7 @@ function ProfileWorkspace({ identityEpoch }: { identityEpoch: number }) {
           />
         </section>
       ) : (
-        <section>
-          <SectionRule no={1} title={t("profile.section.core")} className="mb-2" />
-          <ProfileFields p={profile} />
-        </section>
+        <ProfileFields p={profile} />
       )}
     </div>
   );

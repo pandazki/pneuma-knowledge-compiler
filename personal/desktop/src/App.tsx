@@ -77,8 +77,15 @@ export default function App({ initial, subscribe }: {
     input.current?.select();
   }, []);
   const dismiss = useCallback(() => { void perform(hidePanel); }, [perform]);
+  const submitSearch = useCallback(() => {
+    setPage('search');
+    setSubmitted(n => n + 1);
+  }, []);
 
-  useLayoutEffect(() => { body.current?.scrollTo(0, 0); }, [page]);
+  useLayoutEffect(() => {
+    body.current?.scrollTo(0, 0);
+    if (page === 'settings') body.current?.focus({ preventScroll: true });
+  }, [page]);
   useEffect(() => {
     const panel = popover.current;
     if (!panel) return;
@@ -166,12 +173,9 @@ export default function App({ initial, subscribe }: {
       event.preventDefault();
       const first = body.current?.querySelector<HTMLAnchorElement>('[data-result-link]');
       if (first) first.click();
-      else {
-        setPage('search');
-        setSubmitted(n => n + 1);
-      }
+      else if (query.trim()) submitSearch();
     }
-  }, [clearSearch, composing, dismiss, focusSearch, page, query]);
+  }, [clearSearch, composing, dismiss, focusSearch, page, query, submitSearch]);
   useEffect(() => {
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
@@ -195,7 +199,10 @@ export default function App({ initial, subscribe }: {
           <Icon name="fold" />{t(locale, 'fold')}
         </button>
       </nav>
-      <div className="search-bar" role="search">
+      <form className="search-bar" role="search" onSubmit={event => {
+        event.preventDefault();
+        if (query.trim() && !composing) submitSearch();
+      }}>
         <Icon name="search" />
         <label className="sr-only" htmlFor="search-query">{t(locale, 'ask')}</label>
         <input id="search-query" ref={input} type="search" placeholder={t(locale, 'ask')} autoComplete="off" spellCheck={false}
@@ -209,7 +216,8 @@ export default function App({ initial, subscribe }: {
         {query ? <button type="button" className="clear-search" aria-label={t(locale, 'clearSearch')} onClick={clearSearch}>
           <Icon name="close" />
         </button> : <kbd aria-hidden="true">⌘K</kbd>}
-      </div>
+        {query.trim() && <button type="submit" className="search-submit" disabled={composing}>{t(locale, 'search')}</button>}
+      </form>
     </header>
     <main id="panel-body" ref={body} tabIndex={-1} className={foldReady ? 'fold-body' : undefined} aria-label={t(locale, page === 'dashboard' ? 'back' : page)}>
       {page === 'dashboard' && <Dashboard state={state} busy={busy} perform={perform} now={now} locale={locale} onSettings={() => showPage('settings')} />}

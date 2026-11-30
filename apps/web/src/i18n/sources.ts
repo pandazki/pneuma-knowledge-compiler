@@ -33,6 +33,11 @@ export const sources = defineMessages({
     "sources.heatmap.title": "来源密度",
     "sources.heatmap.hint": "每份来源在有记录的日期各计一次，点击查看",
 
+    "sources.heatmap.open": "按日期查看来源活动",
+    "sources.filter.advanced": "筛选",
+    "sources.detail.metadata": "来源信息与溯源",
+    "sources.readCitedPassage": "阅读引用段落",
+    "sources.exactSpan.rangeTitle": "{range} · 原文精确段",
     "sources.filter.aria": "来源过滤",
     "sources.filter.searchPlaceholder": "按标题搜索…",
     "sources.filter.searchAria": "按标题搜索来源目录",
@@ -185,6 +190,11 @@ export const sources = defineMessages({
     "sources.heatmap.title": "Source density",
     "sources.heatmap.hint": "Each source counts once per recorded day. Click a day to see its sources.",
 
+    "sources.heatmap.open": "Browse activity by date",
+    "sources.filter.advanced": "Filters",
+    "sources.detail.metadata": "Source details and provenance",
+    "sources.readCitedPassage": "Read cited passage",
+    "sources.exactSpan.rangeTitle": "{range} · exact source span",
     "sources.filter.aria": "Catalogue filters",
     "sources.filter.searchPlaceholder": "Search titles…",
     "sources.filter.searchAria": "Search the source catalogue by title",

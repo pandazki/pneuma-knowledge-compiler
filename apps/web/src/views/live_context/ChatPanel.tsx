@@ -80,8 +80,8 @@ export function ChatPanel(props: ChatPanelProps) {
 
   return (
     <section className="flex min-h-0 flex-1 flex-col rounded-2 border border-line bg-surface">
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-2">
-        <h2 className="text-13 font-medium text-ink-2">{t("liveContext.chat.title")}</h2>
+      <header className="flex shrink-0 items-center justify-between min-h-11 gap-2 border-b border-line px-3 py-2">
+        <h2 className="font-serif text-18 text-ink">{t("liveContext.chat.title")}</h2>
         <span className="text-12 text-ink-3">
           {t("liveContext.chat.count", { count: turns.length })}
         </span>

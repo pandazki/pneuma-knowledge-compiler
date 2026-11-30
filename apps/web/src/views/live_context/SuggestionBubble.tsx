@@ -175,8 +175,6 @@ export function SuggestionBubble({
                     ? t("liveContext.card.glanceSettled")
                     : kindLabel}
             </Badge>
-            <Mono className="text-11 text-ink-3">confidence {suggestion.confidence}</Mono>
-            {card.seq !== null && <Mono className="text-11 text-ink-3">seq {card.seq}</Mono>}
           </div>
           {/* The LEDE — the guess at what this reader needs right now. One or two sentences,
               capped server-side, and the only text on this card a model wrote. */}
@@ -197,9 +195,16 @@ export function SuggestionBubble({
               </pre>
             </details>
           )}
-          <p className="mt-2 text-12 text-ink-3">
-            {t("liveContext.card.trigger", { trigger: suggestion.trigger })}
-          </p>
+          <details className="mt-2 text-12 text-ink-2">
+            <summary className="cursor-pointer">{t("liveContext.workspace.cardContext")}</summary>
+            <div className="mt-1.5">
+              <p>{t("liveContext.card.trigger", { trigger: suggestion.trigger })}</p>
+              <p className="mt-1 flex flex-wrap gap-x-2">
+                <span>{t("liveContext.workspace.confidence", { value: suggestion.confidence })}</span>
+                {card.seq !== null && <Mono>seq {card.seq}</Mono>}
+              </p>
+            </div>
+          </details>
           {/* One apparatus, two destinations. A card carries one list or the other — never
               both — and which it is, is stated by `kind` rather than sniffed for. */}
           {suggestion.citations.length > 0 && (

@@ -104,6 +104,7 @@ export type { Lens };
  * user — cleared on `setUser` so one user's recall never bleeds into another's.
  */
 export interface RecallCache {
+  submittedQuery: string;
   query: string;
   mode: RecallMode;
   /** rag's whole result — the hits AND what finding them cost, kept together so a Back
@@ -159,6 +160,8 @@ export interface AskTurn {
 
 /** Ask view's build inputs + conversation, lifted for the same Back-preserves-state reason. */
 export interface AskCache {
+  composing: boolean;
+  budget: number | null;
   scopeQuery: string;
   selected: string[];
   briefing: BriefingBuilt | null;
@@ -194,6 +197,7 @@ const EMPTY_LIVE_CONTEXT_CACHE: LiveContextCache = {
 };
 
 const EMPTY_RECALL_CACHE: RecallCache = {
+  submittedQuery: "",
   query: "",
   mode: "rag",
   rag: null,
@@ -233,6 +237,8 @@ const identityReset = (state: { identityEpoch: number }) => ({
 });
 
 const EMPTY_ASK_CACHE: AskCache = {
+  composing: false,
+  budget: 4000,
   scopeQuery: "",
   selected: [],
   briefing: null,
@@ -1057,14 +1063,13 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   loadUserDataset: async () => {
-    const uid = get().currentUser;
-    if (!uid) {
+    const { currentUser: uid, currentSnapshot: at, currentKbSnapshot } = get();
+    if (!uid || (currentKbSnapshot && !at)) {
       set({ dataset: null, model: null });
       return;
     }
     const token = ++datasetToken;
     try {
-      const at = get().currentSnapshot;
       const raw = (await getDatasetRaw(uid, at)) as unknown as Dataset;
       if (token !== datasetToken || uid !== get().currentUser) return;
       const dataset: Dataset = {

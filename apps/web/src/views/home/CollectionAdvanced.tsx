@@ -81,7 +81,7 @@ export function CloudConnectionForm({ cloud, disabled, busy, mutate }: Controls 
   );
 }
 
-function LocalCollectionForm({ source, disabled, busy, mutate }: Controls & {
+export function LocalCollectionForm({ source, disabled, busy, mutate }: Controls & {
   source: CollectionSource;
 }) {
   const t = useT();
@@ -189,7 +189,6 @@ export function CollectionAdvanced({ data, disabled, busy, mutate }: Controls & 
 }) {
   const t = useT();
   const [tab, setTab] = useState("sources");
-  const local = data.sources.find((source) => source.kind === "local");
   const controls = { disabled, busy, mutate };
   return (
     <details className="group/collection border-y border-line">
@@ -228,7 +227,6 @@ export function CollectionAdvanced({ data, disabled, busy, mutate }: Controls & 
                     </div>
                   ))}
                 </div>
-                {local && <LocalCollectionForm key={JSON.stringify(local)} source={local} {...controls} />}
                 {data.cloud.configured && <CloudConnectionForm key={data.cloud.url} cloud={data.cloud} {...controls} />}
               </div>
             ),

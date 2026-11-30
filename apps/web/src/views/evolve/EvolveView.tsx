@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Sprout, UserRoundX } from "lucide-react";
+import { ArrowLeft, Sprout, UserRoundX } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { useT } from "@/lib/useT";
 import * as api from "@/lib/api";
@@ -14,6 +14,7 @@ import {
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
+import { cn } from "@/ui/cn";
 import { EmptyState } from "@/ui/EmptyState";
 import { ErrorState } from "@/ui/ErrorState";
 import { SkeletonText } from "@/ui/Skeleton";
@@ -47,10 +48,9 @@ export default function EvolveView() {
 
 function EvolveLedger({ currentUser }: { currentUser: string | null }) {
   const t = useT();
-  const currentSnapshot = useApp((s) => s.currentSnapshot);
+  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
   const selection = useApp((s) => s.selection);
   const select = useApp((s) => s.select);
-  const readOnly = currentSnapshot != null;
 
   const [skill, setSkill] = useState<api.SkillInfo | null>(null);
   const [skillState, setSkillState] = useState<"loading" | "ready" | "error">("loading");
@@ -68,6 +68,8 @@ function EvolveLedger({ currentUser }: { currentUser: string | null }) {
   const [reloadKey, setReloadKey] = useState(0);
   const [tab, setTab] = useState<TabValue>("timeline");
   const detailRef = useRef<HTMLDivElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  const previousSelection = useRef<string | null>(null);
 
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
 
@@ -128,7 +130,6 @@ function EvolveLedger({ currentUser }: { currentUser: string | null }) {
 
   const selectedId = selection?.kind === "evolve-task" ? selection.id : null;
   const selectedEntry = selectedTimelineEntry(timeline, selectedId);
-  const selectedTaskId = selectedEntry?.taskId;
 
   /* Arriving by deep link (#/evolve/evolve-task/<id>) must land on the timeline tab. */
   useEffect(() => {
@@ -136,10 +137,18 @@ function EvolveLedger({ currentUser }: { currentUser: string | null }) {
   }, [selectedId]);
 
   useEffect(() => {
-    if (!selectedTaskId || tab !== "timeline" || listState !== "ready") return;
-    detailRef.current?.focus({ preventScroll: true });
-    detailRef.current?.scrollIntoView({ block: "start" });
-  }, [selectedTaskId, tab, listState]);
+    if (tab !== "timeline" || listState !== "ready") return;
+    const previous = previousSelection.current;
+    previousSelection.current = selectedId;
+    if (selectedId) {
+      detailRef.current?.focus({ preventScroll: true });
+      detailRef.current?.scrollIntoView({ block: "start" });
+    } else if (previous) {
+      timelineRef.current?.querySelector<HTMLButtonElement>(
+        `[data-evolve-task="${CSS.escape(previous)}"]`,
+      )?.focus();
+    }
+  }, [selectedId, tab, listState]);
 
   function openTask(taskId: string) {
     select({ kind: "evolve-task", id: taskId });
@@ -149,7 +158,7 @@ function EvolveLedger({ currentUser }: { currentUser: string | null }) {
   async function onTrigger() {
     const state = useApp.getState();
     if (!currentUser || state.currentUser !== currentUser || state.lens !== "owner" ||
-      state.currentSnapshot != null || triggering) return;
+      state.currentSnapshot != null || state.currentKbSnapshot != null || triggering) return;
     setTriggering(true);
     setNotice(null);
     try {
@@ -203,7 +212,10 @@ function EvolveLedger({ currentUser }: { currentUser: string | null }) {
       )}
       {listState === "ready" && timeline.length > 0 && (
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-          <div className="w-full shrink-0 lg:w-80">
+          <div
+            ref={timelineRef}
+            className={cn("w-full shrink-0 lg:w-80", selectedId && "hidden lg:block")}
+          >
             <p className="mb-2 text-12 text-ink-3">
               {t("evolve.timeline.counts", {
                 total: counts.total,
@@ -223,8 +235,17 @@ function EvolveLedger({ currentUser }: { currentUser: string | null }) {
           <div
             ref={detailRef}
             tabIndex={-1}
-            className="min-w-0 flex-1 focus-visible:shadow-none focus-visible:outline-none lg:border-l lg:border-line lg:pl-6"
+            className={cn(
+              "min-w-0 flex-1 focus-visible:shadow-none focus-visible:outline-none lg:border-l lg:border-line lg:pl-6",
+              !selectedId && "hidden lg:block",
+            )}
           >
+            {selectedId && (
+              <Button size="sm" variant="ghost" className="-ml-2 mb-3 h-10 lg:hidden" onClick={() => select(null)}>
+                <ArrowLeft size={16} aria-hidden />
+                {t("evolve.detail.back")}
+              </Button>
+            )}
             {selectedEntry ? (
               <EvolveTaskDetail
                 key={selectedEntry.taskId}
@@ -270,7 +291,7 @@ function EvolveLedger({ currentUser }: { currentUser: string | null }) {
         description={t("evolve.description")}
         actions={
           <Button
-            variant="primary"
+            variant="default"
             size="sm"
             loading={triggering}
             disabled={readOnly}

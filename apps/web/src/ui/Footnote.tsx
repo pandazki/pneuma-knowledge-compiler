@@ -59,7 +59,12 @@ export function Footnote({ index, citation, onJump, className }: FootnoteProps) 
           onMouseLeave={closeSoon}
           onFocus={openNow}
           onBlur={closeSoon}
-          onClick={() => onJump?.(citation)}
+          onClick={(event) => {
+            if (!onJump) return;
+            event.preventDefault();
+            setOpen(false);
+            onJump(citation);
+          }}
           className={cn(
             "align-super font-mono text-[0.75em] leading-none text-accent",
             "cursor-pointer rounded-1 hover:bg-accent-soft",
@@ -77,6 +82,7 @@ export function Footnote({ index, citation, onJump, className }: FootnoteProps) 
           collisionPadding={16}
           onMouseEnter={openNow}
           onMouseLeave={closeSoon}
+          onCloseAutoFocus={(e) => e.preventDefault()}
           onOpenAutoFocus={(e) => e.preventDefault()}
           className="z-50 w-80 max-w-[calc(100vw-2rem)] rounded-3 border border-line bg-raised p-3 shadow-overlay"
         >

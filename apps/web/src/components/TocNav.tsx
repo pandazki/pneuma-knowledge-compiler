@@ -35,7 +35,7 @@ interface Chapter {
  */
 const HOME_GROUP: TocGroup = {
   group: "nav.group.machine",
-  items: [{ view: "attention", no: "", label: "nav.view.attention" }, { view: "home", no: "", label: "nav.view.home" }],
+  items: [{ view: "home", no: "", label: "nav.view.home" }, { view: "attention", no: "", label: "nav.view.attention" }],
 };
 
 /**
@@ -49,51 +49,38 @@ const HOME_GROUP: TocGroup = {
 const CHAPTERS: Chapter[] = [
   {
     group: "nav.group.front",
-    items: [{ view: "overview", label: "nav.view.overview" }],
+    items: [
+      { view: "overview", label: "nav.view.overview" },
+      { view: "library", label: "nav.view.library" },
+      { view: "recall", label: "nav.view.recall" },
+      { view: "ask", label: "nav.view.ask" },
+    ],
   },
   {
     group: "nav.group.materials",
     items: [
       { view: "sources", label: "nav.view.sources" },
       { view: "ingest", label: "nav.view.ingest" },
-    ],
-  },
-  {
-    group: "nav.group.process",
-    items: [{ view: "process", label: "nav.view.process" }],
-  },
-  {
-    group: "nav.group.retrieval",
-    items: [
-      { view: "recall", label: "nav.view.recall" },
-      { view: "ask", label: "nav.view.ask" },
-      { view: "live_context", label: "nav.view.live_context" },
-      // The record of everything the three lanes above it answered — the retrieval chapter
-      // read backwards, which is why it closes that chapter rather than opening another.
-      { view: "consultations", label: "nav.view.consultations" },
+      { view: "process", label: "nav.view.process" },
+      { view: "history", label: "nav.view.history" },
     ],
   },
   {
     group: "nav.group.canon",
     items: [
-      { view: "library", label: "nav.view.library" },
-      { view: "lens", label: "nav.view.lens" },
-      // The check sits beside the lens because they read the same library from two heights:
-      // the lens says what the whole is becoming, the check lists what one page has to fix.
+      { view: "consultations", label: "nav.view.consultations" },
       { view: "review", label: "nav.view.review" },
-      { view: "history", label: "nav.view.history" },
-    ],
-  },
-  {
-    group: "nav.group.evolution",
-    items: [
+      { view: "lens", label: "nav.view.lens" },
       { view: "evolve", label: "nav.view.evolve" },
-      { view: "engine_console", label: "nav.view.engine_console" },
     ],
   },
   {
-    group: "nav.group.back",
-    items: [{ view: "profile", label: "nav.view.profile" }],
+    group: "nav.group.settings",
+    items: [
+      { view: "live_context", label: "nav.view.live_context" },
+      { view: "engine_console", label: "nav.view.engine_console" },
+      { view: "profile", label: "nav.view.profile" },
+    ],
   },
 ];
 
@@ -121,7 +108,7 @@ export const TOC: TocGroup[] = numbered(CHAPTERS);
  * a lens declaration is a build error rather than a page a visitor finds by scrolling.
  */
 export function tocForLens(lens: Lens, hasHome = false): TocGroup[] {
-  const table = hasHome ? [HOME_GROUP, ...TOC] : TOC;
+  const table = hasHome ? [...TOC, HOME_GROUP] : TOC;
   if (lens === "owner") return table;
   return table
     .map((group) => ({

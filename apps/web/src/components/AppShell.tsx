@@ -78,12 +78,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const loadUsers = useApp((s) => s.loadUsers);
   const currentSnapshot = useApp((s) => s.currentSnapshot);
   const currentKbSnapshot = useApp((s) => s.currentKbSnapshot);
-  const setKbSnapshot = useApp((s) => s.setKbSnapshot);
   const setSnapshot = useApp((s) => s.setSnapshot);
   const [tocOpen, setTocOpen] = useState(false);
   const activeChapter = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const t = useT();
+  const snapshotLabel = currentKbSnapshot?.label ?? currentSnapshot;
 
   return (
     <div className="min-h-screen bg-bg text-ink">
@@ -172,7 +172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 "flex flex-col lg:h-[calc(100dvh-var(--masthead-height))] lg:min-h-0",
             )}
           >
-            {currentSnapshot && (
+            {snapshotLabel != null && (
               // Same visual language for both read planes, different words: a frozen snapshot
               // is named by its label (it answers questions), a bare commit by its ref (it is
               // canonical-only browsing).
@@ -187,16 +187,16 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Stamp>
                 <Mono
                   className="min-w-0 max-w-full truncate text-13 text-ink-2"
-                  title={currentKbSnapshot ? currentKbSnapshot.label : currentSnapshot}
+                  title={snapshotLabel}
                 >
-                  {currentKbSnapshot ? currentKbSnapshot.label : currentSnapshot}
+                  {snapshotLabel}
                 </Mono>
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={() => {
-                    setKbSnapshot(null);
                     setSnapshot(null);
+                    mainRef.current?.focus({ preventScroll: true });
                   }}
                 >
                   {t("nav.backToHead")}

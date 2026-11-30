@@ -17,6 +17,8 @@ export function ConsultationRecord({ record, userId }: { record: Consultation; u
   const content = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const rows = citedFirst(evidenceRows(record.evidence_handed, record.citations));
+  const hasUsage = Object.keys(record.token_usage).length > 0 || record.cost != null;
+  const hasDetails = !!(record.library_ref || record.as_of || record.answer_kind || hasUsage);
 
   useEffect(() => {
     const saved: unknown = window.history.state?.consultationReturn;
@@ -58,6 +60,11 @@ export function ConsultationRecord({ record, userId }: { record: Consultation; u
             ? t("consultations.detail.unanswered")
             : record.answer || t("consultations.detail.noAnswer")}
         </p>
+        {record.degraded.length > 0 && (
+          <p className="mt-2 text-13 text-warn">
+            {t("consultations.detail.degraded")} {record.degraded.map((pair) => pair.join(" · ")).join(" · ")}
+          </p>
+        )}
       </section>
 
       <section>
@@ -118,35 +125,32 @@ export function ConsultationRecord({ record, userId }: { record: Consultation; u
         )}
       </section>
 
-      <dl className="flex flex-col gap-1 border-t border-line pt-3 text-12 text-ink-3">
-        {record.library_ref && (
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <dt>{t("consultations.detail.libraryRef")}</dt>
-            <dd><Mono className="break-all text-ink-2">{record.library_ref}</Mono></dd>
-          </div>
+      {hasDetails && <details className="border-t border-line pt-3">
+        <summary className="cursor-pointer text-13 text-ink-3">{t("consultations.detail.technical")}</summary>
+        <dl className="mt-2 flex flex-col gap-1 text-12 text-ink-3">
+          {record.library_ref && (
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <dt>{t("consultations.detail.libraryRef")}</dt>
+              <dd><Mono className="break-all text-ink-2">{record.library_ref}</Mono></dd>
+            </div>
+          )}
+          {record.as_of && (
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <dt>{t("consultations.detail.asOf")}</dt>
+              <dd><time dateTime={record.as_of}>{fmtTime(record.as_of)}</time></dd>
+            </div>
+          )}
+          {record.answer_kind && (
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <dt>{t("consultations.detail.answerKind")}</dt>
+              <dd><Mono>{record.answer_kind}</Mono></dd>
+            </div>
+          )}
+        </dl>
+        {hasUsage && (
+          <UsageLine usage={record.token_usage} cost={record.cost} className="mt-2" />
         )}
-        {record.as_of && (
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <dt>{t("consultations.detail.asOf")}</dt>
-            <dd><time dateTime={record.as_of}>{fmtTime(record.as_of)}</time></dd>
-          </div>
-        )}
-        {record.answer_kind && (
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <dt>{t("consultations.detail.answerKind")}</dt>
-            <dd><Mono>{record.answer_kind}</Mono></dd>
-          </div>
-        )}
-        {record.degraded.length > 0 && (
-          <div className="flex flex-wrap items-baseline gap-x-2 text-warn">
-            <dt>{t("consultations.detail.degraded")}</dt>
-            <dd>{record.degraded.map((pair) => pair.join(" · ")).join(" · ")}</dd>
-          </div>
-        )}
-      </dl>
-      {(Object.keys(record.token_usage).length > 0 || record.cost) && (
-        <UsageLine usage={record.token_usage} cost={record.cost} />
-      )}
+      </details>}
     </article>
   );
 }

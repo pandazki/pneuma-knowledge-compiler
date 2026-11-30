@@ -1,4 +1,5 @@
 import { mountVisual, forms, color } from "./visuals.js";
+import { settingsHTML, viewGlyph, wireSettings } from "./preferences.js";
 
 const root = document.querySelector("#board"),
   params = new URLSearchParams(location.search);
@@ -52,6 +53,26 @@ let pending = false,
   lastPaint = "";
 const drafts = new Map(),
   noteRequests = new Map();
+
+const TRANSPORT = {
+  previous: '<path d="m11 5-5 5 5 5"/>',
+  next: '<path d="m9 5 5 5-5 5"/>',
+  play: '<path d="m7 4 9 6-9 6z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M7 5v10m6-10v10" stroke-width="2"/>',
+  settings: '<path d="M4 5h12M4 10h12M4 15h12M7 3v4m6 1v4m-5 1v4"/>',
+  arrow: '<path d="M5 15 15 5M7 5h8v8"/>',
+  back: '<path d="M16 10H4m0 0 5-5m-5 5 5 5"/>',
+};
+const transportIcon = (name) => `<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${TRANSPORT[name]}</svg>`;
+const activeChart = () => root.querySelector("#view [aria-checked='true']");
+const chartNames = {
+  space: ["版图", "Atlas"],
+  river: ["河流", "River"],
+  drops: ["液滴", "Field"],
+  mosaic: ["方阵", "Mosaics"],
+  lineage: ["脉络", "Threads"],
+  yield: ["增减", "Shares"],
+};
 const current = () =>
   selected === null
     ? {
@@ -118,7 +139,7 @@ function zoomOut() {
   const id = path.pop();
   reader = null;
   render();
-  (root.querySelector(`#visual [data-item="${CSS.escape(id)}"]`) || document.querySelector("#view"))?.focus();
+  (root.querySelector(`#visual [data-item="${CSS.escape(id)}"]`) || activeChart())?.focus();
 }
 function frameId() {
   return selected ?? Math.max(0, ...history.map((f) => f.id));
@@ -132,7 +153,7 @@ function refsHTML(refs) {
   return (refs || [])
     .map(
       (ref, i) =>
-        `<button class="evidence-ref" data-ref="${esc(ref)}">${t("依据", "Evidence")} ${i + 1} <span>↗</span></button>`,
+        `<button class="evidence-ref" type="button" data-ref="${esc(ref)}">${t("依据", "Evidence")} ${i + 1} ${transportIcon("arrow")}</button>`,
     )
     .join("");
 }
@@ -143,19 +164,19 @@ function reflectionHTML() {
       .filter(([key]) => value[key])
       .map(
         ([key, name]) =>
-          `<section class="reflection-section"><h3>${name}</h3><p>${esc(value[key].text)}</p><div class="evidence-links">${refsHTML(value[key].refs)}</div></section>`,
+          `<section class="reflection-section" data-reflection="${key}"><h3>${name}</h3><p>${esc(value[key].text)}</p>${value[key].refs?.length ? `<div class="evidence-links">${refsHTML(value[key].refs)}</div>` : ""}</section>`,
       )
       .join("") ||
     `<p class="empty-copy">${t("本轮没有复盘正文。", "No written reflection in this review.")}</p>`
   }</div>`;
 }
 function readerHTML() {
-  if (!reader)
-    return `<section class="reading"><div class="reading-head"><h2>${t("复盘", "Reflection")}</h2></div>${reflectionHTML()}</section>`;
+  if (!reader) return reflectionHTML();
+  const back = `<button type="button" data-close-reader>${transportIcon("back")}${t("返回", "Back")}</button>`;
   if (reader.kind === "evidence")
-    return `<section class="reading"><div class="reading-head"><h2>${t("依据", "Evidence")}</h2><button data-close-reader>${t("返回", "Back")}</button></div><p class="source-address" dir="auto">${esc(reader.ref)}</p><pre class="source-text">${esc(reader.text ?? t("正在读取…", "Loading…"))}</pre></section>`;
+    return `<section class="reading"><div class="reading-head"><h2>${t("依据", "Evidence")}</h2>${back}</div><p class="source-address" dir="auto">${esc(reader.ref)}</p><pre class="source-text">${esc(reader.text ?? t("正在读取…", "Loading…"))}</pre></section>`;
   if (reader.kind === "minor")
-    return `<section class="reading"><div class="reading-head"><h2>${t("低份额的支线", "Quieter threads")}</h2><button data-close-reader>${t("返回", "Back")}</button></div>${reader.items.map((i) => `<button class="supporting-thread" data-pick="${esc(i.id)}"><i style="background:${color(i.id)}"></i><span>${esc(i.title)}</span><b>${i.share}</b></button>`).join("")}</section>`;
+    return `<section class="reading"><div class="reading-head"><h2>${t("低份额的支线", "Quieter threads")}</h2>${back}</div>${reader.items.map((i) => `<button class="supporting-thread" data-pick="${esc(i.id)}"><i style="background:${color(i.id)}"></i><span>${esc(i.title)}</span><b>${i.share}</b></button>`).join("")}</section>`;
   if (reader.kind === "project") {
     const landscape = current().landscape,
       project = landscape?.projects?.find((p) => p.id === reader.id);
@@ -167,7 +188,7 @@ function readerHTML() {
           : d.counts[reader.id] || 0,
       active = days.filter((d) => count(d)),
       total = active.reduce((sum, d) => sum + count(d), 0);
-    return `<section class="reading"><div class="reading-head"><h2 style="--identity:${color(reader.id)}">${esc(project?.name || t("其余项目", "Other projects"))}</h2><button data-close-reader>${t("返回", "Back")}</button></div><p class="project-observation">${active.length} ${t("个日期留下参与记录", "days with recorded involvement")} · ${total} ${t("条 Owner 发言", "Owner turns")}</p>${reflectionHTML()}</section>`;
+    return `<section class="reading"><div class="reading-head"><h2 style="--identity:${color(reader.id)}">${esc(project?.name || t("其余项目", "Other projects"))}</h2>${back}</div><p class="project-observation">${active.length} ${t("个日期留下参与记录", "days with recorded involvement")} · ${total} ${t("条 Owner 发言", "Owner turns")}</p>${reflectionHTML()}</section>`;
   }
   const activeItem = flatten(current().state.root).find((i) => i.id === reader.id);
   const item = activeItem ||
@@ -177,61 +198,49 @@ function readerHTML() {
       .find((i) => i.id === reader.id);
   if (!item) return "";
   const notes = current().state.annotations.filter((n) => n.item === item.id);
-  return `<section class="reading"><div class="reading-head"><span class="theme-marker" style="--identity:${color(item.id)}"></span><h2>${esc(item.title)}</h2><button data-close-reader>${t("返回", "Back")}</button></div><p class="theme-summary">${esc(item.summary)}</p><p class="quiet-copy">${esc(item.reason)}</p><div class="evidence-links">${refsHTML((item.sources || []).map((s) => s.ref))}</div>${activeItem?.children?.items.length ? `<div class="supporting"><div class="reading-head"><h3>${t("相关主题", "Related themes")}</h3><button data-zoom="${esc(item.id)}">${t("下钻布局", "Zoom in")} ↗</button></div>${item.children.items.map((i) => `<button class="supporting-thread" data-pick="${esc(i.id)}"><i style="background:${color(i.id)}"></i><span>${esc(i.title)}</span><b>${i.share}</b></button>`).join("")}</div>` : ""}${notes.map((n) => `<p class="saved-note">${esc(n.text)} <small>${n.status === "saved" ? t("待下次复盘", "For the next review") : t("已纳入复盘", "Acknowledged")}</small></p>`).join("")}${selected === null && activeItem ? `<form id="theme-note" data-item="${esc(item.id)}"><label for="note-text">${t("批注", "Note")}</label><textarea aria-describedby="note-hint" id="note-text" maxlength="4000" required>${esc(drafts.get(item.id) || "")}</textarea><p class="note-hint" id="note-hint">${t("批注会留给下一轮复盘。", "This note is for the next review.")}</p><button type="submit">${t("保存批注", "Save note")}</button><span class="note-feedback" role="status" id="note-feedback">${noteFeedback?.item === item.id ? esc(noteFeedback.text) : ""}</span></form>` : `<p class="quiet-copy">${t("历史记录，只读。", "Read-only historical record.")}</p>`}</section>`;
+  return `<section class="reading"><div class="reading-head"><span class="theme-marker" style="--identity:${color(item.id)}"></span><h2>${esc(item.title)}</h2>${back}</div><p class="theme-summary">${esc(item.summary)}</p><p class="quiet-copy">${esc(item.reason)}</p><div class="evidence-links">${refsHTML((item.sources || []).map((s) => s.ref))}</div>${activeItem?.children?.items.length ? `<div class="supporting"><div class="reading-head"><h3>${t("相关主题", "Related themes")}</h3><button data-zoom="${esc(item.id)}">${t("下钻布局", "Zoom in")} ${transportIcon("arrow")}</button></div>${item.children.items.map((i) => `<button class="supporting-thread" data-pick="${esc(i.id)}"><i style="background:${color(i.id)}"></i><span>${esc(i.title)}</span><b>${i.share}</b></button>`).join("")}</div>` : ""}${notes.map((n) => `<p class="saved-note">${esc(n.text)} <small>${n.status === "saved" ? t("待下次复盘", "For the next review") : t("已纳入复盘", "Acknowledged")}</small></p>`).join("")}${selected === null && activeItem ? `<form id="theme-note" data-item="${esc(item.id)}"><label for="note-text">${t("批注", "Note")}</label><textarea aria-describedby="note-hint" id="note-text" maxlength="4000" required>${esc(drafts.get(item.id) || "")}</textarea><p class="note-hint" id="note-hint">${t("批注会留给下一轮复盘。", "This note is for the next review.")}</p><button type="submit">${t("保存批注", "Save note")}</button><span class="note-feedback" role="status" id="note-feedback">${noteFeedback?.item === item.id ? esc(noteFeedback.text) : ""}</span></form>` : `<p class="quiet-copy">${t("历史记录，只读。", "Read-only historical record.")}</p>`}</section>`;
 }
-function sketch(name) {
-  const colors = ["#5a9b8e", "#c88d65", "#a9a05b"];
-  if (name === "river")
-    return `<svg viewBox="0 0 100 44"><path d="M0 7C30 7 40 20 60 8S80 18 100 4V17C80 24 65 17 60 21S30 18 0 22Z" fill="${colors[0]}"/><path d="M0 25C30 22 45 33 60 24S80 30 100 21V36C80 42 65 32 60 38S30 33 0 40Z" fill="${colors[1]}"/></svg>`;
-  if (name === "space")
-    return `<svg viewBox="0 0 100 44"><path d="M0 0H49V44H0Z" fill="${colors[0]}"/><path d="M51 0H100V25H51Z" fill="${colors[1]}"/><path d="M51 27H78V44H51Z" fill="${colors[2]}"/><path d="M80 27H100V44H80Z" fill="none" stroke="currentColor" stroke-dasharray="2 2"/></svg>`;
-  if (name === "drops")
-    return `<svg viewBox="0 0 100 44"><circle cx="36" cy="23" r="19" fill="${colors[0]}"/><circle cx="70" cy="16" r="12" fill="${colors[1]}"/><circle cx="77" cy="36" r="6" fill="${colors[2]}"/></svg>`;
-  if (name === "mosaic")
-    return `<svg viewBox="0 0 100 44">${Array.from({ length: 32 }, (_, n) => `<rect x="${(n % 8) * 12}" y="${Math.floor(n / 8) * 10}" width="9" height="7" fill="${n > 25 ? "none" : colors[Math.floor(n / 7) % 3]}" stroke="${n > 25 ? "currentColor" : "none"}"/>`).join("")}</svg>`;
-  if (name === "lineage")
-    return `<svg viewBox="0 0 100 44">${colors.map((c, i) => `<path d="M${20 + i * 30} 2V42" stroke="${c}" stroke-width="${3 + i * 2}"/><circle cx="${20 + i * 30}" cy="${12 + i * 10}" r="4" fill="currentColor"/>`).join("")}</svg>`;
-  return `<svg viewBox="0 0 100 44">${colors.map((c, i) => `<path d="M${10 + i * 7} ${8 + i * 14}H45 M55 ${8 + i * 14}H${90 - i * 7}" stroke="${c}" stroke-width="8"/>`).join("")}</svg>`;
+function chartTools(view) {
+  return `<div id="view" class="chart-options" role="radiogroup" aria-label="${t("复盘视图", "Review view")}">
+    ${forms.map(([id, cn, en]) => `<button type="button" id="chart-${id}" data-chart="${id}" role="radio" aria-checked="${id === view}" tabindex="${id === view ? 0 : -1}" title="${esc(zh ? cn : en)}">${viewGlyph(id)}<span>${t(...chartNames[id])}</span></button>`).join("")}
+  </div>`;
 }
-function settingsHTML() {
-  const p = formDraft || live.preferences;
-  return `<section class="settings-panel"><div class="reading-head"><h2>${t("视图", "Views")}</h2><button id="settings-close">${t("完成", "Done")}</button></div><div class="form-gallery" role="radiogroup" aria-label="${t("复盘视图", "Review view")}">${forms.map(([id, cn, en, desc, enDesc]) => `<button id="style-${id}" role="radio" aria-checked="${form() === id}" tabindex="${form() === id ? 0 : -1}" data-style="${id}">${sketch(id)}<strong>${zh ? cn : en}</strong><span>${zh ? desc : enDesc}</span></button>`).join("")}</div><form id="preferences"><h3>${t("复盘节奏", "Review rhythm")}</h3><label class="setting">${t("自动复盘", "Automatic review")}<input type="checkbox" name="enabled" ${p.enabled ? "checked" : ""}></label><label class="setting">${t("回看范围", "Look back")}<select name="horizon_days">${[7, 14, 30, 60, 90].map((n) => `<option value="${n}" ${n === p.horizon_days ? "selected" : ""}>${n} ${t("天", "days")}</option>`).join("")}</select></label>${[
-    [
-      "window_seconds",
-      t("新知识合并窗口（分钟）", "Batch window (minutes)"),
-      30,
-      86400,
-    ],
-    [
-      "min_interval_seconds",
-      t("最短复盘间隔（分钟）", "Minimum review interval (minutes)"),
-      30,
-      86400,
-    ],
-    [
-      "idle_seconds",
-      t("安静时复盘（小时）", "Quiet review interval (hours)"),
-      300,
-      604800,
-    ],
-    ["threshold", t("新版本触发阈值", "Changed-version threshold"), 1, 1000],
-  ]
-    .map(([key, label, min, max]) => {
-      const scale =
-        key === "idle_seconds" ? 3600 : key.endsWith("seconds") ? 60 : 1;
-      return `<label class="setting">${label}<input name="${key}" type="number" min="${min / scale}" max="${max / scale}" step="any" value="${p[key] / scale}" data-scale="${scale}" required></label>`;
-    })
-    .join(
-      "",
-    )}<p class="quiet-copy">${t("没有新材料时，仍按安静间隔复盘。", "Quiet reviews run even when no new material arrives.")}</p><button type="submit">${t("保存复盘设置", "Save review settings")}</button></form></section>`;
+
+function framePosition() {
+  const ordered = [...history].sort((a, b) => a.id - b.id);
+  return {
+    ordered,
+    index: selected === null ? ordered.length : ordered.findIndex((row) => row.id === selected),
+  };
 }
+
 function controlsHTML() {
-  const ordered = [...history].sort((a, b) => a.id - b.id),
-    index =
-      selected === null
-        ? ordered.length
-        : ordered.findIndex((f) => f.id === selected);
-  return `<footer class="time-machine"><p id="connection-notice" role="status" hidden></p><div class="time-caption"><button id="previous" aria-label="${t("上一轮复盘", "Previous review")}" ${index <= 0 ? "disabled" : ""}>←</button><button id="play" ${ordered.length < 2 ? "disabled" : ""}>${playing ? t("暂停", "Pause") : t("回放", "Play")}</button><button id="next" aria-label="${t("下一轮复盘", "Next review")}" ${selected === null ? "disabled" : ""}>→</button><span><b>${t("已保存的复盘", "Saved reviews")}</b> · ${selected === null ? t(`最新 · ${ordered.length} 轮`, `Latest · ${ordered.length} reviews`) : `${Math.max(0, index) + 1}/${ordered.length} · ${date(frame.at)}`}</span><button id="latest" ${selected === null ? "disabled" : ""}>${t("回到现在", "Back to now")}</button><button id="earlier" ${!ordered.length || ordered[0].id === 1 ? "disabled" : ""}>${t("更早", "Earlier")}</button></div><label class="sr-only" for="timeline">${t("实际复盘的时光机", "Time machine of saved reviews")}</label><input id="timeline" type="range" min="0" max="${ordered.length}" value="${index}" aria-valuetext="${selected === null ? t("最新复盘", "Latest review") : date(frame.at)}" ${!ordered.length ? "disabled" : ""}></footer>`;
+  const { ordered, index } = framePosition();
+  const total = ordered.length;
+  const lastAt = frame?.at ? date(frame.at) : "";
+  const caption = selected === null
+    ? t(`最新 · ${total} 轮`, `Latest · ${total} ${total === 1 ? "review" : "reviews"}`)
+    : `${Math.max(0, index) + 1}/${total} · ${lastAt}`;
+  return `<footer class="time-machine" aria-label="${t("复盘历史", "Review history")}">
+    <p id="connection-notice" role="status" hidden></p>
+    <div class="time-label">
+      <strong>${t("复盘历史", "Review history")}</strong>
+      <span>${caption}</span>
+    </div>
+    <div class="time-controls" aria-label="${t("历史播放", "History playback")}">
+      <button type="button" id="previous" aria-label="${t("上一轮复盘", "Previous review")}" ${index <= 0 ? "disabled" : ""}>${transportIcon("previous")}</button>
+      <button type="button" id="play" aria-label="${playing ? t("暂停回放", "Pause playback") : t("回放复盘", "Play reviews")}" ${total < 2 ? "disabled" : ""}>${transportIcon(playing ? "pause" : "play")}</button>
+      <button type="button" id="next" aria-label="${t("下一轮复盘", "Next review")}" ${selected === null ? "disabled" : ""}>${transportIcon("next")}</button>
+    </div>
+    <div class="time-slider">
+      <label class="sr-only" for="timeline">${t("实际复盘的时光机", "Time machine of saved reviews")}</label>
+      <input id="timeline" type="range" min="0" max="${total}" value="${index}" style="--history-progress:${total ? Math.max(0, index) / total * 100 : 0}%" aria-valuetext="${selected === null ? t("最新复盘", "Latest review") : esc(lastAt)}" ${total ? "" : "disabled"}>
+    </div>
+    <div class="time-actions">
+      <button type="button" id="earlier" ${!total || ordered[0].id === 1 || pending ? "disabled" : ""}>${t("更早", "Earlier")}</button>
+      <button type="button" id="latest" ${selected === null ? "disabled" : ""}>${t("回到现在", "Back to now")}</button>
+    </div>
+  </footer>`;
 }
 function renderConnectionNotice() {
   const notice = document.querySelector("#connection-notice");
@@ -241,28 +250,52 @@ function renderConnectionNotice() {
 }
 function render() {
   if (!live || !current()?.state) return;
-  const focused = document.activeElement?.id;
+  const active = document.activeElement;
+  const focused = active?.id;
+  const selection = typeof active?.selectionStart === "number"
+    ? [active.selectionStart, active.selectionEnd]
+    : null;
+  const settingsScroll = root.querySelector(".fold-settings-content")?.scrollTop;
   disposeVisual?.();
   disposeVisual = null;
   dirtyRender = false;
-  const f = form(),
-    itemLayer = layer(),
-    landscape = current().landscape;
-  const period =
-    landscape?.since && landscape?.until
-      ? `${landscape.since.slice(5)}—${landscape.until.slice(5)}`
-      : "";
-  const firstReview = selected === null && !live.frames.length && !current().at && !itemLayer.items.length;
-  const days = landscape?.days?.length;
-  const measure = firstReview ? "" : f === "river"
-    ? (days ? `${days} ${t("天", "days")}` : "")
-    : `${itemLayer.used} / ${itemLayer.budget} · ${t("留白", "free")} ${itemLayer.budget - itemLayer.used}`;
-  root.innerHTML = `<header class="board-header"><div class="brand"><h1>Fold</h1><span>${esc(live.library)}</span></div><div class="header-actions"><span class="review-age">${current().at ? `<time datetime="${esc(current().at)}">${date(current().at)}</time>` : t("尚无复盘", "No reviews yet")}</span><button id="settings" aria-expanded="${settingsOpen}">${t("设置", "Settings")}</button></div></header>${settingsOpen ? settingsHTML() : ""}
- <div class="view-tools"><label class="view-select"><span class="sr-only">${t("复盘视图", "Review view")}</span><select id="view">${forms.map(([id, cn, en]) => `<option value="${id}" ${id === f ? "selected" : ""}>${zh ? cn : en}</option>`).join("")}</select></label><span class="view-period">${f === "river" && period ? t("来源日期 ", "Source dates ") + esc(period) : ""}</span>${measure ? `<span class="view-measure">${measure}</span>` : ""}</div>
- ${message ? `<p class="notice" role="status">${esc(message)}</p>` : ""}${live.status.error ? `<p class="notice">${esc(live.status.error)}</p>` : ""}${selected !== null ? `<p class="historical-mark">${t("历史复盘", "Past review")} · ${date(frame.at)}</p>` : ""}
- ${path.length ? `<nav class="zoom-path"><button id="zoom-out">← ${t("上一级", "Back")}</button><span>${path.map((id) => esc(flatten(current().state.root).find((i) => i.id === id)?.title || id)).join(" / ")}</span></nav>` : ""}
- <div id="visual" class="visual-surface" data-form="${f}">${firstReview ? `<section class="visual-empty"><h2>${t("等待首次复盘", "Waiting for the first review")}</h2><p>${t("首轮复盘保存后，可以在这里查看主题、份额和依据。", "Themes, shares and their evidence appear here once the first review is saved.")}</p></section>` : ""}</div><div id="reader" tabindex="-1">${firstReview ? "" : readerHTML()}</div>
- <div class="review-status"><span>${live.status.running ? t("复盘中…", "Reviewing…") : live.worker_alive ? (live.preferences.enabled ? t("自动复盘已开启", "Automatic review on") : t("自动复盘已关闭", "Automatic review off")) : t("复盘进程未连接", "Review worker disconnected")}</span><button id="review" ${pending || live.status.running ? "disabled" : ""}>${firstReview ? t("发起首次复盘", "Request first review") : t("重新复盘", "Review again")}</button></div>${controlsHTML()}`;
+  const f = form();
+  const itemLayer = layer();
+  const { landscape, at } = current();
+  const firstReview = selected === null && !live.frames.length && !at && !itemLayer.items.length;
+  const activeView = forms.find(([id]) => id === f);
+  const period = landscape?.since && landscape?.until
+    ? `${landscape.since.slice(5)}–${landscape.until.slice(5)}` : "";
+  const status = live.status.running ? t("正在复盘", "Reviewing")
+    : !live.worker_alive ? t("复盘进程未连接", "Review worker disconnected")
+    : live.preferences.enabled ? t("自动复盘已开启", "Automatic review on")
+    : t("自动复盘已关闭", "Automatic review off");
+  root.innerHTML = `<header class="board-header">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M5 5h14v14H5zM5 5l14 14M5 19l7-7"/></svg></span><h1>Fold</h1><span class="library-name">${esc(live.library)}</span></div>
+    <button type="button" id="settings" aria-haspopup="dialog" aria-expanded="${settingsOpen}">${transportIcon("settings")} ${t("设置", "Settings")}</button>
+  </header>
+  <div class="board-body">
+    <div class="review-bar">
+      <div class="review-date"><span class="review-plane ${selected === null ? "" : "is-past"}">${selected === null ? t("最新复盘", "Latest review") : t("历史复盘", "Past review")}</span>${at ? `<time datetime="${esc(at)}">${date(at)}</time>` : `<span>${t("尚无复盘", "No reviews yet")}</span>`}</div>
+      <div class="review-status"><span class="review-state" data-state="${live.status.running ? "running" : live.worker_alive ? "ready" : "unavailable"}">${status}</span><button type="button" id="review" ${pending || live.status.running ? "disabled" : ""}>${firstReview ? t("发起首次复盘", "Request first review") : t("重新复盘", "Review again")}</button></div>
+    </div>
+    ${message ? `<p class="notice" role="status">${esc(message)}</p>` : ""}${live.status.error ? `<p class="notice is-error" role="alert">${esc(live.status.error)}</p>` : ""}
+    ${firstReview ? `<section class="visual-empty board-empty"><h2>${t("等待首次复盘", "Waiting for the first review")}</h2><p>${t("首轮复盘保存后，可以在这里查看主题、份额和依据。", "Themes, shares and their evidence appear here once the first review is saved.")}</p></section>` : `<div class="board-workspace">
+      <section class="board-reading" aria-labelledby="reflection-title">
+        <header class="board-section-header"><h2 id="reflection-title">${t("复盘", "Reflection")}</h2></header>
+        <div id="reader" tabindex="-1">${readerHTML()}</div>
+      </section>
+      <section class="board-visual" aria-labelledby="visual-title">
+        <header class="board-section-header"><h2 id="visual-title">${t("注意力视图", "Attention views")}</h2></header>
+        ${chartTools(f)}
+        ${path.length ? `<nav class="zoom-path" aria-label="${t("主题层级", "Theme path")}"><button type="button" id="zoom-out">${transportIcon("back")} ${t("上一级", "Back")}</button><span>${path.map((id) => esc(flatten(current().state.root).find((i) => i.id === id)?.title || id)).join(" / ")}</span></nav>` : ""}
+        <div class="chart-caption"><h3>${esc(activeView?.[zh ? 1 : 2])}</h3><p>${f === "river" && period ? t("来源日期 ", "Source dates ") + esc(period) : esc(activeView?.[zh ? 3 : 4])}</p></div>
+        <div id="visual" class="visual-surface" data-form="${f}"></div>
+      </section>
+    </div>`}
+    ${controlsHTML()}
+  </div>
+  ${settingsOpen ? settingsHTML({ preferences: live.preferences, draft: formDraft, view: f, forms, t, zh, esc, pending }) : ""}`;
   disposeVisual = firstReview ? null :
     mountVisual(
       document.querySelector("#visual"),
@@ -284,7 +317,13 @@ function render() {
   renderConnectionNotice();
   wire();
   markSelection();
-  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+  const settingsContent = root.querySelector(".fold-settings-content");
+  if (settingsContent && settingsScroll != null) settingsContent.scrollTop = settingsScroll;
+  if (focused) {
+    const nextFocus = document.getElementById(focused);
+    nextFocus?.focus({ preventScroll: true });
+    if (selection) nextFocus?.setSelectionRange?.(...selection);
+  }
   root.setAttribute("aria-busy", "false");
   lastPaint = paintKey(live);
 }
@@ -302,7 +341,7 @@ function closeReader() {
   reader = reader?.returnTo ?? null;
   renderReader();
   const target = trigger && root.querySelectorAll(trigger.selector)[trigger.index];
-  (target || document.querySelector("#view"))?.focus();
+  (target || activeChart())?.focus();
 }
 function markSelection() {
   const selectedTheme = reader?.kind === "evidence" ? reader.returnTo : reader;
@@ -314,6 +353,7 @@ function markSelection() {
 }
 function renderReader(moveFocus = false) {
   const panel = document.querySelector("#reader");
+  if (!panel) return;
   panel.innerHTML = readerHTML();
   wireReader();
   markSelection();
@@ -395,75 +435,65 @@ function wireReader() {
     };
   }
 }
-function readPreferences(form) {
-  const d = new FormData(form),
-    value = {
-      enabled: d.has("enabled"),
-      horizon_days: Number(d.get("horizon_days")),
-    };
-  for (const input of form.querySelectorAll("input[data-scale]"))
-    value[input.name] = Math.round(
-      Number(input.value) * Number(input.dataset.scale),
-    );
-  return value;
+function closeSettings() {
+  settingsOpen = false;
+  formDraft = null;
+  render();
+  document.querySelector("#settings")?.focus();
 }
-function wire() {
-  const setForm = (value) =>
-    action(async () => {
-      await api("/preferences", {
-        method: "PATCH",
-        body: JSON.stringify({ board: value }),
-      });
-      path = [];
-      reader = null;
-      await refresh(true);
+
+function setBoard(value) {
+  if (value === form()) return;
+  void action(async () => {
+    await api("/preferences", {
+      method: "PATCH",
+      body: JSON.stringify({ board: value }),
     });
-  document.querySelector("#view").onchange = (e) =>
-    void setForm(e.target.value);
-  const styles = [...document.querySelectorAll("[data-style]")];
-  styles.forEach((button, index) => {
-    button.onclick = () => {
-      if (button.dataset.style !== form()) void setForm(button.dataset.style);
-    };
+    path = [];
+    reader = null;
+    await refresh();
+  });
+}
+
+function wire() {
+  const charts = [...root.querySelectorAll("[data-chart]")];
+  charts.forEach((button, index) => {
+    button.onclick = () => setBoard(button.dataset.chart);
     button.onkeydown = (event) => {
       const offsets = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
-      if (!(event.key in offsets)) return;
+      let next;
+      if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = charts.length - 1;
+      else if (Object.hasOwn(offsets, event.key)) next = (index + offsets[event.key] + charts.length) % charts.length;
+      else return;
       event.preventDefault();
       if (pending) return;
-      const next = styles[(index + offsets[event.key] + styles.length) % styles.length];
-      next.focus();
-      next.click();
+      charts[next].focus();
+      setBoard(charts[next].dataset.chart);
     };
   });
   document.querySelector("#settings").onclick = () => {
-    settingsOpen = !settingsOpen;
-    if (!settingsOpen) formDraft = null;
+    settingsOpen = true;
     render();
-    if (settingsOpen) document.querySelector("#settings-close")?.focus();
   };
-  document.querySelector("#settings-close")?.addEventListener("click", () => {
-    settingsOpen = false;
-    formDraft = null;
-    render();
-    document.querySelector("#settings")?.focus();
-  });
-  document.querySelector("#preferences")?.addEventListener("input", (e) => {
-    formDraft = { ...live.preferences, ...readPreferences(e.currentTarget) };
-  });
-  document.querySelector("#preferences")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    void action(async () => {
-      await api("/preferences", {
-        method: "PATCH",
-        body: JSON.stringify(readPreferences(e.target)),
-      });
+  if (settingsOpen) wireSettings({
+    root,
+    preferences: live.preferences,
+    draft: formDraft,
+    setDraft: (next) => { formDraft = next; },
+    setView: setBoard,
+    close: closeSettings,
+    save: (values) => void action(async () => {
+      await api("/preferences", { method: "PATCH", body: JSON.stringify(values) });
       formDraft = null;
       message = t(
         "复盘设置已保存。回看范围在下一轮复盘生效。",
         "Saved. The look-back range applies to the next review.",
       );
-      await refresh(true);
-    });
+      await refresh();
+      closeSettings();
+    }),
+    t,
   });
   document.querySelector("#zoom-out")?.addEventListener("click", zoomOut);
   document.querySelector("#review").onclick = () =>
@@ -474,11 +504,7 @@ function wire() {
         "Queued for the next available review slot.",
       );
     });
-  const ordered = [...history].sort((a, b) => a.id - b.id),
-    index =
-      selected === null
-        ? ordered.length
-        : ordered.findIndex((f) => f.id === selected);
+  const { ordered, index } = framePosition();
   document.querySelector("#previous").onclick = () => {
     stop();
     void choose(ordered[Math.max(0, index - 1)]?.id ?? null);
@@ -491,9 +517,15 @@ function wire() {
     stop();
     void choose(null);
   };
-  document.querySelector("#timeline").onchange = (e) => {
+  const timeline = document.querySelector("#timeline");
+  timeline.oninput = (event) => {
+    const value = Number(event.target.value);
+    timeline.style.setProperty("--history-progress", `${ordered.length ? value / ordered.length * 100 : 0}%`);
+    timeline.setAttribute("aria-valuetext", ordered[value]?.at ? date(ordered[value].at) : t("最新复盘", "Latest review"));
+  };
+  timeline.onchange = (event) => {
     stop();
-    void choose(ordered[Number(e.target.value)]?.id ?? null);
+    void choose(ordered[Number(event.target.value)]?.id ?? null);
   };
   document.querySelector("#play").onclick = () => {
     if (playing) {
@@ -594,8 +626,8 @@ async function refresh(force = false) {
   renderConnectionNotice();
   if (force || lastPaint !== paintKey(next) || dirtyRender) {
     if (
-      !force &&
-      (document.activeElement?.matches("textarea,input,select") || formDraft)
+      !force && lastPaint &&
+      (settingsOpen || document.activeElement?.matches("textarea,input") || formDraft)
     ) {
       dirtyRender = true;
       return;
@@ -617,8 +649,8 @@ root.addEventListener("focusout", () =>
 );
 window.addEventListener("keydown", (e) => {
   if (
-    e.isComposing || e.keyCode === 229 || e.defaultPrevented ||
-    e.target.closest(
+    settingsOpen || e.isComposing || e.keyCode === 229 || e.defaultPrevented ||
+    e.target?.closest?.(
       "input,textarea,select,button,[role=button],[role=radio]",
     ) ||
     e.metaKey ||
@@ -661,7 +693,7 @@ window.addEventListener("keydown", (event) => {
   const dismiss = event.key === "Escape";
   if (dismiss && (settingsOpen || reader || path.length)) {
     event.preventDefault();
-    if (settingsOpen) document.querySelector("#settings-close")?.click();
+    if (settingsOpen) closeSettings();
     else if (reader) closeReader();
     else zoomOut();
     return;

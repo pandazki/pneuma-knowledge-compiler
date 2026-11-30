@@ -17,6 +17,7 @@ import { legacyNodeTarget } from "@/lib/structureLens";
 import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
+import { Callout } from "@/ui/Callout";
 import { EmptyState } from "@/ui/EmptyState";
 import { ErrorState } from "@/ui/ErrorState";
 import { Mono } from "@/ui/Mono";
@@ -57,6 +58,7 @@ export default function LensView() {
 function LensReadingView({ currentUser }: { currentUser: string | null }) {
   const t = useT();
   const currentSnapshot = useApp((s) => s.currentSnapshot);
+  const withoutEdition = useApp((s) => s.currentKbSnapshot != null && s.currentSnapshot == null);
   const libraryRevision = useApp((s) => s.libraryRevision);
   const snapshots = useApp((s) => s.snapshots);
   const kbSnapshots = useApp((s) => s.kbSnapshots);
@@ -107,7 +109,7 @@ function LensReadingView({ currentUser }: { currentUser: string | null }) {
   const previousRef = comparison.ref;
 
   useEffect(() => {
-    if (!currentUser) {
+    if (!currentUser || withoutEdition) {
       setReading(null);
       setLoading(false);
       return;
@@ -132,7 +134,7 @@ function LensReadingView({ currentUser }: { currentUser: string | null }) {
     };
     // `libraryRevision` is the "the library moved" signal a round raises; the reading is
     // derived from canonical, so it is stale the moment a round commits.
-  }, [currentUser, currentSnapshot, libraryRevision, previousRef, attempt]);
+  }, [currentUser, currentSnapshot, withoutEdition, libraryRevision, previousRef, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const dimensions = useMemo(
@@ -144,29 +146,36 @@ function LensReadingView({ currentUser }: { currentUser: string | null }) {
     <div className="flex flex-col gap-6">
       <PageHeader title={t("nav.view.lens")} description={t("lens.description")} />
 
-      <div className="flex flex-wrap items-end gap-3">
-        <Select
-          label={t("lens.previous.label")}
-          value={comparison.value}
-          onChange={setPrevious}
-          options={options}
-          wrapperClassName="min-w-56"
-        />
-        <p className="max-w-measure pb-1.5 text-12 text-ink-3">{t("lens.previous.note")}</p>
-      </div>
+      {withoutEdition ? (
+        <Callout tone="info">{t("lens.noFrozenEdition")}</Callout>
+      ) : (
+        <details className="border-y border-line py-2">
+          <summary className="cursor-pointer text-13 text-ink-2">{t("lens.comparisonPicker")}</summary>
+          <div className="mt-2 flex flex-wrap items-end gap-3">
+            <Select
+              label={t("lens.previous.label")}
+              value={comparison.value}
+              onChange={setPrevious}
+              options={options}
+              wrapperClassName="min-w-56"
+            />
+            <p className="max-w-measure pb-1.5 text-12 text-ink-3">{t("lens.previous.note")}</p>
+          </div>
+        </details>
+      )}
 
-      {loading && (
+      {loading && !withoutEdition && (
         <div aria-busy>
           <p className="text-12 text-ink-3">{t("lens.loading")}</p>
           <SkeletonText className="mt-3" lines={6} />
         </div>
       )}
 
-      {error && !loading && (
+      {error && !loading && !withoutEdition && (
         <ErrorState title={t("lens.error.title")} error={error} onRetry={retry} />
       )}
 
-      {reading && !loading && !error && (
+      {reading && !loading && !error && !withoutEdition && (
         <>
           <ReadingHeader reading={reading} />
           {dimensions.length === 0 ? (
@@ -201,8 +210,9 @@ function LensReadingView({ currentUser }: { currentUser: string | null }) {
 function ReadingHeader({ reading }: { reading: LensReading }) {
   const t = useT();
   return (
-    <section className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+    <details className="border-b border-line pb-3 text-13 text-ink-3">
+      <summary className="cursor-pointer">{t("lens.readingDetails")}</summary>
+      <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-13 text-ink-2">
           {t("lens.counts", {
             files: reading.files,
@@ -226,7 +236,7 @@ function ReadingHeader({ reading }: { reading: LensReading }) {
           t("lens.againstNone")
         )}
       </p>
-    </section>
+    </details>
   );
 }
 
@@ -278,8 +288,6 @@ function DimensionSection({ dimension, no }: { dimension: LensDimension; no: num
         </p>
       )}
 
-      {dimension.metrics.length > 0 && <MetricTable metrics={dimension.metrics} />}
-
       {direction && (
         <p className="mt-3 flex items-baseline gap-2 text-13 text-ink-2">
           <Mono aria-hidden className="shrink-0 text-12 text-ink-3">
@@ -303,6 +311,12 @@ function DimensionSection({ dimension, no }: { dimension: LensDimension; no: num
             </li>
           ))}
         </ul>
+      )}
+      {dimension.metrics.length > 0 && (
+        <details className="mt-3 text-13 text-ink-3">
+          <summary className="cursor-pointer">{t("lens.measurements")}</summary>
+          <MetricTable metrics={dimension.metrics} />
+        </details>
       )}
     </section>
   );

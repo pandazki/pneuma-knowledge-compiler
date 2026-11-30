@@ -17,6 +17,12 @@ import { defineMessages } from "./define";
  */
 export const liveContext = defineMessages({
   zh: {
+    "liveContext.workspace.waiting": "找到相关证据时，提示会出现在这里。",
+    "liveContext.workspace.cardContext": "为什么出现这条提示",
+    "liveContext.workspace.confidence": "模型置信度 {value}",
+    "liveContext.workspace.intro": "按说话人补充对话，在旁边查看有出处的提示。",
+    "liveContext.workspace.suggestions": "提示",
+    "liveContext.workspace.activity": "提示记录与诊断",
     "liveContext.description":
       "持续接收工作流片段，自动检索相关证据并融合为可引用的上下文提示；没有足够证据时保持静默。",
     "liveContext.descriptionShort":
@@ -216,6 +222,12 @@ export const liveContext = defineMessages({
     "liveContext.preset.smalltalk.turn3": "回来吃什么？楼下那家新开的还没试过。",
   },
   en: {
+    "liveContext.workspace.waiting": "Suggestions appear here when the library finds relevant evidence.",
+    "liveContext.workspace.cardContext": "Why this appeared",
+    "liveContext.workspace.confidence": "Model confidence {value}",
+    "liveContext.workspace.intro": "Add turns by speaker and see suggestions supported by the library alongside them.",
+    "liveContext.workspace.suggestions": "Suggestions",
+    "liveContext.workspace.activity": "History and diagnostics",
     "liveContext.description":
       "Takes in workstream fragments as they arrive, retrieves the relevant evidence and fuses it into citable context suggestions; stays silent when the evidence is not enough.",
     "liveContext.descriptionShort":

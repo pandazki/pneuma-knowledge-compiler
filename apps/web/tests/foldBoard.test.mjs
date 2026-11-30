@@ -32,12 +32,16 @@ async function board(settings = false) {
     querySelector: node, querySelectorAll: () => [], getElementById: id => node('#' + id),
   };
   const polls = [], paints = [], requests = [];
+  let settingsWire;
   const context = vm.createContext({
     document, location: { search: '?locale=en' + (settings ? '&settings=1' : '') }, navigator: { language: 'en' },
     URLSearchParams, console, FormData: class { has() { return true; } get() { return '14'; } }, window: { addEventListener() {} },
     setTimeout, clearTimeout, clearInterval() {},
     setInterval(fn, delay) { if (delay === 10000) polls.push(fn); return 1; },
     forms: [['yield', '份额', 'Give & take']], color: () => '#5a9b8e',
+    settingsHTML: () => '<dialog id="fold-settings-dialog"></dialog>',
+    wireSettings: options => { settingsWire = options; },
+    viewGlyph: () => '',
     mountVisual(host, ctx) { paints.push(ctx); },
     async fetch(url) {
       requests.push(url);
@@ -55,9 +59,9 @@ async function board(settings = false) {
       return { ok: true, json: async () => value };
     },
   });
-  vm.runInContext(boardSource.replace(/^import .*\n/, ''), context);
+  vm.runInContext(boardSource.replace(/^import .*\n/gm, ''), context);
   await settle();
-  return { document, root, node, paints, requests, newest: n => { newest = n; },
+  return { document, root, node, paints, requests, settingsWire, newest: n => { newest = n; },
     offline: value => { offline = value; }, async poll() { polls[0](); await settle(); } };
 }
 
@@ -85,8 +89,8 @@ for (const editing of ['note', 'settings']) {
     input.matches = () => true;
     b.document.activeElement = input;
     if (editing === 'settings') {
-      b.node('#preferences').querySelectorAll = () => [];
-      b.node('#preferences').listeners.input({ currentTarget: b.node('#preferences') });
+      assert.ok(b.settingsWire, b.root.innerHTML);
+      b.settingsWire.setDraft({ values: { threshold: input.value } });
     }
     if (editing === 'settings') b.document.activeElement = null;
     const focused = b.document.activeElement;

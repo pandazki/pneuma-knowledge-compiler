@@ -158,7 +158,10 @@ def build_router(library) -> APIRouter:
 
     @router.get("/assets/{name}")
     def asset(name: str):
-        if name not in {"board.js", "board.css", "visuals.js", "drop-field.js"}:
+        if name not in {
+            "board.js", "board.css", "visuals.js", "drop-field.js", "charts.css",
+            "preferences.js", "preferences.css",
+        }:
             raise HTTPException(404)
         return FileResponse(WEB / name, headers={"Cache-Control": "no-cache"})
 

@@ -93,6 +93,7 @@ export function EvolveTimelineRow({
       <button
         type="button"
         onClick={onSelect}
+        data-evolve-task={entry.taskId}
         aria-current={selected || undefined}
         className={cn(
           "grid w-full grid-cols-[auto_minmax(0,1fr)] gap-3 px-3 py-3 text-left",

@@ -43,6 +43,10 @@ import { cn } from "@/ui/cn";
 /** The statuses still in the pipeline (what keeps the poll going). */
 const ACTIVE_STATUSES = new Set(["queued", "running", "claimed"]);
 const PAGE_SIZE = 25;
+
+function needsAttention(job: JobSummary): boolean {
+  return job.status === "paused" || job.status === "failed" || (job.status === "done" && job.ok === false);
+}
 // Keep the read-only labels aligned with the worker table in job_lanes.py.
 const DERIVED_JOB_KINDS = new Set(["index", "episodes", "recall_projection", "recall_rebuild"]);
 
@@ -112,7 +116,7 @@ export default function ProcessView() {
 }
 
 function ProcessLedger({ userId }: { userId: string }) {
-  const readOnly = useApp((s) => s.currentSnapshot != null);
+  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
   const selection = useApp((s) => s.selection);
   const select = useApp((s) => s.select);
   const setView = useApp((s) => s.setView);
@@ -145,6 +149,11 @@ function ProcessLedger({ userId }: { userId: string }) {
   const ledgerHeading = useRef<HTMLHeadingElement>(null);
 
   const jobs = jobPage?.items ?? null;
+  const visibleJobs = useMemo(() => jobs && [
+    ...jobs.filter(needsAttention),
+    ...jobs.filter((job) => !needsAttention(job)),
+  ], [jobs]);
+  const attentionCount = jobs?.filter(needsAttention).length ?? 0;
   const selectedJobId = selection?.kind === "job" ? selection.id : null;
   /**
    * Jobs the worker will not touch. Under an agent executor a compile job is the Steward's
@@ -277,7 +286,8 @@ function ProcessLedger({ userId }: { userId: string }) {
 
   function canMutate() {
     const state = useApp.getState();
-    return state.currentUser === userId && state.lens === "owner" && state.currentSnapshot == null;
+    return state.currentUser === userId && state.lens === "owner" &&
+      state.currentSnapshot == null && state.currentKbSnapshot == null;
   }
 
   async function onCompile() {
@@ -356,7 +366,7 @@ function ProcessLedger({ userId }: { userId: string }) {
         description={t("process.description")}
         actions={
           <Button
-            variant="primary"
+            variant="default"
             loading={compiling}
             disabled={readOnly || compiling}
             title={
@@ -505,7 +515,7 @@ function ProcessLedger({ userId }: { userId: string }) {
 
       {loadError ? (
         <ErrorState title={t("process.loadFailed")} error={loadError} onRetry={reload} />
-      ) : jobs == null ? (
+      ) : jobs == null || visibleJobs == null ? (
         <SkeletonText lines={8} />
       ) : jobs.length === 0 ? (
         <EmptyState
@@ -523,8 +533,13 @@ function ProcessLedger({ userId }: { userId: string }) {
           <h2 ref={ledgerHeading} tabIndex={-1} className="font-serif text-20 text-ink focus-visible:shadow-none">
             {t("process.ledger")}
           </h2>
+          {attentionCount > 0 && (
+            <p className="text-13 text-ink-2" role="status">
+              {t("process.attentionOnPage", { count: attentionCount })}
+            </p>
+          )}
           <ul className="flex flex-col border-y border-line">
-            {jobs.map((j) => {
+            {visibleJobs.map((j) => {
               const expanded = j.job_id === selectedJobId;
               const st = statusText(t, j);
               const derived = DERIVED_JOB_KINDS.has(j.kind);
@@ -553,14 +568,14 @@ function ProcessLedger({ userId }: { userId: string }) {
                       className="flex min-w-0 flex-1 flex-col gap-1.5 px-3 py-2.5 text-left"
                     >
                       <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                        <Mono className="min-w-0 break-all text-13 text-ink">{j.job_id}</Mono>
+                        <span className={cn("text-14 font-semibold", st.className)}>{st.label}</span>
                         <Badge>{j.kind}</Badge>
-                        <span className={cn("text-13", st.className)}>{st.label}</span>
                         <span className="text-12 text-ink-3">
                           {t(derived ? "process.lane.derived" : "process.lane.canonical")}
                         </span>
                       </span>
                       <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-12 text-ink-3">
+                        <Mono className="min-w-0 break-all">{j.job_id}</Mono>
                         <span>
                           {t("process.row.created")} <Mono>{fmtTime(j.created_at)}</Mono>
                         </span>
@@ -641,11 +656,28 @@ function JobDetail({ job, userId }: { job: JobSummary; userId: string }) {
   const edition = job.kind === "compile" && job.ok === true ? job.snapshot_ref : null;
   const { titles } = useSourceTitles(userId, job.source_ids);
   const reasons = useMemo(() => detailLines(job.detail), [job.detail]);
+  const hasUsage = Object.keys(job.token_usage ?? {}).length > 0 || job.cost != null;
   return (
     <div className="border-t border-line bg-surface px-3 py-3">
       <DefinitionList
         termClassName="sm:w-32"
         items={[
+          ...(reasons.length === 0 ? [] : [{
+            term: t(job.status === "paused" || isWaitingDetail(job.detail) ? "process.job.retry" : "process.job.detail"),
+            definition:
+              reasons.length === 1 ? (
+                <span className="break-words text-13">{reasons[0]}</span>
+              ) : (
+                <ol className="flex flex-col gap-1">
+                  {reasons.map((reason, i) => (
+                    <li key={i} className="flex gap-2 text-13">
+                      <Mono className="shrink-0 text-12 text-ink-3">{i + 1}</Mono>
+                      <span className="min-w-0 break-words">{reason}</span>
+                    </li>
+                  ))}
+                </ol>
+              ),
+          }]),
           {
             term: t("process.job.sources"),
             definition:
@@ -670,22 +702,6 @@ function JobDetail({ job, userId }: { job: JobSummary; userId: string }) {
                 "—"
               ),
           },
-          ...(reasons.length === 0 ? [] : [{
-            term: t(job.status === "paused" || isWaitingDetail(job.detail) ? "process.job.retry" : "process.job.detail"),
-            definition:
-              reasons.length === 1 ? (
-                <span className="break-words text-13">{reasons[0]}</span>
-              ) : (
-                <ol className="flex flex-col gap-1">
-                  {reasons.map((reason, i) => (
-                    <li key={i} className="flex gap-2 text-13">
-                      <Mono className="shrink-0 text-12 text-ink-3">{i + 1}</Mono>
-                      <span className="min-w-0 break-words">{reason}</span>
-                    </li>
-                  ))}
-                </ol>
-              ),
-          }]),
           ...(job.snapshot_ref ? [{
             term: t("process.job.ref"),
             definition: edition ? (
@@ -698,31 +714,27 @@ function JobDetail({ job, userId }: { job: JobSummary; userId: string }) {
               </button>
             ) : <Mono className="break-all">{job.snapshot_ref}</Mono>,
           }] : []),
-          // WHO ran the round. A library does not care — its authority is L0 and canonical,
-          // and its attribution names the contract and the wording, never the model — but a
-          // job row that cannot say which body typed its calls makes "what did this cost"
-          // and "why is there no usage here" two unanswerable questions.
-          {
-            term: t("process.job.executor"),
-            definition: job.executor ? (
-              <Mono className="break-all">{job.executor}</Mono>
-            ) : (
-              "—"
-            ),
-          },
-          // Compile is the system's biggest spender. Until the job row carried its own
-          // usage, this was the one place money went and nothing said how much.
-          {
-            term: t("process.job.usage"),
-            definition:
-              job.token_usage && Object.keys(job.token_usage).length > 0 ? (
-                <UsageLine usage={job.token_usage} cost={job.cost} className="mt-0" />
-              ) : (
-                "—"
-              ),
-          },
         ]}
       />
+      {(job.executor || hasUsage) && (
+        <details className="mt-3 border-t border-line pt-2">
+          <summary className="cursor-pointer text-13 text-ink-3">{t("process.job.technical")}</summary>
+          <DefinitionList
+            className="mt-2"
+            termClassName="sm:w-32"
+            items={[
+              ...(job.executor ? [{
+                term: t("process.job.executor"),
+                definition: <Mono className="break-all">{job.executor}</Mono>,
+              }] : []),
+              ...(hasUsage ? [{
+                term: t("process.job.usage"),
+                definition: <UsageLine usage={job.token_usage} cost={job.cost} className="mt-0" />,
+              }] : []),
+            ]}
+          />
+        </details>
+      )}
     </div>
   );
 }
