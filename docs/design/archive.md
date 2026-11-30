@@ -1214,6 +1214,10 @@ stands: this dialog cannot tell a suggestion the Owner approved from one they re
 Nothing about that sentence is computed by the service either: a suggestion the service
 produced would be the same default arriving by a longer road.
 
+On re-plan, the console keeps the Owner's exclusions for items still in the new closure.
+It disables confirmation after a planning failure and retries the same request. While a
+confirm is submitting, the dialog stays open until it can show a queue receipt or a refusal.
+
 `POST /archive/proposals/{id}/drop` closes one unexecuted. `GET /archive` lists what is in
 the archive now: documents by path with the day they were archived and `record_path` plus
 the facts the record states (read off its own frontmatter — nothing stores the join, because

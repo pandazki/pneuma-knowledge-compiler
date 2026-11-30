@@ -43,6 +43,7 @@ const {
   noteRequired,
   suggestedNote,
   suggestionTitles,
+  carryExclusions,
   confirmSelection,
   groupItems,
   isSelected,
@@ -189,6 +190,18 @@ test("a re-plan seed list keeps what was already there and never doubles a ref",
   const twice = withSeed(once, KEPT_SOURCE);
   assert.deepEqual(twice, once);
   assert.deepEqual(PROPOSAL.seeds, { documents: ["work/products/aurora.md"], sources: [] });
+});
+
+test("a fresh closure preserves only exclusions of the items it still carries", () => {
+  const orphan = itemKey("source", ORPHANED_SOURCE.ref);
+  const kept = itemKey("source", KEPT_SOURCE.ref);
+  const dependent = itemKey("document", DEPENDENT_DOC.ref);
+  const exclusions = { [orphan]: false, [kept]: true, [dependent]: false };
+  const newItems = [SEED_DOC, ORPHANED_SOURCE, KEPT_SOURCE];
+  assert.deepEqual(carryExclusions(newItems, exclusions), { [orphan]: false });
+  assert.deepEqual(carryExclusions(newItems, exclusions, orphan), {});
+  assert.equal(isSelected(ORPHANED_SOURCE, carryExclusions(newItems, exclusions)), false);
+  assert.equal(isSelected(KEPT_SOURCE, carryExclusions(newItems, exclusions)), false);
 });
 
 /* -------------------------------------------------------------------- the confirm */
@@ -725,7 +738,8 @@ test("the confirm sends the box, and an empty box cannot be sent", () => {
   const confirmed = callArgs(DIALOG, "confirmArchiveProposal");
   assert.match(confirmed, /\bnote,/);
   assert.match(DIALOG, /const missingNote = noteRequired\(note\);/);
-  assert.match(DIALOG, /disabled=\{[^}]*missingNote/);
+  assert.match(DIALOG, /const canConfirm = [^;]*!missingNote/);
+  assert.match(DIALOG, /disabled=\{!canConfirm\}/);
   // The preview quotes that same string and nothing else.
   assert.match(DIALOG, /recordReasonPreview\(note, i18n\)/);
 });

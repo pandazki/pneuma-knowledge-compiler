@@ -12,6 +12,8 @@ export interface DialogProps {
   description?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
+  /** Prevent dismissal while a decision is being submitted. */
+  dismissible?: boolean;
   /** Max content width; defaults to max-w-md. */
   contentClassName?: string;
 }
@@ -24,6 +26,7 @@ export function Dialog({
   description,
   children,
   footer,
+  dismissible = true,
   contentClassName,
 }: DialogProps) {
   const t = useT();
@@ -34,6 +37,8 @@ export function Dialog({
         <RadixDialog.Overlay className="fixed inset-0 z-50 bg-(--scrim)" />
         <RadixDialog.Content
           {...(description == null && { "aria-describedby": undefined })}
+          onEscapeKeyDown={(event) => { if (!dismissible) event.preventDefault(); }}
+          onInteractOutside={(event) => { if (!dismissible) event.preventDefault(); }}
           onOpenAutoFocus={() => {
             openerRef.current = document.activeElement instanceof HTMLElement
               ? document.activeElement
@@ -64,7 +69,7 @@ export function Dialog({
               )}
             </div>
             <RadixDialog.Close asChild>
-              <IconButton aria-label={t("common.close")} size="sm">
+              <IconButton aria-label={t("common.close")} size="sm" disabled={!dismissible}>
                 <X size={15} aria-hidden />
               </IconButton>
             </RadixDialog.Close>
