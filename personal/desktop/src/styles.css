@@ -79,9 +79,9 @@ button {
   min-height: var(--row-height);
   cursor: pointer;
 }
-button:hover:not(:disabled) { background: var(--hover); }
-button:active:not(:disabled) { background: var(--active); }
-button:disabled, input:disabled, select:disabled { opacity: .53; cursor: default; }
+button:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover); }
+button:active:not(:disabled, [aria-disabled="true"]) { background: var(--active); }
+button:is(:disabled, [aria-disabled="true"]), input:disabled, select:disabled { opacity: .53; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 ::selection { color: var(--ink); background: var(--accent-soft); }
 a { color: var(--accent); text-decoration: none; text-underline-offset: 3px; }
@@ -235,8 +235,8 @@ main.fold-body { flex: 1 1 auto; padding: 0; overflow: hidden; }
 }
 .action-button.primary { color: var(--accent); }
 .action-button.accent-button { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
-.action-button.accent-button:hover:not(:disabled) { background: color-mix(in oklab,var(--accent) 91%,var(--ink)); }
-.action-button.accent-button:active:not(:disabled) { background: color-mix(in oklab,var(--accent) 81%,var(--ink)); }
+.action-button.accent-button:hover:not(:disabled, [aria-disabled="true"]) { background: color-mix(in oklab,var(--accent) 91%,var(--ink)); }
+.action-button.accent-button:active:not(:disabled, [aria-disabled="true"]) { background: color-mix(in oklab,var(--accent) 81%,var(--ink)); }
 .pane-empty { display: grid; justify-items: start; gap: 12px; }
 .pane-empty p { max-width: 65ch; }
 .setup-prompt {
@@ -452,7 +452,7 @@ main.fold-body { flex: 1 1 auto; padding: 0; overflow: hidden; }
   pointer-events: none;
 }
 .select-value[data-open='true']:after { transform: translateY(3px) rotate(225deg); }
-.select-value:has(:disabled):after { opacity: .53; }
+.select-value:has(:disabled, [aria-disabled='true']):after { opacity: .53; }
 .menu {
   position: fixed;
   z-index: 10;

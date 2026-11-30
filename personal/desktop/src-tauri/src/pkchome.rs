@@ -281,7 +281,7 @@ pub async fn run_action(runtime: State<'_, Runtime>, action: Action) -> Result<(
     })
     .await
     .map_err(|_| {
-        "pkchome timed out after 5 minutes; check Dashboard before trying again".to_string()
+        "pkchome timed out after 5 minutes. Check Library before trying again.".to_string()
     })?;
     runtime.wake.notify_one();
     result

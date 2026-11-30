@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { openConsole, resumeJobs, runAction, type Perform } from '../lib/commands';
 import { t, textLanguage, type Locale, type Message } from '../lib/i18n';
 import { orderedLibraries, readoutRows, relativeTime, retryReadout } from '../lib/readouts';
@@ -77,6 +78,16 @@ function Machine({ state, busy, perform, locale }: Omit<DashboardProps, 'now'>) 
   const running = shallow.libraries.some(library => library.engine.up);
   const stopped = shallow.libraries.some(library => !library.engine.up);
   const status = health(shallow);
+  const controls = useRef<HTMLDivElement>(null);
+  const focusedControl = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (focusedControl.current?.isConnected === false && document.activeElement === document.body) {
+      controls.current?.querySelector('button')?.focus();
+    }
+  }, [running, stopped]);
+  const runService = (kind: 'up' | 'down' | 'restart', receipt: Message) => {
+    if (!busy) void perform(() => runAction({ kind }), t(locale, receipt));
+  };
   return <section className="machine" aria-label={t(locale, 'localServices')}>
     <div className="machine-head">
       <h2>{t(locale, 'localServices')}</h2>
@@ -93,15 +104,16 @@ function Machine({ state, busy, perform, locale }: Omit<DashboardProps, 'now'>) 
           </li>;
         })}
       </ul>
-      <div className="machine-controls" role="group" aria-label={t(locale, 'allLibraries')} title={t(locale, 'allLibraries')}>
-        {stopped && <button type="button" className="action-button primary" disabled={busy} onClick={() => void perform(() => runAction({ kind: 'up' }), t(locale, 'started'))}>
+      <div className="machine-controls" role="group" ref={controls} aria-label={t(locale, 'allLibraries')} title={t(locale, 'allLibraries')}
+        onFocus={event => { if (event.target instanceof HTMLButtonElement) focusedControl.current = event.target; }}>
+        {stopped && <button type="button" className="action-button primary" aria-disabled={busy || undefined} onClick={() => runService('up', 'started')}>
           <Icon name="power" />{t(locale, 'start')}
         </button>}
-        {running && <button type="button" className="action-button" disabled={busy} onClick={() => void perform(() => runAction({ kind: 'down' }), t(locale, 'stopped'))}>
+        {running && <button type="button" className="action-button" aria-disabled={busy || undefined} onClick={() => runService('down', 'stopped')}>
           <Icon name="power" />{t(locale, 'stop')}
         </button>}
-        {!!shallow.libraries.length && <button type="button" className="action-button" disabled={busy} title={t(locale, 'restartHelp')}
-          onClick={() => void perform(() => runAction({ kind: 'restart' }), t(locale, 'restarted'))}>
+        {!!shallow.libraries.length && <button type="button" className="action-button" aria-disabled={busy || undefined} title={t(locale, 'restartHelp')}
+          onClick={() => runService('restart', 'restarted')}>
           <Icon name="sync" />{t(locale, 'restart')}
         </button>}
       </div>

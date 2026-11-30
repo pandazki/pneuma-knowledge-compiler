@@ -127,7 +127,8 @@ export default function App({ initial, subscribe }: {
         // A hidden WKWebView never paints. Commit the cache first, then ask Tauri to show it.
         setTimeout(() => { void perform(async () => {
           await revealPanel();
-          input.current?.focus();
+          if (payload.tab === 'settings') body.current?.focus({ preventScroll: true });
+          else input.current?.focus();
           if (preferredHeight.current !== null) await fitPanel(preferredHeight.current).catch(() => undefined);
         }); });
       }));
@@ -210,7 +211,7 @@ export default function App({ initial, subscribe }: {
         </button> : <kbd aria-hidden="true">⌘K</kbd>}
       </div>
     </header>
-    <main id="panel-body" ref={body} className={foldReady ? 'fold-body' : undefined} aria-label={t(locale, page === 'dashboard' ? 'back' : page)}>
+    <main id="panel-body" ref={body} tabIndex={-1} className={foldReady ? 'fold-body' : undefined} aria-label={t(locale, page === 'dashboard' ? 'back' : page)}>
       {page === 'dashboard' && <Dashboard state={state} busy={busy} perform={perform} now={now} locale={locale} onSettings={() => showPage('settings')} />}
       {page === 'search' && <Search state={state} busy={busy} perform={perform} query={query} composing={composing} locale={locale} submitted={submitted} />}
       {page === 'settings' && <Settings state={state} busy={busy} perform={perform} locale={locale} preference={preference} onLanguage={value => {

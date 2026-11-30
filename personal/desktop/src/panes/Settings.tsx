@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import { loginStatus, openConsole, runAction, setLogin, type Perform } from '../lib/commands';
 import { t, type Locale, type Message } from '../lib/i18n';
@@ -9,11 +9,12 @@ const verdicts: Record<Exclude<KeyReadout, 'absent' | 'unknown'>, Message> = {
   verified: 'keyVerified', unverified: 'keyUnverified', unused: 'keyUnused',
 };
 
-function TextToggle({ id, value, disabled, onChange, locale, describedBy }: {
-  id: string; value: boolean | null; disabled: boolean; onChange: (value: boolean) => void; locale: Locale; describedBy?: string;
+function TextToggle({ id, value, disabled, pending, onChange, locale, describedBy }: {
+  id: string; value: boolean | null; disabled?: boolean; pending?: boolean; onChange: (value: boolean) => void; locale: Locale; describedBy?: string;
 }) {
   return <button id={id} type="button" className="text-toggle" role="switch" aria-checked={value === true}
-    aria-labelledby={`${id}-label`} aria-describedby={describedBy} disabled={disabled || value === null} onClick={() => onChange(!value)}>
+    aria-labelledby={`${id}-label`} aria-describedby={describedBy} disabled={disabled || value === null} aria-disabled={pending || undefined}
+    onClick={() => { if (!pending) onChange(!value); }}>
     {value === null ? t(locale, 'unknown') : <>
       <span data-active={value}>{t(locale, 'on')}</span>
       <span data-active={!value}>{t(locale, 'off')}</span>
@@ -31,6 +32,7 @@ export default function Settings({ state, busy, perform, locale, preference, onL
   const [replacing, setReplacing] = useState(false);
   const [login, setLoginState] = useState<LoginStatus | null>(null);
   const [directory, setDirectory] = useState('');
+  const directoryField = useRef<HTMLInputElement>(null);
   const [interval, setInterval] = useState('15');
   const intervalMinutes = Number(interval);
   const validInterval = Number.isSafeInteger(intervalMinutes) && intervalMinutes >= 1;
@@ -50,6 +52,14 @@ export default function Settings({ state, busy, perform, locale, preference, onL
   ] satisfies { value: Backend; label: string }[];
   const provenance = [savedAt ? t(locale, 'keySavedAt', { time: timeLabel(savedAt) }) : null, verdict].filter(Boolean).join(' · ');
   useEffect(() => { setKeyName(storedName); setKey(''); setReplacing(false); }, [library?.name, storedName]);
+  const addDirectory = (trigger?: HTMLButtonElement) => {
+    if (busy || !library || !directory.trim()) return;
+    void perform(() => runAction({ kind: 'watch_add', library: library.name, path: directory }), t(locale, 'added')).then(saved => {
+      if (!saved) return;
+      setDirectory(value => value === directory ? '' : value);
+      if (trigger && document.activeElement === trigger) directoryField.current?.focus();
+    });
+  };
 
   return <form className="settings" onSubmit={event => event.preventDefault()}>
     <h1>{t(locale, 'settings')}</h1>
@@ -57,7 +67,7 @@ export default function Settings({ state, busy, perform, locale, preference, onL
       <section className="setting-group" aria-labelledby="library-heading">
         <h2 id="library-heading">{t(locale, 'librarySettings')}</h2>
         <SettingRow id="library" label={t(locale, 'current')}>
-          <LedgerSelect id="library" disabled={busy || !state.shallow.libraries.length} value={library?.name ?? ''} placeholder={t(locale, 'chooseLibrary')}
+          <LedgerSelect id="library" disabled={!state.shallow.libraries.length} pending={busy} value={library?.name ?? ''} placeholder={t(locale, 'chooseLibrary')}
             options={state.shallow.libraries.map(lib => ({ value: lib.name, label: lib.name }))} onChange={name => {
               void perform(() => runAction({ kind: 'use_library', library: name }), t(locale, 'switched', { name }));
             }} />
@@ -75,11 +85,11 @@ export default function Settings({ state, busy, perform, locale, preference, onL
           ]} />
         </SettingRow>
         <SettingRow id="login" label={t(locale, 'login')}>
-          <TextToggle id="login" value={loginRow.value} disabled={busy} locale={locale} describedBy="login-help" onChange={enabled => {
+          <TextToggle id="login" value={loginRow.value} pending={busy} locale={locale} describedBy="login-help" onChange={enabled => {
             void perform(async () => { setLoginState(await setLogin(enabled)); });
           }} />
         </SettingRow>
-        <p id="login-help" className="muted setting-help">
+        <p id="login-help" role="status" className="muted setting-help">
           {loginRow.error ? t(locale, 'loginRefused', { reason: loginRow.error }) : t(locale, 'loginHelp')}</p>
       </section>
 
@@ -114,7 +124,7 @@ export default function Settings({ state, busy, perform, locale, preference, onL
           <p id="key-help" className="muted setting-help">{t(locale, 'keyHelp')}</p>
         </div>}
         <SettingRow id="semantic" label={t(locale, 'semantic')}>
-          <TextToggle id="semantic" value={library?.choices.semantic_retrieval ?? null} disabled={busy || !library} locale={locale} onChange={enabled => {
+          <TextToggle id="semantic" value={library?.choices.semantic_retrieval ?? null} disabled={!library} pending={busy} locale={locale} onChange={enabled => {
             if (library) void perform(() => runAction({ kind: 'semantic_retrieval', library: library.name, enabled }), t(locale, 'retrievalSaved'));
           }} />
         </SettingRow>
@@ -123,13 +133,13 @@ export default function Settings({ state, busy, perform, locale, preference, onL
       <section className="setting-group" aria-labelledby="compile-heading">
         <h2 id="compile-heading">{t(locale, 'compileSettings')}</h2>
         <SettingRow id="unattended" label={t(locale, 'unattended')}>
-          <TextToggle id="unattended" value={library?.choices.unattended ?? null} disabled={busy || !library} locale={locale} describedBy="unattended-help" onChange={enabled => {
+          <TextToggle id="unattended" value={library?.choices.unattended ?? null} disabled={!library} pending={busy} locale={locale} describedBy="unattended-help" onChange={enabled => {
             if (library) void perform(() => runAction({ kind: 'unattended', library: library.name, enabled }), t(locale, 'unattendedSaved'));
           }} />
         </SettingRow>
         <p id="unattended-help" className="muted setting-help">{t(locale, 'unattendedHelp')}</p>
         <SettingRow id="backend" label={t(locale, 'backend')}>
-          <LedgerSelect id="backend" value={library?.choices.backend ?? 'codex'} disabled={busy || !library} onChange={value => {
+          <LedgerSelect id="backend" value={library?.choices.backend ?? 'codex'} disabled={!library} pending={busy} onChange={value => {
             const backend = backends.find(option => option.value === value)?.value;
             if (library && backend) void perform(() => runAction({ kind: 'backend', library: library.name, backend }), t(locale, 'backendSaved'));
           }} options={backends} />
@@ -139,7 +149,7 @@ export default function Settings({ state, busy, perform, locale, preference, onL
       <section className="setting-group" aria-labelledby="sync-heading">
         <h2 id="sync-heading">{t(locale, 'syncSettings')}</h2>
         <SettingRow id="auto-sync" label={t(locale, 'autoSync')}>
-          <TextToggle id="auto-sync" value={state.shallow.sync_config?.enabled ?? true} disabled={busy || !state.shallow.configured} locale={locale} onChange={enabled => {
+          <TextToggle id="auto-sync" value={state.shallow.sync_config?.enabled ?? true} disabled={!state.shallow.configured} pending={busy} locale={locale} onChange={enabled => {
             void perform(() => runAction({ kind: 'sync_enabled', enabled }), t(locale, 'autoSyncSaved'));
           }} />
         </SettingRow>
@@ -165,17 +175,24 @@ export default function Settings({ state, busy, perform, locale, preference, onL
         <h2 id="directories-heading">{t(locale, 'directories')}</h2>
         <ul className="directories">{(library?.watching ?? []).map(path => <li key={path}>
           <span className="directory-path" title={path}>{path}</span>
-          <button type="button" className="remove-directory" disabled={busy} aria-label={t(locale, 'removeDirectory', { path })} onClick={() => { if (library) void perform(
-            () => runAction({ kind: 'watch_remove', library: library.name, path }), t(locale, 'removed')); }}>{t(locale, 'remove')}</button>
+          <button type="button" className="remove-directory" aria-disabled={busy || undefined} aria-label={t(locale, 'removeDirectory', { path })} onClick={event => {
+            if (!library || busy) return;
+            const trigger = event.currentTarget;
+            void perform(() => runAction({ kind: 'watch_remove', library: library.name, path }), t(locale, 'removed')).then(removed => {
+              if (removed && (document.activeElement === trigger || document.activeElement === document.body)) directoryField.current?.focus();
+            });
+          }}>{t(locale, 'remove')}</button>
         </li>)}</ul>
         {!library?.watching?.length && <p className="muted setting-help">{t(locale, 'directoryHint')}</p>}
         <label className="sr-only" htmlFor="watch-directory">{t(locale, 'directories')}</label>
-        <div className="input-action"><input id="watch-directory" value={directory} placeholder={t(locale, 'directoryPlaceholder')} disabled={busy || !library} onChange={event => setDirectory(event.target.value)} />
-          <button type="button" className="action-button" disabled={busy || !library || !directory.trim()} onClick={() => {
-            if (library) void perform(async () => {
-              await runAction({ kind: 'watch_add', library: library.name, path: directory }); setDirectory('');
-            }, t(locale, 'added'));
-          }}>{t(locale, 'add')}</button></div>
+        <div className="input-action"><input id="watch-directory" ref={directoryField} value={directory} placeholder={t(locale, 'directoryPlaceholder')}
+          disabled={!library} readOnly={busy} onChange={event => setDirectory(event.target.value)} onKeyDown={event => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            addDirectory();
+          }} />
+          <button type="button" className="action-button" disabled={!library} aria-disabled={busy || !directory.trim()}
+            onClick={event => addDirectory(event.currentTarget)}>{t(locale, 'add')}</button></div>
       </section>
 
     </div>

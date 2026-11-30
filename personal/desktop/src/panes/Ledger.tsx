@@ -12,8 +12,8 @@ export type { MenuOption };
  * the page's settle animation leaves a transform on `main`, which would otherwise become
  * the containing block of anything fixed inside it.
  */
-export function LedgerSelect({ id, value, options, disabled, placeholder, onChange }: {
-  id: string; value: string; options: MenuOption[]; disabled?: boolean; placeholder?: string; onChange: (value: string) => void;
+export function LedgerSelect({ id, value, options, disabled, pending, placeholder, onChange }: {
+  id: string; value: string; options: MenuOption[]; disabled?: boolean; pending?: boolean; placeholder?: string; onChange: (value: string) => void;
 }) {
   const listId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -22,52 +22,62 @@ export function LedgerSelect({ id, value, options, disabled, placeholder, onChan
   const [active, setActive] = useState(-1);
   const [placement, setPlacement] = useState<(Placement & { right: number; maxWidth: number }) | null>(null);
   const typed = useRef({ prefix: '', at: 0 });
+  const unavailable = disabled || pending;
   const selectedIndex = options.findIndex(option => option.value === value);
   const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
 
   const close = useCallback(() => { setOpen(false); setPlacement(null); }, []);
   const openList = useCallback(() => {
-    if (disabled) return;
+    if (unavailable) return;
     setActive(selectedIndex >= 0 && !options[selectedIndex].disabled ? selectedIndex : edgeOption(options, 'first'));
     setOpen(true);
-  }, [disabled, options, selectedIndex]);
+  }, [unavailable, options, selectedIndex]);
   const choose = useCallback((index: number) => {
     const option = options[index];
     close();
     trigger.current?.focus();
-    if (option && !option.disabled && option.value !== value) onChange(option.value);
-  }, [close, onChange, options, value]);
+    if (!unavailable && option && !option.disabled && option.value !== value) onChange(option.value);
+  }, [close, onChange, options, unavailable, value]);
 
-  // Place the list after it exists (its height is only known once laid out).
-  useLayoutEffect(() => {
-    if (!open || !trigger.current || !list.current) return;
+  const measure = useCallback(() => {
+    if (!trigger.current || !list.current) return;
     const rect = trigger.current.getBoundingClientRect();
+    const pane = trigger.current.closest('main')?.getBoundingClientRect();
+    if (rect.bottom <= (pane?.top ?? 0) || rect.top >= (pane?.bottom ?? window.innerHeight)) {
+      close();
+      return;
+    }
     setPlacement({
-      ...placeMenu(rect, list.current.offsetHeight, window.innerHeight),
+      ...placeMenu(rect, list.current.scrollHeight, window.innerHeight),
       right: Math.max(8, window.innerWidth - rect.right),
       maxWidth: rect.right - 8,
     });
-  }, [open, options.length]);
+  }, [close]);
+
+  useLayoutEffect(() => {
+    if (open) measure();
+  }, [open, options.length, measure]);
 
   useEffect(() => {
     if (!open) return;
+    if (unavailable) { close(); return; }
     const outside = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (!trigger.current?.contains(target) && !list.current?.contains(target)) close();
     };
-    const scrolled = (event: Event) => { if (!(event.target instanceof Node) || !list.current?.contains(event.target)) close(); };
+    const scrolled = (event: Event) => { if (!(event.target instanceof Node) || !list.current?.contains(event.target)) measure(); };
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('scroll', scrolled, true);
-    window.addEventListener('resize', close);
+    window.addEventListener('resize', measure);
     window.addEventListener('blur', close);
     return () => {
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('scroll', scrolled, true);
-      window.removeEventListener('resize', close);
+      window.removeEventListener('resize', measure);
       window.removeEventListener('blur', close);
     };
-  }, [open, close]);
+  }, [open, close, measure, unavailable]);
 
   useEffect(() => {
     if (!open || active < 0) return;
@@ -75,6 +85,7 @@ export function LedgerSelect({ id, value, options, disabled, placeholder, onChan
   }, [open, active]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (unavailable) return;
     const move = (index: number) => { if (index >= 0) setActive(index); };
     if (!open) {
       if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) { event.preventDefault(); openList(); }
@@ -102,7 +113,7 @@ export function LedgerSelect({ id, value, options, disabled, placeholder, onChan
   return <span className="select-value" data-open={open}>
     <button id={id} ref={trigger} type="button" className="select-trigger" role="combobox" aria-haspopup="listbox"
       aria-expanded={open} aria-controls={open ? listId : undefined} aria-activedescendant={open ? activeId : undefined}
-      aria-labelledby={`${id}-label`} disabled={disabled} lang={selected?.lang}
+      aria-labelledby={`${id}-label`} disabled={disabled} aria-disabled={pending || undefined} lang={selected?.lang}
       onClick={() => (open ? close() : openList())} onKeyDown={onKeyDown}>
       <span className="select-label" data-placeholder={!selected}>{selected?.label ?? placeholder ?? ''}</span>
     </button>
