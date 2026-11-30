@@ -283,17 +283,16 @@ def test_retitle_refuses_a_closed_volume_and_an_archived_page_and_a_record():
             draft.retitle(path, "Anything")
 
 
-def test_retitle_refuses_a_name_an_archived_subject_already_carries():
+def test_retitle_allows_a_name_an_archived_subject_already_carries():
     archived = canonical(
         "archive/memory/topics/old.md",
         "# Retired idea\n\n## A\n\nx <!-- c:a3333333 -->",
         title="Retired idea",
     )
     draft = draft_with(a_page(), archived)
-    with pytest.raises(AnchorToolError) as excinfo:
-        draft.retitle("memory/topics/atlas.md", "Retired idea")
-    assert "Retired idea" in str(excinfo.value)
-    assert draft.archive_refusals and draft.archive_refusals[0]["kind"] == "title"
+    draft.retitle("memory/topics/atlas.md", "Retired idea")
+    assert draft.archive_refusals == []
+    assert draft.documents()[archived.path].body == archived.body
 
 
 def test_the_gate_refuses_a_title_a_live_sibling_already_carries():

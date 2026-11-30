@@ -168,10 +168,8 @@ def document_title(doc: "DraftDoc") -> str:
 def archived_titles(docs: "Iterable[DraftDoc]") -> dict[str, str]:
     """normalized title → the archived path carrying it, over the ARCHIVED documents only.
 
-    The title half of the shadowing rule (docs/design/archive.md §2.1). The path half is
-    `domain.archive.shadowed_paths`; this one exists because that half held "one path, one
-    doc_id" and could not hold "one subject, one page": a compile refused at the shadowed
-    path wrote the same subject, under the same title, at the next free slug.
+    Used to interpret historical archive-refusal records. Archived titles do not
+    prevent a new document from using the same name.
 
     Untitled archived documents contribute nothing — an empty name is not a subject — and
     when two archived documents normalize to one title the FIRST in the given order wins, so
@@ -256,10 +254,6 @@ class PatchDraft:
     #: it (docs/design/archive.md §2.1, finding O3). The runner reads this together with the
     #: gate's own `archived_path` violations and puts both on `CompileResult`.
     _archive_refusals: list[dict] = field(default_factory=list)
-    #: The archived-title map, derived ONCE from the base tree. Base and not working: no
-    #: round can add, remove or rename an archived document (every write face above refuses
-    #: `archive/`), so the map cannot change under the round that reads it.
-    _archived_titles: dict[str, str] | None = None
 
     @classmethod
     def from_canonical(
@@ -415,10 +409,8 @@ class PatchDraft:
         """Note one archive refusal for the owner, deduplicated.
 
         `kind` is `path` (a write under `archive/`, or a create on a path an archived
-        document shadows), `title` (a create under an archived document's name), or `record`
-        (a write on the archive record a retired subject left at its live path). All three
-        say the same thing to the owner — new material is touching a subject you retired —
-        and they say it about three different reaches, so they are three codes.
+        document shadows) or `record` (a write on the archive record at its live path).
+        Historical refusals also carry `title` for a create under an archived name.
 
         `title` is always the ARCHIVED document's name — the subject the owner retired, which
         is the thing they are being told about — and `attempted` is what this round tried to
@@ -447,12 +439,6 @@ class PatchDraft:
     def archive_refusals(self) -> list[dict]:
         """This round's tool-face archive refusals, oldest first."""
         return list(self._archive_refusals)
-
-    def archived_title_map(self) -> dict[str, str]:
-        """normalized title → archived path, over the base tree, computed once."""
-        if self._archived_titles is None:
-            self._archived_titles = archived_titles(self._base.values())
-        return self._archived_titles
 
     def _refuse_archived_path(self, path: str, op: str) -> None:
         """Refuse any write aimed at a path in the ARCHIVE (`archive/`).
@@ -528,48 +514,6 @@ class PatchDraft:
                 )
             )
 
-    def _refuse_shadowed_title(self, frontmatter: dict, body: str, path: str) -> None:
-        """Refuse creating a document whose NAME is an archived document's name.
-
-        The path rule above holds "one path, one doc_id" and stops there — which a real
-        library showed to be half the rule (docs/design/archive.md §2.1, finding O3): refused
-        at `threads/small-group-invitation.md`, the model created
-        `threads/small-scale-invitation.md` carrying the identical title and rebuilt the
-        retired subject live, overview and all. One path, one doc_id had held; one subject,
-        one page had not.
-
-        Comparison is by `domain.archive.normalize_title` — an EQUALITY rule over the
-        letters and digits of the name, so case, spacing and punctuation cannot dodge it.
-        The deliberate limit: a PARAPHRASED title escapes this rule entirely, and no
-        mechanical rule over strings can close that. What closes it for the owner is the
-        other half of this change — every refusal here is recorded and reaches the job's
-        completion detail, so a compile that went looking for a retired subject is visible
-        to the person who retired it, whatever it ended up naming the page.
-        """
-        title = document_title(DraftDoc(path, DocumentId(""), frontmatter, body))
-        archived = self.archived_title_map().get(normalize_title(title))
-        if archived is None:
-            return
-        # The record names the ARCHIVED page — that is the subject the owner retired and the
-        # fact they need — and carries the attempted spelling beside it, so two attempts that
-        # differ only in punctuation are one record and neither name is lost.
-        archived_doc = self._working.get(archived)
-        self._record_archive_refusal(
-            "title",
-            path=path,
-            archived=archived,
-            title=document_title(archived_doc) if archived_doc else "",
-            attempted=title,
-        )
-        raise AnchorToolError(
-            prompt(
-                "compile.patch.archived_title_shadowed",
-                path=path,
-                title=title,
-                archived=archived,
-            )
-        )
-
     def create_document(self, path: str, frontmatter: dict, body: str) -> DraftDoc:
         # Both archive rules before the template check: a path under `archive/` and a path an
         # archived document shadows are BOTH outside the write templates, so the ownership
@@ -581,9 +525,6 @@ class PatchDraft:
         # either, because the record stands on it. Reached only when an archived copy is
         # somehow absent — the shadow rule above normally answers first, with the same fact.
         self._refuse_archive_record(path, "create_document")
-        # …and the SAME rule read off the title rather than the path: a subject in the
-        # archive is not recreated under a second slug either.
-        self._refuse_shadowed_title(frontmatter, body, path)
         if not path_allowed(path, self.path_templates):
             raise AnchorToolError(
                 prompt(
@@ -639,9 +580,7 @@ class PatchDraft:
         It touches no claim: the heading line's trailing system markers are kept, the body
         below is not read, and the derived frontmatter follows the heading as it does at
         every other write path. The refusals are the ones every write face makes — a closed
-        volume, an archived path, an archive record — plus the shadowed-title rule
-        `create_document` runs, because renaming a page into a retired subject's name
-        rebuilds that subject exactly as creating it under that name would. The gate's
+        volume, an archived path, or an archive record. The gate's
         sibling-collision check is the final arbiter for the other half: one name over two
         live pages in one directory.
         """
@@ -653,7 +592,6 @@ class PatchDraft:
         if not name:
             raise AnchorToolError(prompt("compile.patch.retitle_empty", path=path))
         refuse_text_machinery("retitle", name)
-        self._refuse_shadowed_title({TITLE_KEY: name}, "", path)
         doc.body = set_leading_title(doc.body, name)
         doc.frontmatter = with_derived_title(doc.frontmatter, doc.body)
         return doc

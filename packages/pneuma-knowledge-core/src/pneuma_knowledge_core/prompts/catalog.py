@@ -1625,10 +1625,8 @@ DEFAULTS: dict[str, str] = {
         "`{archived}`. One path is one document id, so this subject comes back by being "
         "unarchived, never by being written a second time. Use a different path."
     ),
-    # And the rule read off the NAME rather than the path, because the path half alone was
-    # half the rule: a compile refused at the shadowed path created the same subject at the
-    # next free slug, under a title identical to the archived page's, and rebuilt it live.
-    # "One path, one doc_id" had held; "one subject, one page" had not.
+    # Historical refusal text, retained for recorded violations. New titles are unrestricted
+    # by archived names.
     "compile.patch.archived_title_shadowed": (
         "create_document rejected: `{path}` would be a second page for a subject that is "
         "already in the archive. 『{title}』 is an archived subject (`{archived}`); it is "
@@ -1882,8 +1880,6 @@ DEFAULTS: dict[str, str] = {
         "path is one document id. The subject comes back by being unarchived, never by being "
         "written a second time."
     ),
-    # The same rule over the TITLE: a subject in the archive is not recreated under a
-    # second slug either.
     # A write aimed at an ARCHIVE RECORD, at the gate. A record is LIVE — it is retrieved,
     # it is in the glance, it answers questions about the subject — and it is nevertheless
     # not a page a compile writes: it states a decision the owner made, and the owner
@@ -1893,6 +1889,7 @@ DEFAULTS: dict[str, str] = {
         "subject, and the record is read-only. Restore its bytes as they stood and write "
         "new claims on a live document — the subject comes back by being unarchived."
     ),
+    # Historical refusal text, retained for recorded violations.
     "gate.archived_title_shadowed": (
         "『{title}』 is an archived subject (`{archived}`); it is not recreated under "
         "another path. Record a genuinely new fact about it on the live page it belongs to, "

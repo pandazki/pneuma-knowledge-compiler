@@ -188,11 +188,10 @@ async def test_direct_record_round_trips_counts_and_attention_on_postgres(pg_sto
     material = source("direct-source", blocks=["Seats cost 20.", "Renewals cost 25."])
     material = material.model_copy(update={
         "raw": material.raw.model_copy(update={"user_id": user}),
-        "blocks": [b.model_copy(update={"index": b.index + 1}) for b in material.blocks],
     })
     await pg_store.add(user, material)
     # Direct reading, with no recall or pending hand-over anywhere in this session.
-    assert await pg_store.fetch(user, material.raw.source_id, {"blocks": [1, 2]}) == (
+    assert await pg_store.fetch(user, material.raw.source_id, {"blocks": [0, 1]}) == (
         "Seats cost 20.\nRenewals cost 25."
     )
     from pneuma_knowledge_service.cli import consult
@@ -200,7 +199,7 @@ async def test_direct_record_round_trips_counts_and_attention_on_postgres(pg_sto
     out, err = io.StringIO(), io.StringIO()
     assert await consult.cmd_consult_record(
         lib.ctx, user, question=QUESTION,
-        text="20, renewal 25. [cite: direct-source ¶1-2] c:aaa1",
+        text="20, renewal 25. [cite: direct-source ¶0-1] c:aaa1",
         as_json=True, out=out, err=err,
     ) == 0, err.getvalue()
     result = json.loads(out.getvalue())
@@ -210,6 +209,7 @@ async def test_direct_record_round_trips_counts_and_attention_on_postgres(pg_sto
     assert record.lane == "direct" and not record.miss
     assert record.evidence_handed == () and record.citations_direct == 2
     assert all(c.origin == "direct" for c in record.citations)
+    assert record.citations[0].ref == "direct-source ¶0-1"
     assert record.citations[-1].path == PAGE
     assert record.library_ref == "c0" and record.as_of is None
     assert [event.event for event in await pg_store.list_consultation_events(user)] == ["opening", "answer"]

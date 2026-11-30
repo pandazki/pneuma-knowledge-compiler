@@ -1172,6 +1172,21 @@ async def test_plan_binds_exact_tree_ref_when_head_changes_during_list():
     assert excinfo.value.code == "stale"
 
 
+async def test_directory_expansion_uses_the_same_pinned_tree_as_the_proposal():
+    canonical = _MovingCanonical(
+        [_doc("work/project/old.md")],
+        [_doc("work/project/new.md")],
+    )
+    ctx = _ctx(canonical, _Store())
+    result = await plan(ctx, USER, action="archive", directories=["work/project"])
+    assert canonical.listed_at == "sha-1"
+    assert result["library_ref"] == "sha-1"
+    assert result["seeds"]["documents"] == ["work/project/old.md"]
+    with pytest.raises(ArchiveRequestError) as excinfo:
+        await confirm(ctx, USER, result["proposal_id"], note=NOTE)
+    assert excinfo.value.code == "stale"
+
+
 # ------------------------------------------------------- one winner, and never stranded
 
 

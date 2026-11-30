@@ -163,6 +163,7 @@ class ProposeIn(BaseModel):
     #: Document paths, in either spelling — a live path off the glance or an archived one
     #: off `GET /archive` both name the same subject.
     documents: list[str] = []
+    directories: list[str] = []
     sources: list[str] = []
     #: An informational line kept on the proposal for a listing to display. NOT a reason and
     #: never a statement: the record's reason is the note sent with the CONFIRM, because that
@@ -256,16 +257,17 @@ async def propose_archive(
     with the mechanical reason for each item, and `library_ref` names the library state it
     was computed over.
     """
-    if not body.documents and not body.sources:
+    if not body.documents and not body.sources and not body.directories:
         raise HTTPException(
             status_code=422,
-            detail="name at least one document or source to archive.",
+            detail="name at least one document, directory, or source.",
         )
     return await plan(
         _ctx(request),
         _user(user_id),
         action=body.action,
         documents=body.documents,
+        directories=body.directories,
         sources=body.sources,
         note=body.note,
         statement_ref=body.statement_ref,

@@ -595,6 +595,10 @@ def test_runner_output_gets_bounded_repair(setup, monkeypatch, answer, exhaust):
     assert len(calls) == (3 if exhaust else 2)
     assert all(p["state"] == calls[0]["state"] for p in calls)
     assert calls[1]["validation_error"]
+    if answer == "{invalid":
+        assert calls[1]["validation_error"] == (
+            "Return one complete JSON object. Invalid JSON at line 1, column 2."
+        )
     state = store.read()
     if exhaust:
         assert not store.frames() and state["pending"]

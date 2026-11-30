@@ -488,14 +488,14 @@ async def test_direct_citations_resolve_beside_handed_handles_and_keep_the_manif
     monkeypatch.setattr(v1, "_spawn_recording", spawn)
     code, out, err = await _answer(
         lib, handoff_id,
-        f"20. [cite: {handle} ¶1] Renewal: [cite: s-direct ¶1] [cite: s-01 ¶3] c:aaa1",
+        f"20. [cite: {handle} ¶1] Renewal: [cite: s-direct ¶1] [cite: s-direct ¶0] c:aaa1",
     )
     assert code == 0, err
     payload = json.loads(out)
     by_ref = {c["ref"]: c for c in payload["citations"]}
     assert by_ref["s-01 ¶1"]["origin"] == "handed"
     assert by_ref["s-direct ¶1"]["origin"] == "direct"
-    assert by_ref["s-01 ¶3"]["origin"] == "direct"
+    assert by_ref["s-direct ¶0"]["origin"] == "direct"
     assert by_ref["c:aaa1"]["path"] == PAGE
     assert payload["citations_direct"] == 2
     assert payload["evidence_handed"] == len(manifest)
@@ -504,7 +504,7 @@ async def test_direct_citations_resolve_beside_handed_handles_and_keep_the_manif
 
 
 @pytest.mark.parametrize("citation", [
-    "[cite: s-01 ¶999]", "[cite: s-01 ¶0]", "[cite: s-01 ¶3-2]",
+    "[cite: s-01 ¶999]", "[cite: s-01 ¶3]", "[cite: s-01 ¶3-2]",
     "[cite: absent ¶1]", "[cite: s99 ¶1]", "c:ffff", "c:invented",
     "[cite: s-01]", "[cite: s-01 ¶1, garbage]", "[cite: s-01 ¶1",
 ])
@@ -518,6 +518,130 @@ async def test_invalid_direct_citations_cannot_leave_partial_records(citation):
     assert lib.store.consultations[0]["state"] == "unanswered"
     assert lib.store.consultations[0]["miss"] is None
     assert await lib.handoffs.get(USER, handoff_id) is not None
+
+
+async def _consult_via_cli(lib, command, tmp_path, text, handoff_id=None):
+    from unittest.mock import patch
+    from test_read_cli import run
+
+    answer = tmp_path / "boundary-answer.txt"
+    answer.write_text(text, encoding="utf-8")
+    args = ["consult", command]
+    args += [handoff_id] if command == "answer" else ["--question", QUESTION]
+    with patch("pneuma_knowledge_service.cli._handoffs", return_value=lib.handoffs):
+        return await run(lib, *args, "--text-file", str(answer), "--json")
+
+
+@pytest.mark.parametrize("command", ["answer", "record"])
+@pytest.mark.parametrize("block_count, span", [(1, "0"), (3, "0"), (3, "2"), (3, "0-2")])
+async def test_consult_cli_accepts_zero_based_first_last_and_whole_spans(
+    command, block_count, span, tmp_path,
+):
+    import json
+
+    lib = _lib()
+    await _seed(lib)
+    boundary = source("s-boundary", blocks=[f"Synthetic block {i}." for i in range(block_count)])
+    await lib.store.add(USER, boundary)
+    handoff_id, handles, manifest = await _handoff(lib) if command == "answer" else (None, {}, [])
+    handle = next((h for h, sid in handles.items() if sid == "s-01"), "s-01")
+    opening = await lib.store.get_consultation(USER, handoff_id) if handoff_id else None
+    canonical_before = await lib.canonical.list(USER)
+
+    code, out, err = await _consult_via_cli(
+        lib, command, tmp_path,
+        f"Synthetic reading. [cite: {handle} ¶0] [cite: s-boundary ¶{span}]", handoff_id,
+    )
+
+    assert code == 0, err
+    payload = json.loads(out)
+    citations = {row["ref"]: row for row in payload["citations"]}
+    assert set(citations) == {"s-01 ¶0", f"s-boundary ¶{span}"}
+    assert citations[f"s-boundary ¶{span}"]["origin"] == "direct"
+    assert payload["evidence_handed"] == len(manifest)
+    record = await lib.store.get_consultation(USER, payload["consultation_id"])
+    assert record.state == "answered"
+    assert record.answer == f"Synthetic reading. [cite: s-01 ¶0] [cite: s-boundary ¶{span}]"
+    assert len(lib.store.consultations) == 1
+    assert len(lib.store.projection_jobs) == (2 if handoff_id else 1)
+    if handoff_id:
+        assert record.opening() == opening
+        assert await lib.handoffs.get(USER, handoff_id) is None
+    assert await lib.store.get(USER, SourceId("s-boundary")) == boundary
+    assert await lib.canonical.list(USER) == canonical_before
+
+
+@pytest.mark.parametrize("command", ["answer", "record"])
+@pytest.mark.parametrize("invalid_ref", ["s-01 ¶3", "s-01 ¶0-3", "s-empty ¶0", "s-missing ¶0"])
+async def test_consult_cli_rejects_count_boundary_empty_and_missing_sources_atomically(
+    command, invalid_ref, tmp_path,
+):
+    lib = _lib()
+    await _seed(lib)
+    # The shared source factory fills an empty list with defaults; make this source empty explicitly.
+    empty = source("s-empty")
+    empty.blocks.clear()
+    empty.structure.sections.clear()
+    await lib.store.add(USER, empty)
+    handoff_id, _handles, _manifest = await _handoff(lib) if command == "answer" else (None, {}, [])
+    opening = await lib.store.get_consultation(USER, handoff_id) if handoff_id else None
+    jobs_before = list(lib.store.projection_jobs)
+
+    code, out, err = await _consult_via_cli(
+        lib, command, tmp_path,
+        f"Synthetic reading. [cite: s-01 ¶0] [cite: {invalid_ref}]", handoff_id,
+    )
+
+    assert code == 4 and not out and f"unresolved citation: {invalid_ref}" in err
+    assert lib.store.projection_jobs == jobs_before
+    assert len(lib.store.consultations) == (1 if handoff_id else 0)
+    if handoff_id:
+        assert await lib.store.get_consultation(USER, handoff_id) == opening
+        assert opening.state == "unanswered" and opening.miss is None
+        assert await lib.handoffs.get(USER, handoff_id) is not None
+
+
+@pytest.mark.parametrize("command", ["answer", "record"])
+@pytest.mark.parametrize("invalid_ref", ["s-scoped ¶2", "s-foreign ¶0"])
+async def test_consult_cli_resolves_zero_based_bounds_only_in_the_callers_tenant(
+    command, invalid_ref, tmp_path, monkeypatch,
+):
+    import json
+    from unittest.mock import AsyncMock
+    from pneuma_knowledge_core.domain.ids import UserId
+
+    lib = _lib()
+    await _seed(lib)
+    other = UserId("u-boundary-other")
+    await lib.store.add(USER, source("s-scoped", blocks=["Synthetic owner's only block."]))
+    for sid in ("s-scoped", "s-foreign"):
+        foreign = source(sid, blocks=["Synthetic other first.", "Other second.", "Other last."])
+        foreign.raw.user_id = other
+        await lib.store.add(other, foreign)
+    handoff_id, _handles, _manifest = await _handoff(lib) if command == "answer" else (None, {}, [])
+    counts = AsyncMock(wraps=lib.store.block_counts)
+    monkeypatch.setattr(lib.store, "block_counts", counts)
+    jobs_before = list(lib.store.projection_jobs)
+
+    code, out, err = await _consult_via_cli(
+        lib, command, tmp_path,
+        f"Synthetic reading. [cite: s-scoped ¶0] [cite: {invalid_ref}]", handoff_id,
+    )
+    assert code == 4 and not out and invalid_ref in err
+    counts.assert_awaited_once_with(USER, list(dict.fromkeys(["s-scoped", invalid_ref.split()[0]])))
+    assert lib.store.projection_jobs == jobs_before
+    assert len(lib.store.consultations) == (1 if handoff_id else 0)
+    if handoff_id:
+        assert (await lib.store.get_consultation(USER, handoff_id)).state == "unanswered"
+        assert await lib.handoffs.get(USER, handoff_id) is not None
+
+    code, out, err = await _consult_via_cli(
+        lib, command, tmp_path, "Synthetic reading. [cite: s-scoped ¶0]", handoff_id,
+    )
+    assert code == 0, err
+    payload = json.loads(out)
+    assert payload["citations"] == [{"kind": "window", "ref": "s-scoped ¶0", "path": "", "origin": "direct"}]
+    assert await lib.store.get_consultation(other, payload["consultation_id"]) is None
 
 
 async def test_empty_keyless_handoff_can_close_from_direct_reads_without_a_second_recall():

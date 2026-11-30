@@ -91,7 +91,7 @@ def admit_resolving_citations(
             raise UnresolvedCitation(f"unresolved citation: {ref.ref}")
         sid, start, end = parsed
         count = block_counts.get(sid)
-        if count is None or not 1 <= start <= end <= count:
+        if count is None or not 0 <= start <= end < count:
             raise UnresolvedCitation(
                 f"unresolved citation: {ref.ref} — source missing or interval outside its block range"
             )

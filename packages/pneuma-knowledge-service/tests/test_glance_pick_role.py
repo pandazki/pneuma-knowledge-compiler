@@ -13,6 +13,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import pytest
+
 from pneuma_knowledge_core.domain.ids import UserId
 from pneuma_knowledge_service.settings import Settings
 from pneuma_knowledge_service.wiring import _ROLE_REASONING_EFFORT, resolve_model_name
@@ -81,7 +83,7 @@ def test_the_pinned_effort_forks_the_model_cache_away_from_recall(monkeypatch):
 
 
 def test_the_openrouter_provider_pin_reaches_the_new_role_like_every_other(monkeypatch):
-    """The GPT-series pin (provider.order openai, no fallbacks) is applied by
+    """The provider pin (Anthropic, no fallbacks) is applied by
     `_build_from_name` to every openrouter spec, so it cannot be lost by adding a role — and
     it must survive beside the effort rather than replace it."""
     from pneuma_knowledge_service import wiring
@@ -95,19 +97,72 @@ def test_the_openrouter_provider_pin_reaches_the_new_role_like_every_other(monke
 
     monkeypatch.setattr("langchain.chat_models.init_chat_model", fake_init)
     settings = Settings(
-        llm_model="openrouter:openai/gpt-6-luna",
+        llm_model="openrouter:anthropic/claude-haiku-5.5",
         OPENROUTER_API_KEY="k",
-        openrouter_provider_order="openai",
+        openrouter_provider_order="Anthropic",
         openrouter_allow_fallbacks=False,
     )
     ctx = SimpleNamespace(settings=settings, _chat_models={})
     wiring.AppContext.get_chat_model.__get__(ctx, wiring.AppContext)("glance_pick")
 
-    assert seen["model"] == "openai/gpt-6-luna"
+    assert seen["model"] == "anthropic/claude-haiku-5.5"
     assert seen["extra_body"] == {
         "reasoning": {"effort": "none"},
-        "provider": {"order": ["openai"], "allow_fallbacks": False},
+        "provider": {"order": ["Anthropic"], "allow_fallbacks": False},
+        "cache_control": {"type": "ephemeral"},
     }
+
+
+@pytest.mark.parametrize("recall_spec, pick_spec, expected_pick, pick_cached", [
+    (
+        "openrouter:anthropic/claude-haiku-5.5", "",
+        "anthropic/claude-haiku-5.5", True,
+    ),
+    (
+        "openrouter:anthropic/claude-haiku-5.5", "openrouter:openai/gpt-6-luna",
+        "openai/gpt-6-luna", False,
+    ),
+    (
+        "openrouter:openai/gpt-6-luna", "openrouter:anthropic/claude-haiku-5.5",
+        "anthropic/claude-haiku-5.5", True,
+    ),
+])
+def test_cache_control_follows_the_resolved_pick_model_without_leaking_between_roles(
+    recall_spec, pick_spec, expected_pick, pick_cached, monkeypatch,
+):
+    """Borrowing a model borrows caching, while explicit role overrides retain their own policy."""
+    from pneuma_knowledge_service import wiring
+
+    def fake_init(model, **kwargs):  # noqa: ANN001
+        return SimpleNamespace(model=model, **kwargs)
+
+    monkeypatch.setattr("langchain.chat_models.init_chat_model", fake_init)
+    settings = Settings(
+        llm_model="openrouter:vendor/base",
+        llm_model_recall=recall_spec,
+        llm_model_glance_pick=pick_spec,
+        llm_model_answer="",
+        OPENROUTER_API_KEY="synthetic-provider-key",
+        openrouter_provider_order="",
+    )
+    ctx = SimpleNamespace(settings=settings, _chat_models={})
+    get = wiring.AppContext.get_chat_model.__get__(ctx, wiring.AppContext)
+    pick, recall = get("glance_pick"), get("recall")
+
+    assert pick.model == expected_pick
+    expected_extra = {"reasoning": {"effort": "none"}}
+    if pick_cached:
+        expected_extra["cache_control"] = {"type": "ephemeral"}
+    assert pick.extra_body == expected_extra
+    recall_extra = getattr(recall, "extra_body", {})
+    assert "reasoning" not in recall_extra
+    assert recall_extra == (
+        {"cache_control": {"type": "ephemeral"}}
+        if recall_spec == "openrouter:anthropic/claude-haiku-5.5" else {}
+    )
+    assert pick is not recall
+    assert get("glance_pick") is pick
+    assert get("answer") is recall
 
 
 # ------------------------------------------------------------------ the call sites

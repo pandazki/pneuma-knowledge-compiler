@@ -447,9 +447,10 @@ export function suggestedNote(
   titles: readonly string[],
   i18n: ProposalI18n,
 ): string {
+  const joined = titles.join(", ");
   return i18n.t(
     action === "unarchive" ? "archive.note.suggested.unarchive" : "archive.note.suggested.archive",
-    { titles: titles.join(", ") },
+    { titles: joined.length > 1200 ? `${joined.slice(0, 1200)}…` : joined },
   );
 }
 

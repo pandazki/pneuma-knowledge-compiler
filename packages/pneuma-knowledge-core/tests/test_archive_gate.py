@@ -1,19 +1,8 @@
-"""The ARCHIVE at the compile boundary and on the glance (docs/design/archive.md §2.1, §4).
+"""Archive write guards, same-title reuse, and retrieval visibility.
 
-Not the rollover volume, whose rules live in test_rollover.py and whose violation kind is
-`archive_frozen`: this is `archive/`, the root the Owner moves a retired subject under. Two
-mechanical rules — nothing under `archive/` changes in a compile, and an archived document
-shadows its live path AND its own title — each held at BOTH faces: the tool, where the model
-still has the round in hand, and the gate, which arbitrates over the produced draft.
-
-The title half is finding O3 of the validation run made mechanical: refused at the shadowed
-path, a compile created the same subject at the next free slug under a title identical to the
-archived page's and rebuilt it live. "One path, one doc_id" had held; "one subject, one page"
-had not. Beside the refusal sits its signal — every archive refusal a round hits reaches the
-owner on the compile result and in the job's completion detail.
-
-Beside them, the two read faces: a compile never sees the archive at all, and a glance
-excludes it unless the call asked for it and then labels what it shows.
+Archived paths and archive records remain read-only at the tool face and the gate.
+New evidence may create an independent page with an archived document's title at a free
+path. Every refused write still reaches the Owner through the compile result.
 """
 
 from __future__ import annotations
@@ -25,7 +14,7 @@ import pytest
 
 from pneuma_knowledge_core.canonical_glance import render_canonical_glance, render_outline
 from pneuma_knowledge_core.compile.anchor_ops import AnchorToolError
-from pneuma_knowledge_core.compile.gate import archive_refusals, run_gate
+from pneuma_knowledge_core.compile.gate import Violation, archive_refusals, run_gate
 from pneuma_knowledge_core.compile.patch import (
     DraftDoc,
     PatchDraft,
@@ -351,8 +340,8 @@ def test_a_fullwidth_spelling_folds_onto_the_ascii_one():
 
 def test_a_symbol_that_carries_the_name_survives_normalization():
     """The reason the dropped set is a FIXED list and not "every `P*` category": under a
-    category rule `C#` normalizes to `c`, and an archived C# page would then refuse a live
-    `C` page it has nothing to do with. Symbols are meaning; only separators go."""
+    category rule `C#` normalizes to `c`, conflating two names. The historical refusal
+    renderer and live sibling check retain that distinction."""
     assert normalize_title("C#") != normalize_title("C")
     assert normalize_title("C++") != normalize_title("C")
     assert normalize_title("R&D roadmap") != normalize_title("RD roadmap")
@@ -360,36 +349,25 @@ def test_a_symbol_that_carries_the_name_survives_normalization():
     assert normalize_title("C# — the guide") == "c#theguide"
 
 
-def test_create_document_refuses_an_archived_subjects_title_at_another_path():
-    tools = _tools(_draft(LIVE, NAMED))
-    with pytest.raises(AnchorToolError) as err:
-        _create(tools, TWIN_PATH, ARCHIVED_TITLE, slug="small-scale-invitation")
-    assert str(err.value) == prompt(
-        "compile.patch.archived_title_shadowed",
-        path=TWIN_PATH,
-        title=ARCHIVED_TITLE,
-        archived=NAMED.path,
-    )
-
-
 @pytest.mark.parametrize(
     "title",
     [
+        ARCHIVED_TITLE,
         ARCHIVED_TITLE.upper(),
         "  Small-group   invitation —   the first success  ",
         "Small group invitation: the first success!",
         "Ｓmall-group invitation — the first success",
     ],
 )
-def test_a_title_that_differs_only_in_case_spacing_or_punctuation_is_the_same_subject(title):
-    tools = _tools(_draft(LIVE, NAMED))
-    with pytest.raises(AnchorToolError) as err:
-        _create(tools, TWIN_PATH, title, slug="small-scale-invitation")
-    assert NAMED.path in str(err.value)
+def test_archived_titles_are_available_for_new_documents(title):
+    draft = _draft(LIVE, NAMED)
+    _create(_tools(draft), TWIN_PATH, title, slug="small-scale-invitation")
+    assert run_gate(draft, SOURCES) == []
+    assert draft.archive_refusals == []
+    assert draft.documents()[NAMED.path].body == NAMED.body
 
 
 def test_a_different_title_at_a_free_path_still_creates():
-    """The rule is equality, and it costs a genuinely new subject nothing."""
     draft = _draft(LIVE, NAMED)
     tools = _tools(draft)
     _create(tools, "memory/topics/borealis.md", "Borealis pilot", slug="borealis")
@@ -397,26 +375,8 @@ def test_a_different_title_at_a_free_path_still_creates():
     assert draft.archive_refusals == []
 
 
-def test_the_gate_refuses_the_same_title_when_the_tool_face_is_bypassed():
-    draft = _draft(LIVE, NAMED)
-    # Poked straight into the working set: no tool can produce this state (the face refuses
-    # it above), and the gate is the arbiter for whatever reaches a draft another way.
-    draft._working[TWIN_PATH] = DraftDoc(
-        path=TWIN_PATH,
-        doc_id=DocumentId("d-twin"),
-        frontmatter={"doc_id": "d-twin", "type": "topic", "slug": "small-scale-invitation"},
-        body=f"# {ARCHIVED_TITLE}\n\n- Rebuilt live. [cite: src-01 ¶0] <!-- c:abcd1234 -->\n",
-    )
-    violations = run_gate(draft, SOURCES)
-    hit = next(v for v in violations if v.kind == "archived_path" and v.path == TWIN_PATH)
-    assert hit.detail == prompt(
-        "gate.archived_title_shadowed", title=ARCHIVED_TITLE, archived=NAMED.path
-    )
-
-
-def test_the_title_rule_judges_only_NEW_documents():
-    """A live page that has carried its name since before the archive existed is not
-    retroactively refused — the rule is about creating a second page for a retired subject."""
+def test_existing_live_page_can_share_an_archived_title():
+    """An existing live page keeps its title when another page was archived."""
     live_twin = _titled(_doc("memory/topics/reunion.md", claims=1), ARCHIVED_TITLE)
     draft = _draft(live_twin, NAMED)
     assert run_gate(draft, SOURCES) == []
@@ -426,8 +386,7 @@ def test_the_title_rule_judges_only_NEW_documents():
 
 
 def test_with_no_archive_nothing_about_the_compile_face_changes():
-    """The whole rule is a no-op in a library that has never archived anything: no path is
-    under `archive/`, so the title map is empty and every name is free."""
+    """A library with no archive keeps its existing write and read behavior."""
     docs = [LIVE, _titled(_doc("memory/topics/aurora.md", claims=1), ARCHIVED_TITLE)]
     draft = PatchDraft.from_canonical(docs, TEMPLATES)
     tools = _tools(draft)
@@ -449,7 +408,7 @@ def test_every_archive_refusal_is_collected_from_both_faces_and_deduplicated():
     tools = _tools(draft)
     for _ in range(2):  # a refused model tries again; that is one fact, not two
         with pytest.raises(AnchorToolError):
-            _create(tools, TWIN_PATH, ARCHIVED_TITLE, slug="small-scale-invitation")
+            _create(tools, "memory/topics/small-group-invitation.md", ARCHIVED_TITLE, slug="small-scale-invitation")
     with pytest.raises(AnchorToolError):
         _create(tools, "memory/topics/small-group-invitation.md", "Something else", slug="s")
     with pytest.raises(AnchorToolError):
@@ -457,13 +416,6 @@ def test_every_archive_refusal_is_collected_from_both_faces_and_deduplicated():
 
     records = archive_refusals(run_gate(draft, SOURCES), draft)
     assert records == [
-        {
-            "kind": "title",
-            "path": TWIN_PATH,
-            "archived": NAMED.path,
-            "title": ARCHIVED_TITLE,
-            "attempted": ARCHIVED_TITLE,
-        },
         {
             "kind": "path",
             "path": "memory/topics/small-group-invitation.md",
@@ -481,46 +433,15 @@ def test_every_archive_refusal_is_collected_from_both_faces_and_deduplicated():
     ]
 
 
-def test_a_title_refusal_names_the_ARCHIVED_page_and_keeps_the_attempted_spelling():
-    """B5. Two attempts differing only in punctuation are ONE fact: they normalize to the
-    same subject, so the record is deduplicated on `(kind, path, archived)`. And what the
-    record is ABOUT is the retired subject — so `title` is the archived page's own name, not
-    whichever spelling the round happened to reach for; that spelling travels beside it as
-    `attempted`, so nothing the round did is lost."""
+def test_historical_title_refusal_remains_renderable():
     draft = _draft(LIVE, NAMED)
-    tools = _tools(draft)
-    attempts = [
-        "Small group invitation: the first success",
-        "Small-group invitation, the first success!",
-    ]
-    for attempt in attempts:
-        assert attempt != ARCHIVED_TITLE
-        with pytest.raises(AnchorToolError):
-            _create(tools, TWIN_PATH, attempt, slug="small-scale-invitation")
-
-    assert archive_refusals(run_gate(draft, SOURCES), draft) == [
-        {
-            "kind": "title",
-            "path": TWIN_PATH,
-            "archived": NAMED.path,
-            "title": ARCHIVED_TITLE,
-            "attempted": attempts[0],
-        }
-    ]
-
-
-def test_a_gate_only_refusal_is_collected_too():
-    """The tool face saw nothing — the draft was written another way — and the owner still
-    hears about it, because the collector reads the gate's own violations."""
-    draft = _draft(LIVE, NAMED)
-    draft._working[TWIN_PATH] = DraftDoc(
-        path=TWIN_PATH,
-        doc_id=DocumentId("d-twin"),
-        frontmatter={"doc_id": "d-twin", "type": "topic", "slug": "small-scale-invitation"},
-        body=f"# {ARCHIVED_TITLE}\n\n- Rebuilt live. [cite: src-01 ¶0] <!-- c:abcd1234 -->\n",
+    _create(_tools(draft), TWIN_PATH, ARCHIVED_TITLE, slug="small-scale-invitation")
+    violation = Violation(
+        "archived_path",
+        TWIN_PATH,
+        prompt("gate.archived_title_shadowed", title=ARCHIVED_TITLE, archived=NAMED.path),
     )
-    assert draft.archive_refusals == []
-    assert archive_refusals(run_gate(draft, SOURCES), draft) == [
+    assert archive_refusals([violation], draft) == [
         {
             "kind": "title",
             "path": TWIN_PATH,
@@ -531,9 +452,8 @@ def test_a_gate_only_refusal_is_collected_too():
     ]
 
 
-async def test_the_compile_result_carries_the_refusals_the_round_hit():
-    """End to end through `run_compile`: the model goes looking for a retired subject, is
-    refused, writes elsewhere, and the committed result still says what it went looking for."""
+async def test_compile_can_create_a_document_with_an_archived_title():
+    """The compile may commit new evidence under an archived title at a free path."""
     store = FakeCanonicalStore([LIVE, NAMED])
     model = ScriptedChatModel(
         turns=[
@@ -562,16 +482,8 @@ async def test_the_compile_result_carries_the_refusals_the_round_hit():
         skill=_skill(),
     )
     assert result.status == "committed"
-    assert TWIN_PATH not in result.files
-    assert result.archive_refusals == [
-        {
-            "kind": "title",
-            "path": TWIN_PATH,
-            "archived": NAMED.path,
-            "title": ARCHIVED_TITLE,
-            "attempted": ARCHIVED_TITLE,
-        }
-    ]
+    assert TWIN_PATH in result.files
+    assert result.archive_refusals == []
 
 
 async def test_a_library_with_no_archive_reports_no_refusals():

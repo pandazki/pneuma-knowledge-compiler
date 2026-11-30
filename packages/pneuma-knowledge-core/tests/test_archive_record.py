@@ -785,23 +785,18 @@ def test_a_refused_write_on_a_record_reaches_the_owner_as_its_own_signal():
     assert refusals[0]["title"] == "Aurora"
 
 
-def test_the_title_shadow_rule_still_refuses_the_subject_under_another_slug():
-    """The record holds the PATH; the archived copy still holds the NAME. A model refused at
-    the record's path must not rebuild the subject at the next free slug."""
+def test_new_document_can_share_an_archived_subjects_name():
     record = _record_document()
-    tools = _tools(_draft(record, MOVED, ATLAS))
-    with pytest.raises(AnchorToolError) as err:
-        tools["create_document"].func(
-            path="memory/topics/aurora-programme.md",
-            frontmatter={"type": "topic", "slug": "aurora-programme"},
-            body="# Aurora\n\n- Rebuilt. [cite: src-01 ¶0]",
-        )
-    assert str(err.value) == prompt(
-        "compile.patch.archived_title_shadowed",
+    draft = _draft(record, MOVED, ATLAS)
+    _tools(draft)["create_document"].func(
         path="memory/topics/aurora-programme.md",
-        title="Aurora",
-        archived=MOVED.path,
+        frontmatter={"type": "topic", "slug": "aurora-programme"},
+        body="# Aurora\n\n- New evidence. [cite: src-01 ¶0]",
     )
+    assert draft.documents()[record.path].body == record.body
+    assert draft.documents()[MOVED.path].body == MOVED.body
+    assert run_gate(draft, SOURCES) == []
+    assert draft.archive_refusals == []
 
 
 # ----------------------------------------------------------------- the read faces

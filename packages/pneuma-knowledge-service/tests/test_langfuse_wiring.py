@@ -104,7 +104,7 @@ def test_llm_call_config_drops_none_extras_and_injects_handler():
 
 
 def test_openrouter_provider_pin_rides_extra_body(monkeypatch):
-    """The provider pin must reach the request payload; empty setting adds nothing."""
+    """Provider routing merges with Claude caching; an empty pin adds no routing field."""
     from pneuma_knowledge_service.settings import Settings
     from pneuma_knowledge_service.wiring import _build_from_name
 
@@ -122,14 +122,15 @@ def test_openrouter_provider_pin_rides_extra_body(monkeypatch):
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     pinned = Settings(
-        openrouter_provider_order="openai",
+        openrouter_provider_order="Anthropic",
         user_schema_base_version="v1",
     )
-    _build_from_name("openrouter:openai/gpt-6-luna", pinned)
+    _build_from_name("openrouter:anthropic/claude-haiku-5.5", pinned)
     assert captured["extra_body"] == {
-        "provider": {"order": ["openai"], "allow_fallbacks": False}
+        "cache_control": {"type": "ephemeral"},
+        "provider": {"order": ["Anthropic"], "allow_fallbacks": False}
     }
 
     unpinned = Settings(user_schema_base_version="v1")
-    _build_from_name("openrouter:openai/gpt-6-luna", unpinned)
-    assert "extra_body" not in captured
+    _build_from_name("openrouter:anthropic/claude-haiku-5.5", unpinned)
+    assert captured["extra_body"] == {"cache_control": {"type": "ephemeral"}}

@@ -435,6 +435,12 @@ test("an item with no archived keepers reads exactly as it did before the field 
   );
 });
 
+test("a bulk archive suggestion fits within the server's note limit", () => {
+  const note = suggestedNote("archive", Array.from({ length: 500 }, (_, i) => `Document ${i}`), i18n);
+  assert.ok(note.length < 2000);
+  assert.ok(note.includes("…"));
+});
+
 /* --------------------------------------------------------------- an out-of-date plan */
 
 /**

@@ -60,9 +60,9 @@ repair round by the runner):
    page's closed volumes (`<owned document>/aNN.md`; see patch.history_volume_owner).
 5b. closed volume — a closed volume may not be modified by a compile (`volume_closed`).
 5c. the ARCHIVE (`archive/`, docs/design/archive.md) — a different rule and a different word:
-   nothing under `archive/` changes in a compile, and a new document may take neither a live
-   path an archived document shadows nor an archived document's TITLE. All three are
-   `archived_path`.
+   nothing under `archive/` changes in a compile, and a new document may not take a live
+   path an archived document shadows. Archive records are read-only. These refusals are
+   `archived_path`. Archived titles remain available at other free paths.
 6. supersession — a `supersedes` marker names an existing anchor, never itself; chains are
    linear and acyclic; a superseded claim is frozen; the superseding claim carries new
    evidence (compile/supersession.py).
@@ -224,9 +224,8 @@ VIOLATION_KINDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("volume_closed", ("gate.volume_closed",)),
     (
         # The ARCHIVE, which is not the closed-volume rule above: `archive/` is where the
-        # OWNER moved a subject out of the answering set, and the four texts are the four
-        # ways a round can reach back for it — the archived path itself, the live path it
-        # shadows, the name it shadows, and the record it left standing.
+        # OWNER moved a subject out of the answering set. The title template is retained
+        # to recognize historical violations emitted before same-title reuse was allowed.
         "archived_path",
         (
             "gate.archived_path",
@@ -479,9 +478,8 @@ def check_title_siblings(
 ) -> list[Violation]:
     """No two LIVE pages in one directory answer to one name.
 
-    The companion rule to the archive's title shadowing, over the live tree: `retitle` can
-    give a page any name, and the name that would be worst is the one its neighbour already
-    has — a reader and a citation then have no way to tell the two apart, which is exactly
+    `retitle` can give a page any name. Reusing a neighbour's name leaves a reader and a
+    citation with no way to tell the two apart, which is exactly
     the `id.title_duplicate` finding the lens reports about libraries that already did it.
 
     "Sibling" is the immediate directory and nothing cleverer: it is the one grouping every
@@ -1343,10 +1341,6 @@ def run_gate(
     violations.extend(check_archive_records(docs, base_documents))
 
     shadowed = shadowed_paths(base_documents.values())
-    # The title map is derived once for the whole check, off the BASE tree: no round can add
-    # or rename an archived document, so the archived names are the names this round started
-    # with.
-    archived_by_title = archived_titles(base_documents.values())
     for path, doc in docs.items():
         if path in base_bodies:
             continue
@@ -1359,27 +1353,6 @@ def run_gate(
                 )
             )
             continue
-        # …and the same rule read off the NAME. Shadowing the path alone held "one path, one
-        # doc_id" while a retired subject came back at the next free slug under a title that
-        # matched the archived page word for word (docs/design/archive.md §2.1, finding O3).
-        # A paraphrased title still escapes — see `PatchDraft._refuse_shadowed_title` for why
-        # that limit is stated rather than papered over.
-        title = document_title(doc)
-        archived_twin = archived_by_title.get(normalize_title(title))
-        if archived_twin is None:
-            continue
-        violations.append(
-            Violation(
-                "archived_path",
-                path,
-                prompt(
-                    "gate.archived_title_shadowed",
-                    title=title,
-                    archived=archived_twin,
-                ),
-            )
-        )
-
     # 6. supersession links (compile/supersession.py) — legal, linear, evidenced, frozen.
     violations.extend(check_supersession(docs, base_bodies))
 
@@ -1404,6 +1377,8 @@ def archive_refusals(
     So it travels as its own small record on `CompileResult` and into the job's completion
     detail, and the owner reads it beside the compile that hit it
     (docs/design/archive.md §2.1, finding O3).
+
+    New refusals have kind `path` or `record`. Historical title refusals remain readable.
 
     Shape, per item: `{"kind": "path" | "title" | "record", "path", "archived", "title",
     "attempted"}` — `record` being a write attempted on the archive record a retired subject

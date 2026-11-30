@@ -3,7 +3,12 @@ import { Archive, BookMarked, ChevronRight, FileText, Inbox } from "lucide-react
 import { useApp } from "@/lib/store";
 import type { Claim, DocumentRecord } from "@/lib/types";
 import { claimKey, documentDisplayTitle, type DirNode, type Model } from "@/lib/model";
-import { defaultCollapsedDirs, dirFileCount, isDirOpen } from "@/lib/documentTree";
+import {
+  defaultCollapsedDirs,
+  dirFileCount,
+  directoryDocumentPaths,
+  isDirOpen,
+} from "@/lib/documentTree";
 import {
   archiveRecordFullTarget,
   documentAddress,
@@ -16,6 +21,7 @@ import {
 import { displayClaim, extractClaimLabel } from "@/lib/claim";
 import {
   DOC_ID_KEY,
+  VOLUME_OF_KEY,
   frontmatterFields,
   frontmatterInline,
   frontmatterValue,
@@ -50,6 +56,7 @@ import {
   buildLinkIndex,
   lensDocuments,
   volumeFamily,
+  volumeOwner,
   type LinkIndex,
 } from "@/lib/structureLens";
 import { useLocale, useT, useTOr } from "@/lib/useT";
@@ -94,6 +101,7 @@ export default function LibraryView() {
   const lens = useApp((s) => s.lens);
 
   const currentUser = useApp((s) => s.currentUser);
+  const currentSnapshot = useApp((s) => s.currentSnapshot);
   const docs = model?.dataset.documents.documents ?? [];
 
   /**
@@ -107,6 +115,19 @@ export default function LibraryView() {
   const liveDocs = useMemo(() => splitArchived(docs).live, [docs]);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [directoryPlan, setDirectoryPlan] = useState<{ userId: string; path: string } | null>(null);
+  const archiveCandidates = useMemo(() => {
+    const paths = new Set(docs.map((doc) => doc.path));
+    return new Set(
+      liveDocs.filter((doc) => {
+        if (isArchiveRecord(doc)) return false;
+        const stamp = doc.frontmatter?.[VOLUME_OF_KEY];
+        const origin = stamp == null ? "" : String(stamp).trim();
+        return origin ? !paths.has(origin) : !volumeOwner(doc.path, paths);
+      }).map((doc) => doc.path),
+    );
+  }, [docs, liveDocs]);
+  useEffect(() => setDirectoryPlan(null), [currentUser, currentSnapshot, lens]);
 
   // The base's two-way link index, built once per projection: the neighbourhood card is an
   // index over ALL documents' claims, not over the one on screen, so it cannot be derived
@@ -248,6 +269,19 @@ export default function LibraryView() {
           userId={currentUser}
         />
       )}
+      {currentUser && lens === "owner" && !currentSnapshot && directoryPlan?.userId === currentUser && (
+        <ArchiveProposalDialog
+          key={currentUser}
+          open
+          onOpenChange={(open) => {
+            if (!open) setDirectoryPlan(null);
+          }}
+          userId={currentUser}
+          action="archive"
+          seeds={{ documents: [], sources: [] }}
+          directory={directoryPlan.path}
+        />
+      )}
       {/* Two panes, each scrolling on its own: the contents and the proof (scroll charter). */}
       <div className="flex min-h-0 flex-1 flex-col gap-6 md:flex-row md:items-stretch">
         {/* Left: the document tree, its count line pinned above it */}
@@ -269,6 +303,14 @@ export default function LibraryView() {
                   selectedPath={activeDoc?.path ?? null}
                   collapsedDefaults={collapsedDefaults}
                   openOverrides={openOverrides}
+                  archiveCandidates={
+                    lens === "owner" && currentUser && !currentSnapshot
+                      ? archiveCandidates
+                      : undefined
+                  }
+                  onArchiveDirectory={(path) => {
+                    if (currentUser) setDirectoryPlan({ userId: currentUser, path });
+                  }}
                   onToggle={(path, open) =>
                     setOpenOverrides((prev) => ({ ...prev, [path]: open }))
                   }
@@ -372,6 +414,8 @@ function TreeRow({
   openOverrides,
   onToggle,
   onSelect,
+  archiveCandidates,
+  onArchiveDirectory,
 }: {
   node: DirNode;
   depth: number;
@@ -380,38 +424,54 @@ function TreeRow({
   openOverrides: Record<string, boolean>;
   onToggle: (path: string, open: boolean) => void;
   onSelect: (doc: DocumentRecord) => void;
+  archiveCandidates?: ReadonlySet<string>;
+  onArchiveDirectory?: (path: string) => void;
 }) {
   const t = useT();
   const pad = { paddingLeft: `${depth * 14}px` };
   if (node.isDir) {
     const open = isDirOpen(node.path, collapsedDefaults, openOverrides);
     const count = dirFileCount(node);
+    const archivePaths = archiveCandidates ? directoryDocumentPaths(node, archiveCandidates) : [];
     return (
       <li>
-        <button
-          type="button"
-          onClick={() => onToggle(node.path, !open)}
-          aria-expanded={open}
-          aria-label={t(open ? "library.toc.collapseDir" : "library.toc.expandDir", {
-            name: node.name,
-            count,
-          })}
-          style={pad}
-          className="flex w-full items-center gap-1.5 border-l-2 border-transparent py-1 pr-2 text-left text-13 text-ink-2 transition-colors duration-120 hover:bg-hover"
-        >
-          <ChevronRight
-            size={12}
-            aria-hidden
-            className={cn(
-              "shrink-0 text-ink-3 transition-transform duration-120",
-              open && "rotate-90",
+        <div className="flex items-center hover:bg-hover">
+          <button
+            type="button"
+            onClick={() => onToggle(node.path, !open)}
+            aria-expanded={open}
+            aria-label={t(open ? "library.toc.collapseDir" : "library.toc.expandDir", {
+              name: node.name,
+              count,
+            })}
+            style={pad}
+            className="flex min-w-0 flex-1 items-center gap-1.5 border-l-2 border-transparent py-1 pr-2 text-left text-13 text-ink-2 transition-colors duration-120"
+          >
+            <ChevronRight
+              size={12}
+              aria-hidden
+              className={cn(
+                "shrink-0 text-ink-3 transition-transform duration-120",
+                open && "rotate-90",
+              )}
+            />
+            <span className="truncate">{node.name}</span>
+            {!open && (
+              <span className="ml-auto shrink-0 text-12 text-ink-3">({count})</span>
             )}
-          />
-          <span className="truncate">{node.name}</span>
-          {!open && (
-            <span className="ml-auto shrink-0 text-12 text-ink-3">({count})</span>
+          </button>
+          {archivePaths.length > 0 && onArchiveDirectory && (
+            <button
+              type="button"
+              className="shrink-0 rounded-1 p-1 text-ink-3 hover:text-ink focus-visible:text-ink"
+              aria-label={t("library.toc.archiveDir", { name: node.path, count: archivePaths.length })}
+              title={t("library.toc.archiveDir", { name: node.path, count: archivePaths.length })}
+              onClick={() => onArchiveDirectory(node.path)}
+            >
+              <Archive size={13} aria-hidden />
+            </button>
           )}
-        </button>
+        </div>
         {open && (
           <ul>
             {node.children.map((c) => (
@@ -424,6 +484,8 @@ function TreeRow({
                 openOverrides={openOverrides}
                 onToggle={onToggle}
                 onSelect={onSelect}
+                archiveCandidates={archiveCandidates}
+                onArchiveDirectory={onArchiveDirectory}
               />
             ))}
           </ul>

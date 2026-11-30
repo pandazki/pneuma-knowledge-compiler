@@ -2242,6 +2242,7 @@ export function planArchive(
   body: {
     action: ArchiveAction;
     documents?: string[];
+    directories?: string[];
     sources?: string[];
     /**
      * An informational line kept on the proposal for a listing to show. NOT the reason —
