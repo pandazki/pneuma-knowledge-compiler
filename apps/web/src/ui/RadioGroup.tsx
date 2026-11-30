@@ -43,7 +43,7 @@ export function RadioGroup({
         onValueChange={onChange}
         disabled={disabled}
         aria-label={rest["aria-label"]}
-        aria-labelledby={labelId}
+        aria-labelledby={rest["aria-label"] ? undefined : labelId}
         aria-invalid={error ? true : undefined}
         aria-describedby={hintId}
         className="flex flex-col gap-2"
