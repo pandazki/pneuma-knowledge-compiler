@@ -85,6 +85,7 @@ export const lens = defineMessages({
     "lens.metric.name": "指标",
     "lens.metric.value": "本次",
     "lens.metric.previous": "上次",
+    "lens.columns.change": "变化",
     "lens.metric.noPrevious": "没有上一次读数，这一列留空。",
 
     "lens.metric.edges_per_subject": "每主体内链数",
@@ -189,6 +190,7 @@ export const lens = defineMessages({
     "lens.metric.name": "Metric",
     "lens.metric.value": "Now",
     "lens.metric.previous": "Before",
+    "lens.columns.change": "Change",
     "lens.metric.noPrevious": "No previous reading, so the movement columns stay empty.",
 
     "lens.metric.edges_per_subject": "Links per subject",

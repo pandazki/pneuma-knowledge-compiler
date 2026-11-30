@@ -41,8 +41,12 @@ import { SchemaAxisPanel } from "./SchemaAxisPanel";
 type TabValue = "timeline" | "schema";
 
 export default function EvolveView() {
-  const t = useT();
   const currentUser = useApp((s) => s.currentUser);
+  return <EvolveLedger key={currentUser} currentUser={currentUser} />;
+}
+
+function EvolveLedger({ currentUser }: { currentUser: string | null }) {
+  const t = useT();
   const currentSnapshot = useApp((s) => s.currentSnapshot);
   const selection = useApp((s) => s.selection);
   const select = useApp((s) => s.select);
@@ -124,27 +128,28 @@ export default function EvolveView() {
 
   const selectedId = selection?.kind === "evolve-task" ? selection.id : null;
   const selectedEntry = selectedTimelineEntry(timeline, selectedId);
+  const selectedTaskId = selectedEntry?.taskId;
 
   /* Arriving by deep link (#/evolve/evolve-task/<id>) must land on the timeline tab. */
   useEffect(() => {
     if (selectedId) setTab("timeline");
   }, [selectedId]);
 
-  const openTask = useCallback(
-    (taskId: string) => {
-      select({ kind: "evolve-task", id: taskId });
-      setTab("timeline");
-      if (window.matchMedia("(max-width: 1023px)").matches) {
-        window.requestAnimationFrame(() => {
-          detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-        });
-      }
-    },
-    [select],
-  );
+  useEffect(() => {
+    if (!selectedTaskId || tab !== "timeline" || listState !== "ready") return;
+    detailRef.current?.focus({ preventScroll: true });
+    detailRef.current?.scrollIntoView({ block: "start" });
+  }, [selectedTaskId, tab, listState]);
+
+  function openTask(taskId: string) {
+    select({ kind: "evolve-task", id: taskId });
+    setTab("timeline");
+  }
 
   async function onTrigger() {
-    if (!currentUser) return;
+    const state = useApp.getState();
+    if (!currentUser || state.currentUser !== currentUser || state.lens !== "owner" ||
+      state.currentSnapshot != null || triggering) return;
     setTriggering(true);
     setNotice(null);
     try {
@@ -217,7 +222,8 @@ export default function EvolveView() {
           </div>
           <div
             ref={detailRef}
-            className="min-w-0 flex-1 scroll-mt-16 lg:border-l lg:border-line lg:pl-6"
+            tabIndex={-1}
+            className="min-w-0 flex-1 focus-visible:shadow-none focus-visible:outline-none lg:border-l lg:border-line lg:pl-6"
           >
             {selectedEntry ? (
               <EvolveTaskDetail

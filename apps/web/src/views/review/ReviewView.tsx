@@ -36,8 +36,12 @@ import { FindingRow } from "./FindingRow";
  * because the Owner asked for a round, not because a page pushed it.
  */
 export default function ReviewView() {
-  const t = useT();
   const currentUser = useApp((s) => s.currentUser);
+  return <ReviewReport key={currentUser} currentUser={currentUser} />;
+}
+
+function ReviewReport({ currentUser }: { currentUser: string | null }) {
+  const t = useT();
   const currentSnapshot = useApp((s) => s.currentSnapshot);
   const libraryRevision = useApp((s) => s.libraryRevision);
   const setView = useApp((s) => s.setView);
@@ -87,7 +91,9 @@ export default function ReviewView() {
   const counts = useMemo(() => (report ? countByKind(report.findings) : {}), [report]);
 
   async function runRound() {
-    if (!currentUser) return;
+    const state = useApp.getState();
+    if (!currentUser || state.currentUser !== currentUser || state.lens !== "owner" ||
+      state.currentSnapshot != null || enqueueing) return;
     setEnqueueing(true);
     setEnqueueError(null);
     setEnqueued(null);
@@ -253,9 +259,9 @@ function PageSection({ page }: { page: CheckPage }) {
               type="button"
               title={t("review.openDocument")}
               onClick={() => jump({ kind: "document", id: page.path }, "library")}
-              className="inline-flex max-w-full items-baseline gap-1 rounded-1 text-accent transition-colors duration-120 hover:text-ink"
+              className="inline-flex max-w-full items-baseline gap-1 rounded-1 py-1 text-left text-accent transition-colors duration-120 hover:text-ink"
             >
-              <Mono className="truncate text-13">{page.path}</Mono>
+              <Mono className="min-w-0 text-13 [overflow-wrap:anywhere]">{page.path}</Mono>
               <ArrowUpRight size={12} aria-hidden className="shrink-0 translate-y-px" />
             </button>
           ) : (

@@ -129,13 +129,13 @@ function PathList({
             type="button"
             title={t("review.openDocument")}
             onClick={() => onOpen(path)}
-            className="inline-flex max-w-full items-baseline gap-1 rounded-1 text-accent transition-colors duration-120 hover:text-ink"
+            className="inline-flex max-w-full items-baseline gap-1 rounded-1 py-1 text-left text-accent transition-colors duration-120 hover:text-ink"
           >
-            <Mono className="truncate text-12">{path}</Mono>
+            <Mono className="min-w-0 text-12 [overflow-wrap:anywhere]">{path}</Mono>
             <ArrowUpRight size={11} aria-hidden className="shrink-0 translate-y-px" />
           </button>
         ) : (
-          <Mono key={path} className="max-w-full truncate text-12 text-ink-2">
+          <Mono key={path} className="max-w-full text-12 text-ink-2 [overflow-wrap:anywhere]">
             {path}
           </Mono>
         ),

@@ -8,7 +8,6 @@ import {
   catalogText,
   isShareMetric,
   orderDimensions,
-  previousParam,
   PREVIOUS_AUTO,
   type LensDimension,
   type LensMetric,
@@ -51,8 +50,12 @@ import { SkeletonText } from "@/ui/Skeleton";
  * that node stood for.
  */
 export default function LensView() {
-  const t = useT();
   const currentUser = useApp((s) => s.currentUser);
+  return <LensReadingView key={currentUser} currentUser={currentUser} />;
+}
+
+function LensReadingView({ currentUser }: { currentUser: string | null }) {
+  const t = useT();
   const currentSnapshot = useApp((s) => s.currentSnapshot);
   const libraryRevision = useApp((s) => s.libraryRevision);
   const snapshots = useApp((s) => s.snapshots);
@@ -84,19 +87,24 @@ export default function LensView() {
    */
   const options = useMemo(
     () => [
-      { value: PREVIOUS_AUTO, label: t("lens.previous.auto") },
+      { value: PREVIOUS_AUTO, label: t("lens.previous.auto"), ref: null },
       ...kbSnapshots
-        .filter((s) => s.status === "ready" && s.canonical_ref)
-        .map((s) => ({ value: s.canonical_ref as string, label: s.label })),
+        .flatMap((s) => s.status === "ready" && s.canonical_ref
+          ? [{ value: `frozen:${s.snapshot_id}`, label: s.label, ref: s.canonical_ref }]
+          : []),
       ...snapshots.map((s) => ({
         // A commit subject can be a paragraph; the ref is the identity and the subject is the
         // hint, so the hint is the part that gets cut.
-        value: s.ref,
+        value: `commit:${s.ref}`,
+        ref: s.ref,
         label: `${s.ref.slice(0, 10)} · ${(s.label ?? "").slice(0, 44)}`.trim(),
       })),
     ],
     [kbSnapshots, snapshots, t],
   );
+
+  const comparison = options.find((option) => option.value === previous) ?? options[0];
+  const previousRef = comparison.ref;
 
   useEffect(() => {
     if (!currentUser) {
@@ -107,7 +115,7 @@ export default function LensView() {
     let alive = true;
     setLoading(true);
     setError(null);
-    getLensReading(currentUser, currentSnapshot, previousParam(previous))
+    getLensReading(currentUser, currentSnapshot, previousRef)
       .then((next) => {
         if (!alive) return;
         setReading(next);
@@ -124,7 +132,7 @@ export default function LensView() {
     };
     // `libraryRevision` is the "the library moved" signal a round raises; the reading is
     // derived from canonical, so it is stale the moment a round commits.
-  }, [currentUser, currentSnapshot, libraryRevision, previous, attempt]);
+  }, [currentUser, currentSnapshot, libraryRevision, previousRef, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const dimensions = useMemo(
@@ -139,7 +147,7 @@ export default function LensView() {
       <div className="flex flex-wrap items-end gap-3">
         <Select
           label={t("lens.previous.label")}
-          value={previous}
+          value={comparison.value}
           onChange={setPrevious}
           options={options}
           wrapperClassName="min-w-56"
@@ -204,7 +212,7 @@ function ReadingHeader({ reading }: { reading: LensReading }) {
           })}
         </span>
         <hr aria-hidden className="hidden min-w-8 flex-1 border-0 border-t border-line sm:block" />
-        <span className="flex shrink-0 items-baseline gap-2 text-12 text-ink-3">
+        <span className="flex max-w-full flex-wrap items-baseline gap-2 text-12 text-ink-3">
           <Mono>{shortSha(reading.ref)}</Mono>
           {reading.read_at && <span>{t("lens.readAt", { time: fmtDateTime(reading.read_at) })}</span>}
         </span>
@@ -355,39 +363,40 @@ function MetricTable({ metrics }: { metrics: readonly LensMetric[] }) {
   return (
     // Bounded to the reading measure: a metric name and its three numbers flung to opposite
     // edges of a wide screen stop being one row a reader takes in at a glance.
-    <div className="mt-3 max-w-measure overflow-x-auto">
-      <table className="w-full min-w-[26rem] border-collapse text-13">
+    <div className="mt-3 max-w-measure">
+      <table className="w-full border-collapse text-13">
         <thead>
           <tr className="border-b border-line text-12 text-ink-3">
-            <th scope="col" className="py-1.5 pr-3 text-left font-normal">
+            <th scope="col" className="py-1.5 pr-2 text-left font-normal">
               {t("lens.metric.name")}
             </th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-normal">
+            <th scope="col" className="py-1.5 pr-2 text-right font-normal">
               {t("lens.metric.value")}
             </th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-normal">
+            <th scope="col" className="py-1.5 pr-2 text-right font-normal">
               {t("lens.metric.previous")}
             </th>
             <th scope="col" className="py-1.5 text-right font-normal">
-              Δ
+              <span aria-hidden>Δ</span>
+              <span className="sr-only">{t("lens.columns.change")}</span>
             </th>
           </tr>
         </thead>
         <tbody>
           {metrics.map((metric) => (
             <tr key={metric.name} className="border-b border-line last:border-b-0">
-              <td className="py-1.5 pr-3 text-ink">
+              <td className="py-1.5 pr-2 text-ink [overflow-wrap:anywhere]">
                 {/* A metric name this build has never heard of reads as itself, spaced out —
                     never as a blank cell beside a number nobody can then interpret. */}
                 {tOr(`lens.metric.${metric.name}`, humanize(metric.name))}
               </td>
-              <td className="py-1.5 pr-3 text-right font-mono text-12 text-ink tabular-nums">
+              <td className="whitespace-nowrap py-1.5 pr-2 text-right font-mono text-12 text-ink tabular-nums">
                 {metricNumber(metric.name, metric.value)}
               </td>
-              <td className="py-1.5 pr-3 text-right font-mono text-12 text-ink-2 tabular-nums">
+              <td className="whitespace-nowrap py-1.5 pr-2 text-right font-mono text-12 text-ink-2 tabular-nums">
                 {metricNumber(metric.name, metric.previous)}
               </td>
-              <td className="py-1.5 text-right font-mono text-12 text-ink-2 tabular-nums">
+              <td className="whitespace-nowrap py-1.5 text-right font-mono text-12 text-ink-2 tabular-nums">
                 {metricDelta(metric.name, metric.delta)}
               </td>
             </tr>
