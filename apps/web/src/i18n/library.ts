@@ -52,6 +52,7 @@ export const library = defineMessages({
     "library.frontmatter.volumeOf": "所属当前卷",
     "library.frontmatter.closedVolume": "已结卷",
     "library.body.title": "正文",
+    "library.body.locateClaim": "定位断言 {anchor}",
 
     "library.supersession.aria": "正文视图：当前 / 历史",
     "library.supersession.current": "当前",
@@ -119,6 +120,7 @@ export const library = defineMessages({
     "library.frontmatter.volumeOf": "Closed volume of",
     "library.frontmatter.closedVolume": "closed volume",
     "library.body.title": "Body",
+    "library.body.locateClaim": "Locate claim {anchor}",
 
     "library.supersession.aria": "Body view: current or history",
     "library.supersession.current": "Current",

@@ -7,6 +7,7 @@ import {
   type SourceDetail,
   type SourceSummary,
 } from "@/lib/api";
+import { citationRangeLabel } from "@/lib/citations";
 import { fmtCount, fmtDateTime, fmtDay } from "@/lib/format";
 import {
   EMPTY_SOURCE_FILTER,
@@ -70,6 +71,7 @@ export default function SourcesView() {
   const libraryRevision = useApp((s) => s.libraryRevision);
 
   const sourceSel = selection?.kind === "source" ? selection : null;
+  const selectedId = sourceSel?.id ?? null;
 
   const [catalogue, setCatalogue] = useState<SourceSummary[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -78,7 +80,6 @@ export default function SourcesView() {
   const [reloadKey, setReloadKey] = useState(0);
   const [filter, setFilter] = useState<SourceFilter>(EMPTY_SOURCE_FILTER);
   const [revealed, setRevealed] = useState(REVEAL_STEP);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const includeArchived = filter.includeArchived;
   /** Which library the rows on screen belong to — see the crawl effect below. */
   const crawledFor = useRef<string | null>(null);
@@ -98,7 +99,6 @@ export default function SourcesView() {
     if (!currentUser) {
       setCatalogue(null);
       setTotal(0);
-      setSelectedId(null);
       setListError(null);
       return;
     }
@@ -140,7 +140,6 @@ export default function SourcesView() {
   // A user switch is a different catalogue, so it is also a different question.
   useEffect(() => {
     setFilter(EMPTY_SOURCE_FILTER);
-    setSelectedId(null);
   }, [currentUser]);
 
   // Narrowing hands the reader a new list; it must start at its own top.
@@ -148,26 +147,8 @@ export default function SourcesView() {
     setRevealed(REVEAL_STEP);
   }, [filter]);
 
-  // deep link `#/sources/source/<id>/<block?>`: arriving by hash opens that galley.
-  // (Citation jumps no longer land here — they open the global source sheet in place.)
-  useEffect(() => {
-    if (sourceSel) setSelectedId(sourceSel.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceSel?.id, sourceSel?.block]);
-
-  /** Closing gives the address bar back too, so the deep link does not outlive the sheet. */
-  const closeGalley = useCallback(() => {
-    setSelectedId(null);
-    if (useApp.getState().selection?.kind === "source") select(null);
-  }, [select]);
-
-  const openGalley = useCallback(
-    (sourceId: string) => {
-      setSelectedId(sourceId);
-      select({ kind: "source", id: sourceId });
-    },
-    [select],
-  );
+  const closeGalley = () => select(null);
+  const openGalley = (sourceId: string) => select({ kind: "source", id: sourceId });
 
   const sources = catalogue ?? [];
   const hits = useMemo(() => filterSources(sources, filter), [sources, filter]);
@@ -190,12 +171,11 @@ export default function SourcesView() {
     return labels;
   }, [sources, tOr]);
 
-  // Highlight range: a block carried by the selection (deep link) drives the galley;
-  // citation jumps open the global source sheet and never pass through this view.
-  const highlight: BlockRange | null =
-    sourceSel && sourceSel.id === selectedId && sourceSel.block != null
-      ? { start: sourceSel.block, end: sourceSel.block }
-      : null;
+  // A citation's inclusive span remains selected when the owner opens the full source.
+  const highlight = useMemo<BlockRange | null>(() => {
+    if (sourceSel?.block == null) return null;
+    return { start: sourceSel.block, end: sourceSel.blockEnd ?? sourceSel.block };
+  }, [sourceSel]);
 
   if (!currentUser) {
     return (
@@ -206,84 +186,91 @@ export default function SourcesView() {
       />
     );
   }
-  if (listError) {
-    return <ErrorState title={t("sources.error.list")} error={listError} onRetry={load} />;
-  }
-  if (catalogue == null) {
-    return (
-      <div className="flex flex-col gap-4">
-        <PageHeader
-          title={t("nav.view.sources")}
-          description={t("sources.descriptionShort")}
+  function renderCatalogue() {
+    if (listError) {
+      return <ErrorState title={t("sources.error.list")} error={listError} onRetry={load} />;
+    }
+    if (catalogue == null) {
+      return (
+        <div className="flex flex-col gap-4">
+          <PageHeader
+            title={t("nav.view.sources")}
+            description={t("sources.descriptionShort")}
+          />
+          <SkeletonText lines={6} />
+        </div>
+      );
+    }
+    if (catalogue.length === 0) {
+      return (
+        <EmptyState
+          icon={PackageOpen}
+          title={t("sources.empty.none.title")}
+          description={t("sources.empty.none.description")}
+          action={
+            <Button size="sm" onClick={() => setView("ingest")}>
+              {t("sources.empty.none.action")}
+            </Button>
+          }
         />
-        <SkeletonText lines={6} />
-      </div>
-    );
-  }
-  if (catalogue.length === 0) {
+      );
+    }
+
     return (
-      <EmptyState
-        icon={PackageOpen}
-        title={t("sources.empty.none.title")}
-        description={t("sources.empty.none.description")}
-        action={
-          <Button size="sm" onClick={() => setView("ingest")}>
-            {t("sources.empty.none.action")}
-          </Button>
-        }
-      />
+      <>
+        <PageHeader
+          className="shrink-0"
+          title={t("nav.view.sources")}
+          description={t("sources.description")}
+        />
+        <ActivityHeatmap
+          className="mb-4 shrink-0"
+          days={density}
+          maxWeeks={CALENDAR_WEEKS}
+          title={`${t("sources.heatmap.title")} · ${t("sources.heatmap.hint")}`}
+          kindLabels={kindLabels}
+          selectedDate={selectedDay(filter)}
+          onSelectDay={(date) => setFilter((current) => toggleDay(current, date))}
+        />
+        <SourceFilterBar
+          filter={filter}
+          onChange={setFilter}
+          facets={facets}
+          total={total || sources.length}
+          hits={hits.length}
+          bounds={bounds}
+          loading={loading}
+          loaded={sources.length}
+        />
+
+        {hits.length === 0 ? (
+          <EmptyState
+            icon={PackageOpen}
+            title={t("sources.filter.noHits.title")}
+            description={t("sources.filter.noHits.description")}
+            action={
+              <Button size="sm" variant="ghost" onClick={() => setFilter(EMPTY_SOURCE_FILTER)}>
+                {t("sources.filter.clear")}
+              </Button>
+            }
+          />
+        ) : (
+          <SourceCatalogue
+            hits={hits}
+            revealed={revealed}
+            onReveal={reveal}
+            selectedId={selectedId}
+            onSelect={openGalley}
+            tOr={tOr}
+          />
+        )}
+      </>
     );
   }
 
   return (
     <>
-      <PageHeader
-        className="shrink-0"
-        title={t("nav.view.sources")}
-        description={t("sources.description")}
-      />
-      <ActivityHeatmap
-        className="mb-4 shrink-0"
-        days={density}
-        maxWeeks={CALENDAR_WEEKS}
-        title={`${t("sources.heatmap.title")} · ${t("sources.heatmap.hint")}`}
-        kindLabels={kindLabels}
-        selectedDate={selectedDay(filter)}
-        onSelectDay={(date) => setFilter((current) => toggleDay(current, date))}
-      />
-      <SourceFilterBar
-        filter={filter}
-        onChange={setFilter}
-        facets={facets}
-        total={total || sources.length}
-        hits={hits.length}
-        bounds={bounds}
-        loading={loading}
-        loaded={sources.length}
-      />
-
-      {hits.length === 0 ? (
-        <EmptyState
-          icon={PackageOpen}
-          title={t("sources.filter.noHits.title")}
-          description={t("sources.filter.noHits.description")}
-          action={
-            <Button size="sm" variant="ghost" onClick={() => setFilter(EMPTY_SOURCE_FILTER)}>
-              {t("sources.filter.clear")}
-            </Button>
-          }
-        />
-      ) : (
-        <SourceCatalogue
-          hits={hits}
-          revealed={revealed}
-          onReveal={reveal}
-          selectedId={selectedId}
-          onSelect={openGalley}
-          tOr={tOr}
-        />
-      )}
-
+      {renderCatalogue()}
       <Drawer
         open={selectedId != null}
         onOpenChange={(open) => {
@@ -291,6 +278,12 @@ export default function SourcesView() {
         }}
         side="right"
         title={t("sources.detail.title")}
+        actions={highlight && (
+          <span className="flex items-baseline gap-2 px-2 text-12 text-ink-2">
+            <span className="hidden sm:inline">{t("common.sourceSpan.citedRange")}</span>
+            <Mono className="text-accent">{citationRangeLabel(highlight.start, highlight.end)}</Mono>
+          </span>
+        )}
         contentClassName="w-[min(48rem,100vw)]"
       >
         {selectedId && (
@@ -491,6 +484,8 @@ function SourceGalley({
   const detailRequest = useRef<AbortController | null>(null);
   const spanRequest = useRef<AbortController | null>(null);
   const lens = useApp((s) => s.lens);
+  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
+  const canArchive = lens === "owner" && !readOnly;
   const archived = (detail?.archived_at ?? null) != null;
   const archiveSeeds = useMemo(
     () => ({ documents: [] as string[], sources: [sourceId] }),
@@ -609,7 +604,7 @@ function SourceGalley({
           </Mono>
           {/* Archiving is the owner's judgement about attention; the reading room has no
               door to it. L0 stays reachable either way (I3) — this page keeps answering. */}
-          {lens === "owner" && (
+          {canArchive && (
             <Button size="sm" variant="ghost" onClick={() => setArchiveOpen(true)}>
               {t(archived ? "archive.action.restore" : "archive.action.archive")}
             </Button>
@@ -618,14 +613,16 @@ function SourceGalley({
         {/* Keyed by the owner: a switch of library remounts the dialog, so no proposal,
             note or in-flight confirm crosses from one owner's library into the next
             one's (I1 at the UI). */}
-        <ArchiveProposalDialog
-          key={userId}
-          open={archiveOpen}
-          onOpenChange={setArchiveOpen}
-          userId={userId}
-          action={archived ? "unarchive" : "archive"}
-          seeds={archiveSeeds}
-        />
+        {canArchive && (
+          <ArchiveProposalDialog
+            key={userId}
+            open={archiveOpen}
+            onOpenChange={setArchiveOpen}
+            userId={userId}
+            action={archived ? "unarchive" : "archive"}
+            seeds={archiveSeeds}
+          />
+        )}
       </header>
 
       <SourceCollectionProvenance userId={userId} sourceId={detail.source_id} />

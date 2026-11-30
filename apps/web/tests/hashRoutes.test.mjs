@@ -54,7 +54,7 @@ const {
   showsShellChrome,
 } = await import(lensesUrl);
 
-const { hashToState, isViewName, selectionToHash } = await import(
+const { hashToState, isViewName, sameSelection, selectionToHash } = await import(
   await compile(new URL("../src/lib/hash.ts", import.meta.url), (code) =>
     code.replace('from "./lenses"', `from "${lensesUrl}"`),
   )
@@ -113,6 +113,23 @@ test("a view parameter travels on the address and selects nothing", () => {
 
   // The query never bleeds into the path: a view is still the first segment of one.
   assert.equal(hashToState("#/nowhere?call=1"), null);
+});
+
+test("a source deep link preserves the whole inclusive citation and accepts older links", () => {
+  const range = { kind: "source", id: "planning/demo", block: 0, blockEnd: 2 };
+  const address = "#/sources/source/planning%2Fdemo/0/2";
+  assert.equal(selectionToHash("sources", range), address);
+  assert.deepEqual(hashToState(address).selection, range);
+  assert.equal(sameSelection(range, hashToState(address).selection), true);
+  assert.equal(sameSelection(range, hashToState("#/sources/source/planning%2Fdemo/0/1").selection), false);
+
+  const single = { kind: "source", id: "planning/demo", block: 0 };
+  assert.deepEqual(hashToState("#/sources/source/planning%2Fdemo/0").selection, single);
+  assert.equal(selectionToHash("sources", { ...single, blockEnd: 0 }), "#/sources/source/planning%2Fdemo/0");
+  assert.equal(sameSelection(single, { ...single, blockEnd: 0 }), true);
+  assert.deepEqual(hashToState("#/sources/source/planning%2Fdemo/0/2.5").selection, single);
+  assert.deepEqual(hashToState("#/sources/source/planning%2Fdemo/2/0").selection, { ...single, block: 2 });
+  assert.deepEqual(hashToState("#/sources/source/planning%2Fdemo").selection, { kind: "source", id: "planning/demo" });
 });
 
 test("the rail's section numbers are unique and in order", () => {

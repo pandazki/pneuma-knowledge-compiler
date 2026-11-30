@@ -7,6 +7,7 @@
  *   #/library
  *   #/library/document/doc-a11c
  *   #/library/claim/doc-a901/c-a912
+ *   #/sources/source/source-a11c/0/2
  *   #/process/patch/kp-3
  *   #/process/job/job-2026...
  *   #/history/snapshot/src-c7a3...
@@ -66,7 +67,12 @@ export function selectionToHash(
       parts.push(selection.documentId, selection.anchor);
     } else if (selection.kind === "source") {
       parts.push(selection.id);
-      if (selection.block != null) parts.push(String(selection.block));
+      if (selection.block != null) {
+        parts.push(String(selection.block));
+        if (selection.blockEnd != null && selection.blockEnd > selection.block) {
+          parts.push(String(selection.blockEnd));
+        }
+      }
     } else {
       parts.push(selection.id);
     }
@@ -116,16 +122,25 @@ export function hashToState(hash: string): RouteState | null {
       break;
     case "source":
       if (segs[2]) {
-        const block = segs[3] != null ? Number(segs[3]) : NaN;
-        selection = Number.isFinite(block)
-          ? { kind: "source", id: segs[2], block }
-          : { kind: "source", id: segs[2] };
+        const block = parseBlock(segs[3]);
+        const blockEnd = parseBlock(segs[4]);
+        selection = { kind: "source", id: segs[2] };
+        if (block != null) {
+          selection.block = block;
+          if (blockEnd != null && blockEnd > block) selection.blockEnd = blockEnd;
+        }
       }
       break;
     default:
       selection = null;
   }
   return { view, selection, params };
+}
+
+function parseBlock(segment: string | undefined): number | undefined {
+  if (segment == null || !/^\d+$/.test(segment)) return undefined;
+  const block = Number(segment);
+  return Number.isSafeInteger(block) ? block : undefined;
 }
 
 /** One path or query piece, decoded — a malformed escape stays the text it already was. */
@@ -144,7 +159,7 @@ export function sameSelection(a: Selection, b: Selection): boolean {
   if (a.kind === "claim" && b.kind === "claim")
     return a.documentId === b.documentId && a.anchor === b.anchor;
   if (a.kind === "source" && b.kind === "source")
-    return a.id === b.id && a.block === b.block;
+    return a.id === b.id && a.block === b.block && (a.blockEnd ?? a.block) === (b.blockEnd ?? b.block);
   if (a.kind !== "claim" && b.kind !== "claim") return a.id === b.id;
   return false;
 }

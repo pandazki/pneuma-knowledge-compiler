@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Archive, BookMarked, ChevronRight, FileText, Inbox } from "lucide-react";
 import { useApp } from "@/lib/store";
-import type { Claim, DocumentRecord } from "@/lib/types";
+import type { Claim, DocumentRecord, Selection } from "@/lib/types";
 import { claimKey, documentDisplayTitle, type DirNode, type Model } from "@/lib/model";
 import {
   defaultCollapsedDirs,
@@ -101,7 +101,7 @@ export default function LibraryView() {
   const lens = useApp((s) => s.lens);
 
   const currentUser = useApp((s) => s.currentUser);
-  const currentSnapshot = useApp((s) => s.currentSnapshot);
+  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
   const docs = model?.dataset.documents.documents ?? [];
 
   /**
@@ -127,7 +127,7 @@ export default function LibraryView() {
       }).map((doc) => doc.path),
     );
   }, [docs, liveDocs]);
-  useEffect(() => setDirectoryPlan(null), [currentUser, currentSnapshot, lens]);
+  useEffect(() => setDirectoryPlan(null), [currentUser, readOnly, lens]);
 
   // The base's two-way link index, built once per projection: the neighbourhood card is an
   // index over ALL documents' claims, not over the one on screen, so it cannot be derived
@@ -175,14 +175,6 @@ export default function LibraryView() {
       askedForPath: byId?.path ?? null,
     };
   }, [model, selection, docs]);
-
-  // Arriving by deep link (#/library/claim/…): scroll the claim into view. The body is its
-  // own scroll region, so this moves that region and leaves the rest of the view put.
-  useEffect(() => {
-    if (!highlightAnchor || !activeDoc) return;
-    const el = document.getElementById(`claim-${highlightAnchor}`);
-    el?.scrollIntoView({ block: "center" });
-  }, [highlightAnchor, activeDoc]);
 
   /* --------------------------------------------------------- contents folding state */
 
@@ -245,7 +237,7 @@ export default function LibraryView() {
         // The archive is the owner's judgement about attention, so its inventory is the
         // owner's page. A visitor never sees the door, and never needs to.
         actions={
-          lens === "owner" && currentUser ? (
+          lens === "owner" && currentUser && !readOnly ? (
             <Button
               size="sm"
               variant="ghost"
@@ -258,7 +250,7 @@ export default function LibraryView() {
           ) : undefined
         }
       />
-      {currentUser && (
+      {currentUser && lens === "owner" && !readOnly && (
         // Keyed by the owner: an inventory, like a proposal, belongs to ONE library, so a
         // switch REMOUNTS the drawer rather than letting the previous owner's listing (or a
         // restore dialog opened over it) survive into the next one's (I1 at the UI).
@@ -269,7 +261,7 @@ export default function LibraryView() {
           userId={currentUser}
         />
       )}
-      {currentUser && lens === "owner" && !currentSnapshot && directoryPlan?.userId === currentUser && (
+      {currentUser && lens === "owner" && !readOnly && directoryPlan?.userId === currentUser && (
         <ArchiveProposalDialog
           key={currentUser}
           open
@@ -304,7 +296,7 @@ export default function LibraryView() {
                   collapsedDefaults={collapsedDefaults}
                   openOverrides={openOverrides}
                   archiveCandidates={
-                    lens === "owner" && currentUser && !currentSnapshot
+                    lens === "owner" && currentUser && !readOnly
                       ? archiveCandidates
                       : undefined
                   }
@@ -781,6 +773,7 @@ function DocumentProof({
   const focusSource = useApp((s) => s.focusSource);
   const currentUser = useApp((s) => s.currentUser);
   const lens = useApp((s) => s.lens);
+  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
   const labels = model.dataset.claimLabels;
 
   // The wording lib/citations needs, injected: that module is transpiled standalone by its
@@ -893,10 +886,18 @@ function DocumentProof({
     () => (showingHistory ? ledger.claims : currentClaims(ledger, supersession)),
     [ledger, showingHistory, supersession],
   );
-  // Switching view re-renders the body, so the scroll has to follow the claim into it.
+  // A return from Sources remounts the proof at its claim address. Focus the claim
+  // control once on arrival so keyboard reading resumes at the same passage.
+  const arrivalAnchor = useRef(focusAnchor);
   useEffect(() => {
     if (!focusAnchor) return;
-    document.getElementById(`claim-${focusAnchor}`)?.scrollIntoView({ block: "center" });
+    const claim = document.getElementById(`claim-${focusAnchor}`);
+    if (!claim) return;
+    claim.scrollIntoView({ block: "center" });
+    if (arrivalAnchor.current === focusAnchor) {
+      claim.querySelector<HTMLButtonElement>("[data-claim-anchor]")?.focus({ preventScroll: true });
+      arrivalAnchor.current = null;
+    }
   }, [focusAnchor, showingHistory]);
 
   const jumpToClaim = (site: { documentId: string | null; anchor: string }) => {
@@ -967,6 +968,9 @@ function DocumentProof({
     const sideDisputed = note?.disputed ?? disputedNote;
     const sideOpen = note?.open_question ?? openQuestionNote;
     const flags = c.flags ?? [];
+    const claimSelection: Selection = c.anchor && doc.document_id
+      ? { kind: "claim", documentId: documentAddress(doc.path, doc.document_id, doc), anchor: c.anchor }
+      : null;
     const selected = !!c.anchor && c.anchor === (highlightAnchor ?? selectedAnchor);
     // Chain markers, derived from the body the exporter already ships: what replaced this
     // claim, and what this claim replaced. The raw <!-- supersedes … --> comment itself never
@@ -1082,13 +1086,26 @@ function DocumentProof({
                   title: typeof entry?.title === "string" ? entry.title : undefined,
                   snippet: ci.redaction_state === "withheld" ? undefined : ci.snippet,
                 }}
-                onJump={() => focusSource(ci.source_id, { start: ci.from, end: ci.to })}
+                onJump={() => {
+                  if (claimSelection) select(claimSelection);
+                  focusSource(ci.source_id, { start: ci.from, end: ci.to });
+                }}
               />
             );
           })}
         </p>
         {c.anchor && (
-          <Mono className="mt-1 block text-12 text-ink-3">⚓ {c.anchor}</Mono>
+          claimSelection ? (
+            <button
+              type="button"
+              aria-label={t("library.body.locateClaim", { anchor: c.anchor })}
+              data-claim-anchor
+              className="mt-1 rounded-1 px-1 text-12 text-ink-3 hover:bg-hover hover:text-ink"
+              onClick={() => select(claimSelection)}
+            >
+              <Mono>⚓ {c.anchor}</Mono>
+            </button>
+          ) : <Mono className="mt-1 block text-12 text-ink-3">⚓ {c.anchor}</Mono>
         )}
       </>
     );
@@ -1097,17 +1114,9 @@ function DocumentProof({
       <div
         key={renderKey}
         id={c.anchor ? `claim-${c.anchor}` : undefined}
-        role={c.anchor && doc.document_id ? "button" : undefined}
-        tabIndex={c.anchor && doc.document_id ? 0 : undefined}
-        onClick={() =>
-          c.anchor && doc.document_id &&
-          select({ kind: "claim", documentId: doc.document_id, anchor: c.anchor })
-        }
-        onKeyDown={(e) => {
-          if ((e.key === "Enter" || e.key === " ") && c.anchor && doc.document_id) {
-            e.preventDefault();
-            select({ kind: "claim", documentId: doc.document_id, anchor: c.anchor });
-          }
+        onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest("a, button")) return;
+          if (claimSelection) select(claimSelection);
         }}
         className={cn(
           "flex flex-col gap-2 py-3 md:flex-row md:gap-6",
@@ -1128,7 +1137,7 @@ function DocumentProof({
   return (
     <article className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* The masthead stays put: which document you are reading is never scrolled away. */}
-      <header className="sticky top-12 z-10 shrink-0 border-b border-line bg-bg pb-4 lg:static">
+      <header className="sticky top-[var(--masthead-height,3rem)] z-10 shrink-0 border-b border-line bg-bg pb-4 lg:static">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Mono className="min-w-0 flex-1 break-all text-12 text-ink-3">{doc.path}</Mono>
           {archived && (
@@ -1141,7 +1150,7 @@ function DocumentProof({
               {t("archive.record.badge")}
             </Badge>
           )}
-          {lens === "owner" && currentUser && (
+          {lens === "owner" && currentUser && !readOnly && (
             <Button
               size="sm"
               variant="ghost"
@@ -1172,7 +1181,7 @@ function DocumentProof({
             )}
           </p>
         )}
-        {currentUser && (
+        {currentUser && lens === "owner" && !readOnly && (
           // Keyed by the owner, so a library switch throws the whole dialog away — plan,
           // overrides, note and any confirm still on the wire (I1 at the UI).
           <ArchiveProposalDialog

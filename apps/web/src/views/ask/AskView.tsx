@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MessagesSquare } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, MessagesSquare } from "lucide-react";
 import { deriveVisitorClass } from "@/lib/lenses";
 import { useApp, type AskTurn } from "@/lib/store";
 import {
@@ -39,6 +39,7 @@ import { SectionRule } from "@/ui/SectionRule";
 import { Select } from "@/ui/Select";
 import { SkeletonText } from "@/ui/Skeleton";
 import { TextField } from "@/ui/TextField";
+import { TextArea } from "@/ui/TextArea";
 import { CitedAnswer } from "../_shared/CitedAnswer";
 import { StageStrip } from "../_shared/StageStrip";
 import { UsageLine } from "../_shared/UsageLine";
@@ -53,9 +54,13 @@ const SOURCE_PAGE_SIZE = 12;
  * `store.askCache`, so jumping to Sources to read a citation and coming Back loses nothing.
  */
 export default function AskView() {
+  const currentUser = useApp((s) => s.currentUser);
+  return <BriefingAskView key={currentUser} currentUser={currentUser} />;
+}
+
+function BriefingAskView({ currentUser }: { currentUser: string | null }) {
   const t = useT();
   const tOr = useTOr();
-  const currentUser = useApp((s) => s.currentUser);
   const currentSnapshot = useApp((s) => s.currentSnapshot);
   const focusSource = useApp((s) => s.focusSource);
   const askCache = useApp((s) => s.askCache);
@@ -83,6 +88,9 @@ export default function AskView() {
   // the stance is derived from who is at the console rather than picked beside the question.
   const visitorClass = useApp((s) => deriveVisitorClass(s.lens));
   const [askError, setAskError] = useState<string | null>(null);
+  const activeRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => () => activeRequest.current?.abort(), []);
   // Both halves of this page cost real seconds, and both are now watched the same way as
   // Recall's lanes: the build's retrieval/expansion/assembly, and each question's loop.
   const liveBuild = useLiveLane(building);
@@ -142,10 +150,6 @@ export default function AskView() {
   useEffect(loadSources, [loadSources]);
   useEffect(loadHistory, [loadHistory]);
 
-  useEffect(() => {
-    setSourcePageState(firstPage());
-  }, [currentUser]);
-
   const jumpToCitation = useCallback(
     (c: CitationEntry) =>
       focusSource(
@@ -184,10 +188,14 @@ export default function AskView() {
   const canBuild = scopeQuery.trim() !== "" || selected.size > 0;
 
   async function onBuild() {
-    if (!currentUser || !canBuild) return;
+    if (!currentUser || !canBuild || activeRequest.current) return;
+    const request = new AbortController();
+    activeRequest.current = request;
     setBuilding(true);
     setBuildError(null);
     liveBuild.reset();
+    const isCurrent = () => !request.signal.aborted && useApp.getState().currentUser === currentUser;
+
     try {
       await buildBriefingStream(
         currentUser,
@@ -200,28 +208,37 @@ export default function AskView() {
         {
           onStage: liveBuild.onStage,
           onDone: (built) => {
+            if (!isCurrent()) return;
             pickBriefing(built);
             void loadHistory();
           },
-          onError: setBuildError,
+          onError: (error) => { if (isCurrent()) setBuildError(error); },
         },
+        request.signal,
       );
-    } catch (e) {
-      setBuildError((e as Error).message);
+    } catch (error) {
+      if (isCurrent()) setBuildError((error as Error).message);
     } finally {
-      setBuilding(false);
+      activeRequest.current = null;
+      if (isCurrent()) setBuilding(false);
     }
   }
 
   async function onAsk() {
-    // Enter in the question field arrives here too; while an answer streams, a second
-    // question must wait — two in flight would both append to the same stale thread.
-    if (asking) return;
-    if (!currentUser || !briefing || !question.trim()) return;
     const q = question.trim();
+    if (!currentUser || !briefing || !q || activeRequest.current) return;
+    const request = new AbortController();
+    activeRequest.current = request;
     setAsking(true);
     setAskError(null);
     liveAsk.reset();
+    const isCurrent = () => {
+      const state = useApp.getState();
+      return !request.signal.aborted &&
+        state.currentUser === currentUser &&
+        state.askCache.briefing?.briefing_id === briefing.briefing_id;
+    };
+
     try {
       await askBriefingStream(
         currentUser,
@@ -231,6 +248,7 @@ export default function AskView() {
           onStage: liveAsk.onStage,
           onToken: liveAsk.onToken,
           onDone: (res) => {
+            if (!isCurrent()) return;
             const turn: AskTurn = {
               question: q,
               mode: "briefing",
@@ -245,15 +263,16 @@ export default function AskView() {
             };
             setAskCache({ turns: [...turns, turn], question: "" });
           },
-          onError: setAskError,
+          onError: (error) => { if (isCurrent()) setAskError(error); },
         },
-        undefined,
+        request.signal,
         visitorClass,
       );
-    } catch (e) {
-      setAskError((e as Error).message);
+    } catch (error) {
+      if (isCurrent()) setAskError((error as Error).message);
     } finally {
-      setAsking(false);
+      activeRequest.current = null;
+      if (isCurrent()) setAsking(false);
     }
   }
 
@@ -502,78 +521,64 @@ export default function AskView() {
         </>
       ) : (
         <>
-          {/* --------------------------------- built, and the ongoing question thread */}
-          <section>
-            <SectionRule
-              no={1}
-              title={t("ask.current.title")}
-              actions={
-                <Button size="sm" onClick={() => pickBriefing(null)}>
-                  {t("ask.current.rebuild")}
-                </Button>
-              }
-            />
-            <DefinitionList
-              className="mt-2 max-w-measure"
-              items={[
-                { term: "briefing_id", definition: <Mono>{briefing.briefing_id}</Mono> },
-                {
-                  term: "snapshot_ref",
-                  definition: <Mono>{briefing.snapshot_ref || t("ask.blank")}</Mono>,
-                },
-                ...(briefing.claims_count > 0 || briefing.source_count > 0
-                  ? [
-                      {
-                        term: "claims",
-                        definition: <Mono>{fmtCount(briefing.claims_count)}</Mono>,
-                      },
-                      {
-                        // `source_count` is the size of the pack's SCOPE — the sources it was
-                        // anchored to — and not the number of sources its answers end up
-                        // citing. A pack gathered by query is anchored to none, which is why
-                        // this line read "sources 0" beside two dozen cited claims.
-                        term: t("ask.current.anchoredSources"),
-                        definition: <Mono>{fmtCount(briefing.source_count)}</Mono>,
-                      },
-                    ]
-                  : []),
-                {
-                  term: t("ask.current.chars"),
-                  definition: <Mono>{fmtCount(briefing.char_count)}</Mono>,
-                },
-              ]}
-            />
-            {/* What the build itself cost, beside what it produced. Renders nothing for a
-                briefing picked out of history — that one was built in another session, and
-                its breakdown comes back with the pack instead (BriefingText below). */}
-            <StageStrip
-              stages={briefing.stages}
-              description={t("ask.stages.buildDescription")}
-            />
-            <div className="mt-3 flex max-w-measure flex-wrap items-baseline gap-2">
+          <section aria-labelledby="ask-briefing-heading" className="border-y border-line py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h2 id="ask-briefing-heading" className="text-13 font-medium text-ink">
+                  {t("ask.current.title")}
+                </h2>
+                <Mono className="break-all text-12 text-ink-2">{briefing.briefing_id}</Mono>
+              </div>
+              <Button size="sm" variant="ghost" disabled={asking} onClick={() => pickBriefing(null)}>
+                {t("ask.current.rebuild")}
+              </Button>
+            </div>
+            <div className="mt-1 max-w-measure">
               <BriefingText
+                key={briefing.briefing_id}
                 userId={currentUser}
                 briefingId={briefing.briefing_id}
-                showStages={false}
+                showStages={!briefing.stages?.length}
+                summary={
+                  <>
+                    <DefinitionList
+                      className="mt-2"
+                      items={[
+                        {
+                          term: "snapshot_ref",
+                          definition: <Mono>{briefing.snapshot_ref || t("ask.blank")}</Mono>,
+                        },
+                        ...(briefing.claims_count > 0 || briefing.source_count > 0
+                          ? [
+                              { term: "claims", definition: <Mono>{fmtCount(briefing.claims_count)}</Mono> },
+                              {
+                                term: t("ask.current.anchoredSources"),
+                                definition: <Mono>{fmtCount(briefing.source_count)}</Mono>,
+                              },
+                            ]
+                          : []),
+                        {
+                          term: t("ask.current.chars"),
+                          definition: <Mono>{fmtCount(briefing.char_count)}</Mono>,
+                        },
+                      ]}
+                    />
+                    <StageStrip stages={briefing.stages} description={t("ask.stages.buildDescription")} />
+                  </>
+                }
               />
             </div>
           </section>
 
-          <section>
-            <SectionRule no={2} title={t("ask.thread.title")} />
-            {turns.length === 0 ? (
-              <div className="mt-4">
-                <EmptyState
-                  icon={MessagesSquare}
-                  title={t("ask.thread.emptyTitle")}
-                  description={t("ask.thread.emptyDescription")}
-                />
-              </div>
-            ) : (
-              <div className="mt-4 flex flex-col gap-8">
+          <section aria-labelledby="ask-thread-heading" className="max-w-measure">
+            <h2 id="ask-thread-heading" className="font-serif text-20 text-ink">
+              {t("ask.thread.title")}
+            </h2>
+            {turns.length > 0 && (
+              <div className="mt-4 flex flex-col divide-y divide-line border-y border-line">
                 {turns.map((turn, i) => (
-                  <article key={i}>
-                    <p className="text-14 font-medium text-ink">{turn.question}</p>
+                  <article key={i} className="py-5">
+                    <h3 className="whitespace-pre-wrap break-words text-14 font-medium text-ink">{turn.question}</h3>
                     <div className="prose mt-2 max-w-measure">
                       {turn.answer ? (
                         <CitedAnswer text={turn.answer} handles={turn.handles} />
@@ -598,20 +603,23 @@ export default function AskView() {
                       </Callout>
                     )}
                     <UsageLine usage={turn.usage} cost={turn.cost} className="mt-2" />
-                    {/* This turn's own loop: the turns it took, the tools it reached for, and
-                        the total around them. The pack is not in it — it was built once. */}
-                    <StageStrip
-                      stages={turn.stages}
-                      description={t("ask.stages.askDescription")}
-                    />
-                    {turn.verbatim && turn.verbatim.length > 0 && (
-                      <details className="mt-2 max-w-measure">
-                        <summary className="cursor-pointer text-13 text-ink-2">
-                          {t("ask.thread.verbatim", { count: turn.verbatim.length })}
+                    {(Boolean(turn.stages?.length) || Boolean(turn.verbatim?.length)) && (
+                      <details className="group/run mt-2">
+                        <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-1.5 rounded-1 px-1 text-13 text-ink-2 hover:bg-hover [&::-webkit-details-marker]:hidden">
+                          <ChevronDown size={14} aria-hidden className="transition-transform duration-120 group-open/run:rotate-180" />
+                          {t("ask.thread.runDetails")}
                         </summary>
-                        <pre className="mt-2 max-h-64 overflow-auto rounded-2 border border-line bg-surface p-3 font-mono text-12 whitespace-pre-wrap text-ink-2">
-                          {JSON.stringify(turn.verbatim, null, 2)}
-                        </pre>
+                        <StageStrip stages={turn.stages} description={t("ask.stages.askDescription")} />
+                        {turn.verbatim && turn.verbatim.length > 0 && (
+                          <>
+                            <p className="mt-3 text-12 text-ink-2">
+                              {t("ask.thread.verbatim", { count: turn.verbatim.length })}
+                            </p>
+                            <pre className="mt-1 max-h-64 overflow-auto rounded-2 border border-line bg-surface p-3 font-mono text-12 whitespace-pre-wrap text-ink-2">
+                              {JSON.stringify(turn.verbatim, null, 2)}
+                            </pre>
+                          </>
+                        )}
                       </details>
                     )}
                   </article>
@@ -619,54 +627,51 @@ export default function AskView() {
               </div>
             )}
 
-            {/* Question row */}
-            <div className="mt-6 flex max-w-measure flex-col gap-2">
-              {asking ? (
-                <div className="flex flex-col gap-3">
-                  <StageStrip
-                    live={liveAsk.stages}
-                    description={t("ask.stages.askDescription")}
-                  />
-                  {liveAsk.text ? (
-                    <p className="prose max-w-measure text-14 whitespace-pre-wrap">
-                      {liveAsk.text}
-                    </p>
-                  ) : (
-                    liveAsk.stages.length === 0 && <SkeletonText lines={4} />
-                  )}
-                </div>
-              ) : (
-                askError && (
-                  <ErrorState
-                    title={t("ask.thread.error")}
-                    error={askError}
-                    onRetry={() => void onAsk()}
-                  />
-                )
-              )}
-              <div className="flex flex-wrap items-center gap-2">
-                <TextField
-                  id="ask-question"
-                  name="question"
-                  wrapperClassName="flex-1"
-                  value={question}
-                  onChange={(e) => setAskCache({ question: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void onAsk();
-                  }}
-                  placeholder={t("ask.thread.placeholder")}
-                  aria-label={t("ask.thread.aria")}
-                />
-                <Button
-                  variant="primary"
-                  loading={asking}
-                  disabled={!question.trim()}
-                  onClick={() => void onAsk()}
-                >
-                  {t("ask.thread.action")}
+            {asking && (
+              <div className="mt-4 flex flex-col gap-3">
+                <p role="status" className="text-13 font-medium text-ink-2">{t("ask.thread.answering")}</p>
+                <StageStrip live={liveAsk.stages} description={t("ask.stages.askDescription")} />
+                {liveAsk.text && (
+                  <p className="prose text-14 whitespace-pre-wrap break-words">{liveAsk.text}</p>
+                )}
+              </div>
+            )}
+            {askError && (
+              <Callout tone="danger" className="mt-3">
+                <strong>{t("ask.thread.error")}</strong>
+                <p className="mt-1 break-words">{askError}</p>
+              </Callout>
+            )}
+            <form
+              className="mt-4 flex flex-col gap-3"
+              onSubmit={(event) => { event.preventDefault(); void onAsk(); }}
+            >
+              <TextArea
+                id="ask-question"
+                name="question"
+                rows={2}
+                autoRows
+                maxRows={6}
+                value={question}
+                onChange={(event) => setAskCache({ question: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }}
+                placeholder={t("ask.thread.placeholder")}
+                aria-label={t("ask.thread.aria")}
+                aria-keyshortcuts="Enter"
+                className="text-16 sm:text-14"
+                readOnly={asking}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-12 text-ink-2">{t("ask.thread.keyboard")}</p>
+                <Button type="submit" variant="primary" loading={asking} disabled={!question.trim()}>
+                  {t(askError ? "common.retry" : "ask.thread.action")}
                 </Button>
               </div>
-            </div>
+            </form>
           </section>
         </>
       )}
@@ -686,15 +691,17 @@ function BriefingText({
   userId,
   briefingId,
   showStages = true,
+  summary,
 }: {
   userId: string;
   briefingId: string;
-  /** false when the caller already draws the build strip beside this toggle (the
-      current-briefing card), so the breakdown is not shown twice on one card. */
+  /** The current briefing may already carry its build stages. */
   showStages?: boolean;
+  summary?: ReactNode;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const panelId = useId();
   const [detail, setDetail] = useState<BriefingDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -719,44 +726,49 @@ function BriefingText({
       <button
         type="button"
         aria-expanded={open}
+        aria-controls={panelId}
         onClick={toggle}
-        className="shrink-0 rounded-1 px-1.5 py-0.5 text-12 text-ink-3 transition-colors duration-120 hover:bg-hover hover:text-ink"
+        className="flex min-h-8 shrink-0 items-center gap-1.5 rounded-1 px-1 text-13 text-ink-2 transition-colors duration-120 hover:bg-hover hover:text-ink"
       >
+        <ChevronDown size={14} aria-hidden className={open ? "rotate-180" : undefined} />
         {open ? t("ask.text.hide") : t("ask.text.show")}
       </button>
-      {open && (
-        <div className="w-full">
-          {loading ? (
-            <SkeletonText lines={4} className="mt-2" />
-          ) : error ? (
-            <div className="mt-2">
-              <ErrorState title={t("ask.text.error")} error={error} onRetry={load} />
-            </div>
-          ) : detail == null ? null : detail.text === "" ? (
-            <p className="mt-2 text-12 text-ink-3">{t("ask.text.empty")}</p>
-          ) : (
-            <>
-              <p className="mt-2 text-12 text-ink-3">
-                {t("ask.text.metrics", {
-                  chars: detail.char_count,
-                  lines: briefingTextLines(detail.text),
-                })}
-              </p>
-              {/* A pack stored before builds were measured carries no stages and shows none:
-                  "not recorded" is not "took no time", so nothing is drawn as zeros. */}
-              {showStages && (
-                <StageStrip
-                  stages={detail.stages}
-                  description={t("ask.stages.buildDescription")}
-                />
-              )}
-              <pre className="mt-1 max-h-96 overflow-auto rounded-2 border border-line bg-surface p-3 font-mono text-12 whitespace-pre-wrap text-ink-2">
-                {detail.text}
-              </pre>
-            </>
-          )}
-        </div>
-      )}
+      <div id={panelId} hidden={!open} className="w-full">
+        {open && (
+          <>
+            {summary}
+            {loading ? (
+              <SkeletonText lines={4} className="mt-2" />
+            ) : error ? (
+              <div className="mt-2">
+                <ErrorState title={t("ask.text.error")} error={error} onRetry={load} />
+              </div>
+            ) : detail == null ? null : detail.text === "" ? (
+              <p className="mt-2 text-12 text-ink-3">{t("ask.text.empty")}</p>
+            ) : (
+              <>
+                <p className="mt-2 text-12 text-ink-3">
+                  {t("ask.text.metrics", {
+                    chars: detail.char_count,
+                    lines: briefingTextLines(detail.text),
+                  })}
+                </p>
+                {/* A pack stored before builds were measured carries no stages and shows none:
+                    "not recorded" is not "took no time", so nothing is drawn as zeros. */}
+                {showStages && (
+                  <StageStrip
+                    stages={detail.stages}
+                    description={t("ask.stages.buildDescription")}
+                  />
+                )}
+                <pre className="mt-1 max-h-96 overflow-auto rounded-2 border border-line bg-surface p-3 font-mono text-12 whitespace-pre-wrap text-ink-2">
+                  {detail.text}
+                </pre>
+              </>
+            )}
+          </>
+        )}
+      </div>
     </>
   );
 }

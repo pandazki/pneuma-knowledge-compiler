@@ -293,8 +293,8 @@ export type Selection =
   | { kind: "job"; id: string }
   | { kind: "snapshot"; id: string }
   | { kind: "claim"; documentId: string; anchor: string }
-  // A source's original text, optionally focused on one block (the provenance landing).
-  | { kind: "source"; id: string; block?: number }
+  // A source's original text, optionally focused on an inclusive block span.
+  | { kind: "source"; id: string; block?: number; blockEnd?: number }
   | { kind: "evolve-task"; id: string }
   | null;
 

@@ -75,9 +75,9 @@ export const ask = defineMessages({
     "ask.current.chars": "字符",
 
     "ask.thread.title": "连续问答",
-    "ask.thread.emptyTitle": "还没有提问",
-    "ask.thread.emptyDescription":
-      "在下方输入问题——briefing 问法复用冻结的知识包，每轮答案都带引用脚注。",
+    "ask.thread.answering": "正在查阅 briefing…",
+    "ask.thread.keyboard": "Enter 提问，Shift+Enter 换行",
+    "ask.thread.runDetails": "运行详情",
     "ask.thread.noCitations": "本轮没有返回 source 引用；答案可阅读，但尚未完成证据绑定。",
     "ask.thread.verbatim": "verbatim_fetches（{count}）",
     "ask.thread.error": "提问失败",
@@ -154,9 +154,9 @@ export const ask = defineMessages({
     "ask.current.chars": "characters",
 
     "ask.thread.title": "Ongoing questions",
-    "ask.thread.emptyTitle": "No questions yet",
-    "ask.thread.emptyDescription":
-      "Type a question below — the briefing lane reuses the frozen knowledge pack, and every answer carries citation footnotes.",
+    "ask.thread.answering": "Reading the briefing…",
+    "ask.thread.keyboard": "Enter to ask · Shift+Enter for a new line",
+    "ask.thread.runDetails": "Run details",
     "ask.thread.noCitations":
       "This round returned no source citations; the answer is readable, but its evidence is not yet bound.",
     "ask.thread.verbatim": "verbatim_fetches ({count})",

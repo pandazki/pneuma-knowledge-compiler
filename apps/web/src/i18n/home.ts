@@ -33,6 +33,11 @@ export const home = defineMessages({
     "home.description": "管理数据接入，查看这台机器上的引擎与知识库。",
     "home.absent": "这个控制台不是由单机版引擎提供的，没有可看的本机状态。",
 
+    "home.status.title": "机器与知识库状态",
+    "home.status.dockerDown": "Docker 不可达",
+    "home.status.servicesDown": "{services} 已停止",
+    "home.status.servicesUp": "所有服务均运行中",
+    "home.status.servicesUnknown": "{unchecked} 项服务未探测",
     "home.section.machine": "机器",
     "home.section.libraries": "知识库",
 
@@ -115,6 +120,11 @@ export const home = defineMessages({
       "Manage collection and check the engines and libraries on this machine.",
     "home.absent": "This console is not served by a personal-edition engine; there is no home to show.",
 
+    "home.status.title": "Machine and library status",
+    "home.status.dockerDown": "Docker unreachable",
+    "home.status.servicesDown": "{services} down",
+    "home.status.servicesUp": "All services up",
+    "home.status.servicesUnknown": "{unchecked} service{unchecked||s} not checked",
     "home.section.machine": "Machine",
     "home.section.libraries": "Libraries",
 

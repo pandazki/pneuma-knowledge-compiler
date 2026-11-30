@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { GitBranch } from "lucide-react";
+import { ChevronDown, GitBranch } from "lucide-react";
 import {
   setHomeCollectionCloud,
   updateHomeCollectionProcessor,
@@ -192,8 +192,14 @@ export function CollectionAdvanced({ data, disabled, busy, mutate }: Controls & 
   const local = data.sources.find((source) => source.kind === "local");
   const controls = { disabled, busy, mutate };
   return (
-    <details className="border-t border-line pt-5">
-      <summary className="cursor-pointer text-14 font-medium text-accent">{t("collection.advanced")}</summary>
+    <details className="group/collection border-y border-line">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-3 hover:bg-hover focus-visible:outline-offset-4 [&::-webkit-details-marker]:hidden">
+        <ChevronDown size={16} aria-hidden className="shrink-0 text-ink-2 transition-transform duration-120 group-open/collection:rotate-180" />
+        <span className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-3">
+          <span className="text-14 font-medium text-ink">{t("collection.advanced")}</span>
+          <span className="text-13 text-ink-2">{t("collection.advancedSummary")}</span>
+        </span>
+      </summary>
       <Tabs
         className="mt-4"
         aria-label={t("collection.advanced")}

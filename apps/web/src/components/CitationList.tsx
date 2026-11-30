@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { ArrowUpRight } from "lucide-react";
+import { citationRangeLabel } from "@/lib/citations";
 import { cn } from "@/ui/cn";
 import { Mono } from "@/ui/Mono";
 
@@ -14,15 +16,9 @@ export interface CitationEntry {
 
 export interface CitationListProps {
   citations: CitationEntry[];
-  /** Click a row to jump to its source span (landing in the Sources view). */
+  /** Open the original span in the citation sheet. */
   onJump?: (citation: CitationEntry) => void;
   className?: string;
-}
-
-function rangeText(c: CitationEntry): string | null {
-  if (c.blockStart == null) return null;
-  const end = c.blockEnd ?? c.blockStart;
-  return end === c.blockStart ? `b${c.blockStart}` : `b${c.blockStart}–b${end}`;
 }
 
 /**
@@ -40,7 +36,7 @@ export function CitationList({ citations, onJump, className }: CitationListProps
   return (
     <ol className={cn("flex flex-col border-t border-line pt-1", className)}>
       {citations.map((c, i) => {
-        const range = rangeText(c);
+        const range = c.blockStart == null ? null : citationRangeLabel(c.blockStart, c.blockEnd ?? c.blockStart);
         const hasReadableTitle = c.title != null;
         const shortId = c.sourceId.length > 12 ? c.sourceId.slice(0, 8) : c.sourceId;
         const body = (
@@ -75,9 +71,10 @@ export function CitationList({ citations, onJump, className }: CitationListProps
               <button
                 type="button"
                 onClick={() => onJump(c)}
-                className="group/citation flex w-full items-baseline gap-2 rounded-1 px-1 py-0.5 text-left transition-colors duration-120 hover:bg-hover"
+                className="group/citation flex min-h-9 w-full items-center gap-2 rounded-1 px-1 py-1 text-left transition-colors duration-120 hover:bg-hover"
               >
                 {body}
+                <ArrowUpRight size={14} aria-hidden className="shrink-0 text-ink-3 group-hover/citation:text-accent" />
               </button>
             ) : (
               <div className="flex items-baseline gap-2 px-1 py-0.5">{body}</div>

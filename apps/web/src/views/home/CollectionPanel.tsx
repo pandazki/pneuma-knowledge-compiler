@@ -360,7 +360,7 @@ function RemoteDevice({ device, disabled, busy, mutate }: {
         </Button>}
       </div>
       <details className="pl-8">
-        <summary className="cursor-pointer text-12 text-ink-2">{t("collection.advanced")}</summary>
+        <summary className="cursor-pointer text-12 text-ink-2">{t("collection.deviceDetails")}</summary>
         <div className="mt-3 flex flex-col gap-3">
           <Mono className="break-all text-12 text-ink-2">{device.device_id}</Mono>
           {device.policy?.scope && <div className="flex flex-col gap-2">

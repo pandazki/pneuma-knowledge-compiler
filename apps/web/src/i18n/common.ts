@@ -75,7 +75,8 @@ export const common = defineMessages({
     "common.gate.capped": "超限",
 
     "common.sourceSpan.title": "原文精确段",
-    "common.sourceSpan.fetchExact": "取回原文精确段",
+    "common.sourceSpan.citedRange": "引用段落",
+    "common.sourceSpan.fetchExact": "取回精确原文",
     "common.sourceSpan.fetchFailed": "取回失败：{detail}",
     "common.sourceSpan.openInSources": "在来源页打开",
     "common.sourceSpan.metadata.occurredOn": "来源日期",
@@ -155,7 +156,8 @@ export const common = defineMessages({
     "common.gate.capped": "Capped",
 
     "common.sourceSpan.title": "Exact source span",
-    "common.sourceSpan.fetchExact": "Fetch exact source span",
+    "common.sourceSpan.citedRange": "Cited blocks",
+    "common.sourceSpan.fetchExact": "Fetch exact text",
     "common.sourceSpan.fetchFailed": "Fetch failed: {detail}",
     "common.sourceSpan.openInSources": "Open in Sources",
     "common.sourceSpan.metadata.occurredOn": "Source date",

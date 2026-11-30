@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Crosshair } from "lucide-react";
 import { fetchLocator, getSource, type SourceDetail } from "@/lib/api";
+import { citationRangeLabel } from "@/lib/citations";
 import { fmtMoment } from "@/lib/format";
 import { useApp } from "@/lib/store";
 import { useT, useTOr } from "@/lib/useT";
 import { Button } from "@/ui/Button";
-import { IconButton } from "@/ui/IconButton";
 import { Drawer } from "@/ui/Drawer";
 import { ErrorState } from "@/ui/ErrorState";
 import { Mono } from "@/ui/Mono";
@@ -35,6 +35,13 @@ interface SourceMetadataItem {
   key: SourceMetadataKey;
   value: string;
 }
+
+type ExactResult = {
+  start: number;
+  end: number;
+  text: string;
+  status: "ready" | "error";
+};
 
 function recordValue(value: unknown): Record<string, unknown> {
   return value != null && typeof value === "object" && !Array.isArray(value)
@@ -126,7 +133,7 @@ function SourceSpanContent({
   const [detail, setDetail] = useState<SourceDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [exact, setExact] = useState<{ start: number; end: number; text: string } | null>(null);
+  const [exact, setExact] = useState<ExactResult | null>(null);
   const [fetching, setFetching] = useState(false);
   const detailRequest = useRef<AbortController | null>(null);
   const spanRequest = useRef<AbortController | null>(null);
@@ -168,15 +175,20 @@ function SourceSpanContent({
     const controller = new AbortController();
     spanRequest.current = controller;
     const end = blockEnd ?? blockStart;
+    setExact(null);
     setFetching(true);
     try {
       const res = await fetchLocator(currentUser, sourceId, {
         blocks: [blockStart, end],
       }, controller.signal);
-      if (!controller.signal.aborted) setExact({ start: blockStart, end, text: res.text });
+      if (!controller.signal.aborted) setExact({ start: blockStart, end, text: res.text, status: "ready" });
     } catch (e) {
-      if (!controller.signal.aborted) setExact({ start: blockStart, end,
-        text: t("common.sourceSpan.fetchFailed", { detail: (e as Error).message }) });
+      if (!controller.signal.aborted) setExact({
+        start: blockStart,
+        end,
+        text: t("common.sourceSpan.fetchFailed", { detail: (e as Error).message }),
+        status: "error",
+      });
     } finally {
       if (!controller.signal.aborted) setFetching(false);
     }
@@ -186,67 +198,80 @@ function SourceSpanContent({
     blockStart != null && index >= blockStart && index <= (blockEnd ?? blockStart);
 
   const metadata = detail ? sourceMetadata(detail) : [];
-  const exactText = exact?.start === blockStart && exact?.end === (blockEnd ?? blockStart)
-    ? exact.text : null;
+  const end = blockEnd ?? blockStart;
+  const exactResult = exact?.start === blockStart && exact?.end === end ? exact : null;
+  const range = blockStart == null ? null : citationRangeLabel(blockStart, end ?? blockStart);
 
-  // The landing IS the feature: once the galley is in, carry the reader to the cited span
-  // (smooth unless reduced-motion) instead of leaving them at the top of a long source.
   const firstHitRef = useRef<HTMLLIElement | null>(null);
   useEffect(() => {
     if (!open || !detail || blockStart == null) return;
-    const el = firstHitRef.current;
-    if (!el) return;
-    const frame = requestAnimationFrame(() =>
-      el.scrollIntoView({ behavior: "smooth", block: "center" }),
-    );
+    const frame = requestAnimationFrame(() => firstHitRef.current?.scrollIntoView({ block: "center" }));
     return () => cancelAnimationFrame(frame);
-  }, [open, detail, blockStart]);
+  }, [open, detail, blockStart, blockEnd]);
 
-  // The sheet is a footnote lookup; this corner action is the deliberate opposite — leave
-  // the current task and open the same source (same span) in the full Sources catalogue.
-  const openInSources = useCallback(() => {
+  const openInSources = () => {
     if (!sourceId) return;
     onOpenChange(false);
-    jump({ kind: "source", id: sourceId, block: blockStart ?? undefined }, "sources");
-  }, [sourceId, blockStart, jump, onOpenChange]);
+    jump({
+      kind: "source",
+      id: sourceId,
+      block: blockStart ?? undefined,
+      blockEnd: end ?? undefined,
+    }, "sources");
+  };
 
   return (
     <Drawer
       open={open}
       onOpenChange={onOpenChange}
       side="right"
-      title={detail?.title ?? t("common.sourceSpan.title")}
-      actions={
-        sourceId != null && lens === "owner" && (
-          <IconButton
-            aria-label={t("common.sourceSpan.openInSources")}
-            title={t("common.sourceSpan.openInSources")}
-            size="sm"
-            onClick={openInSources}
-          >
-            <ArrowUpRight size={15} aria-hidden />
-          </IconButton>
-        )
-      }
+      title={detail
+        ? <span className="block max-w-[min(29.5rem,calc(100vw-4.5rem))] truncate" title={detail.title}>{detail.title}</span>
+        : t("common.sourceSpan.title")}
+      contentClassName="w-[min(34rem,100vw)]"
     >
+      {detail && (
+        <div className="sticky top-0 z-10 flex flex-col border-b border-line bg-raised px-4 py-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            {range && (
+              <p className="mr-auto text-13 font-medium text-ink">
+                {t("common.sourceSpan.citedRange")} <Mono className="text-accent">{range}</Mono>
+              </p>
+            )}
+            {range && (
+              <Button size="sm" variant="ghost" className="h-9 sm:h-7" loading={fetching} onClick={() => void fetchExact()}>
+                <Crosshair size={14} aria-hidden />
+                {t("common.sourceSpan.fetchExact")}
+              </Button>
+            )}
+            {lens === "owner" && (
+              <Button size="sm" variant="ghost" className="h-9 text-accent sm:h-7" onClick={openInSources}>
+                {t("common.sourceSpan.openInSources")}
+                <ArrowUpRight size={14} aria-hidden />
+              </Button>
+            )}
+          </div>
+          <div aria-live="polite">
+            {exactResult?.status === "ready" && (
+              <section className="mt-2 rounded-2 border border-accent-line bg-accent-soft px-3 py-2">
+                <h2 className="mb-1 text-13 font-medium text-ink">{t("common.sourceSpan.title")}</h2>
+                <p tabIndex={0} className="prose max-h-[min(25dvh,12rem)] overflow-y-auto whitespace-pre-wrap break-words text-14">
+                  {exactResult.text}
+                </p>
+              </section>
+            )}
+            {exactResult?.status === "error" && <p className="mt-2 text-13 text-danger">{exactResult.text}</p>}
+          </div>
+        </div>
+      )}
       <div className="flex flex-col gap-4 p-4">
         {loading && <SkeletonText lines={8} />}
         {error && <ErrorState error={error} onRetry={() => void load()} />}
         {detail && (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-baseline gap-2">
-                <Mono className="text-12 text-ink-3">{detail.source_id}</Mono>
-                <span className="text-12 text-ink-3">
-                  {tOr(`enum.sourceKind.${detail.kind}`, detail.kind)}
-                </span>
-              </div>
-              {blockStart != null && (
-                <Button size="sm" variant="ghost" loading={fetching} onClick={() => void fetchExact()}>
-                  <Crosshair size={13} aria-hidden />
-                  {t("common.sourceSpan.fetchExact")}
-                </Button>
-              )}
+            <div className="flex flex-wrap items-baseline gap-2 text-12 text-ink-2">
+              <span>{tOr(`enum.sourceKind.${detail.kind}`, detail.kind)}</span>
+              <Mono className="min-w-0 break-all text-ink-3">{detail.source_id}</Mono>
             </div>
             {metadata.length > 0 && (
               <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-y border-line py-3 text-12">
@@ -266,20 +291,14 @@ function SourceSpanContent({
               </dl>
             )}
             {currentUser && <SourceCollectionProvenance userId={currentUser} sourceId={detail.source_id} />}
-            {exactText != null && (
-              <div className="rounded-2 border border-accent-line bg-accent-soft p-3">
-                <p className="prose text-13 whitespace-pre-wrap">
-                  {exactText}
-                </p>
-              </div>
-            )}
             <ol className="flex flex-col">
               {detail.blocks.map((b) => (
                 <li
                   key={b.index}
                   ref={b.index === blockStart ? firstHitRef : undefined}
+                  data-cited-block={inRange(b.index) ? b.index : undefined}
                   className={cn(
-                    "flex gap-3 border-b border-line px-1 py-2",
+                    "flex scroll-mt-32 gap-3 border-b border-line px-1 py-2",
                     inRange(b.index) && "cite-pulse bg-accent-soft",
                   )}
                 >
