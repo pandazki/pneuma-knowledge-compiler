@@ -59,13 +59,17 @@ import { Mono } from "@/ui/Mono";
 import { ConversationScroll } from "@/views/_shared/ConversationScroll";
 import { Tooltip } from "@/ui/Tooltip";
 import { CallSurface } from "./CallSurface";
-import { StewardComposer } from "./StewardComposer";
+import { StewardComposer, useStewardAttachments } from "./StewardComposer";
 import { StewardMarkdown } from "./StewardMarkdown";
 import { StewardDetails } from "./StewardDetails";
 
 export default function StewardView() {
-  const t = useT();
   const currentUser = useApp((s) => s.currentUser);
+  return <StewardSession key={currentUser} currentUser={currentUser} />;
+}
+
+function StewardSession({ currentUser }: { currentUser: string | null }) {
+  const t = useT();
   const setView = useApp((s) => s.setView);
   const libraryChanged = useApp((s) => s.libraryChanged);
   const viewParams = useApp((s) => s.viewParams);
@@ -81,7 +85,8 @@ export default function StewardView() {
   const [socketState, setSocketState] = useState<LiveContextSocketStatus>("connecting");
   const [conversation, setConversation] = useState<StewardState>(emptyConversation);
   const [draft, setDraft] = useState("");
-  const [images, setImages] = useState<StewardImage[]>([]);
+  const attachments = useStewardAttachments();
+  const clearAttachments = attachments.clear;
   const [zoomed, setZoomed] = useState<StewardImage | null>(null);
   const socketRef = useRef<StewardSocket | null>(null);
 
@@ -146,20 +151,21 @@ export default function StewardView() {
     setConversation((c) => clearInvalidations(c));
   }, [conversation.invalidations, libraryChanged]);
 
-  const send = useCallback(() => {
+  const send = useCallback((images: StewardImage[]) => {
+    const state = useApp.getState();
+    if (!currentUser || state.currentUser !== currentUser || state.lens !== "owner") return false;
     const text = draft.trim();
-    if ((!text && images.length === 0) || !socketRef.current) return;
-    socketRef.current.say(text, images);
+    if (!socketRef.current?.say(text, images)) return false;
     setConversation((c) => ownerSaid(c, text, images));
     setDraft("");
-    setImages([]);
-  }, [draft, images]);
+    return true;
+  }, [currentUser, draft]);
 
   const restart = useCallback(() => {
     socketRef.current?.startAgain();
     setConversation(emptyConversation());
-    setImages([]);
-  }, []);
+    clearAttachments();
+  }, [clearAttachments]);
 
   const endSession = useCallback(() => {
     socketRef.current?.end();
@@ -300,11 +306,11 @@ export default function StewardView() {
         <StewardComposer
           draft={draft}
           onDraftChange={setDraft}
-          images={images}
-          onImagesChange={setImages}
+          attachments={attachments}
           onSend={send}
           disabled={conversation.exited}
-          queueing={willQueue(conversation, draft, images.length)}
+          connected={socketState === "open"}
+          queueing={willQueue(conversation, draft, attachments.entries.length)}
           working={conversation.busy}
         />
       </div>

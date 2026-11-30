@@ -44,6 +44,8 @@ export const steward = defineMessages({
     "steward.compose.attach": "附上图片",
     "steward.compose.removeImage": "移除 {name}",
     "steward.compose.pastedImage": "粘贴的图片",
+    "steward.compose.reading": "正在读取图片…",
+    "steward.compose.refused.read": "无法读取 {name}，未附上。",
     "steward.compose.refused.type": "{name} 不是 PNG / JPEG / WebP / GIF，没有附上。",
     "steward.compose.refused.size": "{name} 超过 {size} MiB，没有附上。",
     "steward.compose.refused.count": "一条消息最多 {max} 张图片，{name} 没有附上。",
@@ -111,6 +113,8 @@ export const steward = defineMessages({
     "steward.compose.attach": "Attach images",
     "steward.compose.removeImage": "Remove {name}",
     "steward.compose.pastedImage": "pasted image",
+    "steward.compose.reading": "Reading images…",
+    "steward.compose.refused.read": "Could not read {name}.",
     "steward.compose.refused.type": "{name} is not a PNG, JPEG, WebP or GIF — not attached.",
     "steward.compose.refused.size": "{name} is over {size} MiB — not attached.",
     "steward.compose.refused.count":

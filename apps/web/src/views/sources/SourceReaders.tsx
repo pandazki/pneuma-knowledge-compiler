@@ -1,5 +1,6 @@
-import type { RefCallback } from "react";
+import { useState, type RefCallback } from "react";
 import {
+  ArrowUpRight,
   AtSign,
   CalendarDays,
   ChevronRight,
@@ -9,6 +10,7 @@ import {
   Hash,
   Link2,
   Mail,
+  Maximize2,
   MessageSquare,
   Paperclip,
   Tag,
@@ -22,6 +24,7 @@ import { fmtDate, fmtTime } from "@/lib/format";
 import { intlTag } from "@/lib/i18n";
 import { useLocale, useT, useTOr, type TFunction, type TOrFunction } from "@/lib/useT";
 import { Badge } from "@/ui/Badge";
+import { Dialog } from "@/ui/Dialog";
 import { Mono } from "@/ui/Mono";
 import { SectionRule } from "@/ui/SectionRule";
 import { cn } from "@/ui/cn";
@@ -80,45 +83,105 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function OriginalImage({ image, preview = false }: { image: SourceImage; preview?: boolean }) {
+  const t = useT();
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <p role="status" className="px-3 py-5 text-center text-13 text-ink-2">
+        {t("sources.image.unavailable")}
+      </p>
+    );
+  }
+  return (
+    <img
+      src={image.url}
+      alt={t("sources.image.alt", { imageId: image.image_id })}
+      loading={preview ? "lazy" : undefined}
+      onError={() => setFailed(true)}
+      className={cn("w-full object-contain", preview ? "max-h-56" : "max-h-[min(54dvh,42rem)]")}
+    />
+  );
+}
+
+function ImageNotes({ image }: { image: SourceImage }) {
+  const t = useT();
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-12 text-ink-3">
+        <Mono className="[overflow-wrap:anywhere]">{image.image_id}</Mono>
+        <span>{image.mime_type}</span>
+        <span>{formatBytes(image.size_bytes)}</span>
+      </p>
+      {image.derived.map((derived, index) => (
+        <div key={`${derived.kind}-${derived.producer}-${index}`} className="text-13 leading-relaxed text-ink-2">
+          <p className="flex flex-wrap items-baseline gap-1.5">
+            <Badge>{t(`sources.image.${derived.kind}`)}</Badge>
+            <span className="text-12 text-ink-3 [overflow-wrap:anywhere]">
+              {t("sources.image.producer", { producer: derived.producer })}
+            </span>
+          </p>
+          <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{derived.text}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function SourceImageGallery({ images }: { images: SourceImage[] }) {
   const t = useT();
+  const [selectedUrl, setSelectedUrl] = useState<string | null>(null);
+  const selected = images.find((image) => image.url === selectedUrl);
   if (images.length === 0) return null;
   return (
-    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-      {images.map((image) => {
-        const caption = image.derived.find((item) => item.kind === "caption");
-        return (
-          <figure key={image.image_id} className="overflow-hidden rounded-2 border border-line bg-surface">
-            <a href={image.url} target="_blank" rel="noreferrer" className="block bg-canvas">
-              <img
-                src={image.url}
-                alt={caption?.text ?? t("sources.image.alt", { imageId: image.image_id })}
-                loading="lazy"
-                className="max-h-[32rem] w-full object-contain"
-              />
-            </a>
-            <figcaption className="flex flex-col gap-2 border-t border-line p-2.5">
-              <p className="flex flex-wrap items-center gap-2 text-12 text-ink-3">
-                <Mono>{image.image_id}</Mono>
-                <span>{image.mime_type}</span>
-                <span>{formatBytes(image.size_bytes)}</span>
-              </p>
-              {image.derived.map((derived, index) => (
-                <div key={`${derived.kind}-${derived.producer}-${index}`} className="text-12 leading-relaxed text-ink-2">
-                  <p className="flex flex-wrap items-center gap-1.5">
-                    <Badge>{t(`sources.image.${derived.kind}`)}</Badge>
-                    <span className="text-ink-3">
-                      {t("sources.image.producer", { producer: derived.producer })}
-                    </span>
-                  </p>
-                  <p className="mt-1 whitespace-pre-wrap">{derived.text}</p>
-                </div>
-              ))}
+    <>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {images.map((image) => (
+          <figure key={image.url} className="min-w-0 overflow-hidden rounded-2 border border-line bg-surface">
+            <button
+              type="button"
+              aria-label={t("sources.image.viewAria", { imageId: image.image_id })}
+              aria-haspopup="dialog"
+              onClick={() => setSelectedUrl(image.url)}
+              className="block w-full bg-canvas text-left"
+            >
+              <OriginalImage image={image} preview />
+              <span className="flex items-center gap-1.5 border-t border-line px-2.5 py-2 text-12 text-accent">
+                <Maximize2 size={13} aria-hidden />
+                {t("sources.image.view")}
+              </span>
+            </button>
+            <figcaption className="border-t border-line p-2.5">
+              <ImageNotes image={image} />
             </figcaption>
           </figure>
-        );
-      })}
-    </div>
+        ))}
+      </div>
+      <Dialog
+        open={selected != null}
+        onOpenChange={(open) => !open && setSelectedUrl(null)}
+        title={t("sources.image.lightbox")}
+        contentClassName="max-w-3xl"
+      >
+        {selected && (
+          <div className="flex min-w-0 flex-col gap-3">
+            <div className="overflow-hidden rounded-2 border border-line bg-canvas">
+              <OriginalImage key={selected.url} image={selected} />
+            </div>
+            <a
+              href={selected.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-9 items-center gap-1.5 self-start rounded-1 text-13 text-accent underline-offset-2 hover:underline"
+            >
+              {t("sources.image.openOriginal")}
+              <ArrowUpRight size={14} aria-hidden />
+            </a>
+            <ImageNotes image={selected} />
+          </div>
+        )}
+      </Dialog>
+    </>
   );
 }
 
