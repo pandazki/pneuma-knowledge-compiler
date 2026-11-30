@@ -11,6 +11,7 @@
  * injected by the caller rather than looked up here.
  */
 
+import type { EvidenceRef } from "./api";
 import type { ConsultationState } from "./types";
 
 /** An opening has no answer outcome, even when retrieval handed no evidence. */
@@ -22,11 +23,7 @@ export function consultationOutcome(record: {
   return record.miss ? "miss" : "answered";
 }
 
-export interface EvidenceAddress {
-  kind: string;
-  ref: string;
-  path: string;
-}
+type EvidenceAddress = EvidenceRef;
 
 export type ParsedAddress =
   | { shape: "claim"; anchor: string; path: string }
@@ -71,17 +68,14 @@ export interface EvidenceRow extends EvidenceAddress {
   parsed: ParsedAddress;
   /** The answer went on to cite this address, not merely have it in front of it. */
   cited: boolean;
+  direct: boolean;
 }
 
 /**
  * The manifest, with the citations marked inside it rather than listed twice.
  *
- * `citations` is a SUBSET of `evidence_handed` by construction — the lane admits a marker
- * only when its resolved address is in the manifest — so showing them as two lists would
- * print most addresses twice and hide the one relationship that matters: which of the things
- * put in front of the model actually reached the answer. A citation that is somehow NOT in
- * the manifest is still shown, at the end, rather than dropped: the record is what happened,
- * and quietly discarding a row would make the page disagree with the record it is showing.
+ * A citation from a direct source read can add an address outside the handed manifest.
+ * Older records without an origin still retain every cited address.
  *
  * Keyed on `(ref, path)`, the same key the record's own de-duplication uses, and NOT on
  * `kind` — the same claim arrives as `claim` from a ranked face and as `component` from a
@@ -96,20 +90,25 @@ export function evidenceRows(
   // chosen by hand is one that two different pairs can collide on.
   const key = (item: EvidenceAddress) =>
     JSON.stringify([item.ref, item.path ?? ""]);
-  const cited = new Set(citations.map(key));
+  const cited = new Map(citations.map((item) => [key(item), item]));
   const seen = new Set<string>();
   const rows: EvidenceRow[] = [];
   for (const item of handed) {
     const k = key(item);
     if (seen.has(k)) continue;
     seen.add(k);
-    rows.push({ ...item, parsed: parseAddress(item), cited: cited.has(k) });
+    rows.push({
+      ...item,
+      parsed: parseAddress(item),
+      cited: cited.has(k),
+      direct: cited.get(k)?.origin === "direct",
+    });
   }
   for (const item of citations) {
     const k = key(item);
     if (seen.has(k)) continue;
     seen.add(k);
-    rows.push({ ...item, parsed: parseAddress(item), cited: true });
+    rows.push({ ...item, parsed: parseAddress(item), cited: true, direct: item.origin === "direct" });
   }
   return rows;
 }

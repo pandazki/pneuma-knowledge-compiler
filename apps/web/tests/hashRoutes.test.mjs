@@ -115,6 +115,15 @@ test("a view parameter travels on the address and selects nothing", () => {
   assert.equal(hashToState("#/nowhere?call=1"), null);
 });
 
+test("a consultation selection survives a round trip through the owner route", () => {
+  const selection = { kind: "consultation", id: "test/record" };
+  const address = "#/consultations/consultation/test%2Frecord";
+  assert.equal(selectionToHash("consultations", selection), address);
+  assert.deepEqual(hashToState(address), { view: "consultations", selection, params: {} });
+  assert.equal(sameSelection(hashToState(address).selection, selection), true);
+  assert.equal(resolveView(hashToState(address).view, "visitor"), LENS_HOME.visitor);
+});
+
 test("a source deep link preserves the whole inclusive citation and accepts older links", () => {
   const range = { kind: "source", id: "planning/demo", block: 0, blockEnd: 2 };
   const address = "#/sources/source/planning%2Fdemo/0/2";

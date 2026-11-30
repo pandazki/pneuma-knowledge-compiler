@@ -114,6 +114,7 @@ export function hashToState(hash: string): RouteState | null {
     case "job":
     case "snapshot":
     case "evolve-task":
+    case "consultation":
       if (segs[2]) selection = { kind, id: segs[2] };
       break;
     case "claim":

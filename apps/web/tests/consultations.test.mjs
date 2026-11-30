@@ -6,8 +6,8 @@
  * dispatched on its SHAPE and never on `kind` — the same claim reaches a lane as `claim`
  * from a ranked face and as `component` from a routed lookup, and dispatching on `kind`
  * would render one address two different ways. And the citations are marked INSIDE the
- * manifest rather than listed beside it: they are a subset of it by construction, so two
- * lists would print most rows twice and hide the only relationship a reader came for.
+ * manifest alongside citations from direct source reads. Two lists would print most rows
+ * twice and obscure how each cited address reached the answer.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -121,4 +121,21 @@ test("unanswered is a separate outcome with handed evidence and no answer", asyn
   assert.equal(consultationOutcome({ state: "answered", miss: true }), "miss");
   assert.equal(consultationOutcome({ state: "answered", miss: false }), "answered");
   assert.deepEqual(evidenceRows([CLAIM, SPAN], []).map(row => row.cited), [false, false]);
+});
+
+test("only an explicit direct origin is marked as a direct citation", () => {
+  const legacy = { kind: "window", ref: "src-legacy ¶2", path: "" };
+  const rows = citedFirst(evidenceRows([CLAIM], [
+    { ...CLAIM, origin: "handed" },
+    { ...SPAN, origin: "direct" },
+    legacy,
+  ]));
+  assert.deepEqual(
+    rows.map(({ ref, cited, direct }) => ({ ref, cited, direct })),
+    [
+      { ref: CLAIM.ref, cited: true, direct: false },
+      { ref: SPAN.ref, cited: true, direct: true },
+      { ref: legacy.ref, cited: true, direct: false },
+    ],
+  );
 });

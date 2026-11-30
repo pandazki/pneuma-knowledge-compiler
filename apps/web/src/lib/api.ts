@@ -949,6 +949,7 @@ export interface EvidenceRef {
   kind: string;
   ref: string;
   path: string;
+  origin?: "handed" | "direct";
 }
 
 /** One consultation as a listing row. The evidence stays on the detail route. */
@@ -968,15 +969,14 @@ export interface ConsultationSummary {
    *  call, which is the same field in its other exact form. */
   library_ref: string;
   citation_count: number;
+  citations_direct?: number;
   evidence_count: number;
   /** What the consultation spent. `{}` for a record written before it was kept. */
   token_usage: Partial<TokenUsage>;
   cost: Cost | null;
 }
 
-/** The whole record: the audit chain for one answer. `citations` is a subset of
- *  `evidence_handed` by construction — a marker is admitted only when its resolved address
- *  is in the manifest the lane published. */
+/** The audit chain for one answer, including citations resolved by a direct source read. */
 export interface Consultation extends ConsultationSummary {
   as_of: string | null;
   answer: string;
@@ -985,9 +985,7 @@ export interface Consultation extends ConsultationSummary {
   degraded: string[][];
 }
 
-export interface ConsultationParams {
-  limit?: number;
-  cursor?: string | null;
+export interface ConsultationFilters {
   lane?: string | null;
   visitor_class?: string | null;
   miss?: boolean | null;
@@ -997,9 +995,15 @@ export interface ConsultationParams {
   target?: string | null;
 }
 
+export interface ConsultationParams extends ConsultationFilters {
+  limit?: number;
+  cursor?: string | null;
+}
+
 export function listConsultations(
   userId: string,
   params: ConsultationParams = {},
+  signal?: AbortSignal,
 ): Promise<Page<ConsultationSummary>> {
   const query = buildPageQuery({
     limit: params.limit ?? 25,
@@ -1011,15 +1015,18 @@ export function listConsultations(
   });
   return req<Page<ConsultationSummary>>(
     `/v1/users/${u(userId)}/consultations${query}`,
+    { signal },
   );
 }
 
 export function getConsultation(
   userId: string,
   consultationId: string,
+  signal?: AbortSignal,
 ): Promise<Consultation> {
   return req<Consultation>(
     `/v1/users/${u(userId)}/consultations/${u(consultationId)}`,
+    { signal },
   );
 }
 
@@ -1052,9 +1059,14 @@ export interface Spend {
   by_visitor_class: SpendGroup[];
 }
 
-export function getConsultationSpend(userId: string, days = 30): Promise<Spend> {
+export function getConsultationSpend(
+  userId: string,
+  days = 30,
+  signal?: AbortSignal,
+): Promise<Spend> {
   return req<Spend>(
     `/v1/users/${u(userId)}/consultations/spend?days=${encodeURIComponent(days)}`,
+    { signal },
   );
 }
 
@@ -1107,9 +1119,10 @@ export interface AccessTop {
 export function getAccessTop(
   userId: string,
   params: { days?: number; limit?: number } = {},
+  signal?: AbortSignal,
 ): Promise<AccessTop> {
   const query = buildPageQuery({ days: params.days, limit: params.limit });
-  return req<AccessTop>(`/v1/users/${u(userId)}/access-stats/top${query}`);
+  return req<AccessTop>(`/v1/users/${u(userId)}/access-stats/top${query}`, { signal });
 }
 
 /* --------------------------------------------------------------- Live Context (Stage 3) */

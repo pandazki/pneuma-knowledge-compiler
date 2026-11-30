@@ -28,6 +28,7 @@ import {
   type BriefingBuilt,
   type TokenUsage,
   type Cost,
+  type ConsultationFilters,
 } from "./api";
 
 type Theme = "light" | "dark";
@@ -355,12 +356,8 @@ interface AppState {
    * can: the counter is the mechanism, the abort is the courtesy.
    */
   identityEpoch: number;
-  /**
-   * The address the Consultations view is filtered to, or null for everything. Set by
-   * `openConsultations` from a document's access card, which is the only jump that
-   * arrives with a target already in mind.
-   */
-  consultationTarget: string | null;
+  /** Keep the current record filters while following evidence across views. */
+  consultationFilters: ConsultationFilters;
   /** interface language (zh | en); resolved from localStorage → navigator → en. */
   locale: Locale;
 
@@ -488,6 +485,7 @@ interface AppState {
   pushSessionAsk: (ask: SessionAsk) => void;
   /** open the Consultations view, filtered to one address (null = everything). */
   openConsultations: (target: string | null) => void;
+  setConsultationFilters: (filters: ConsultationFilters) => void;
   /** switch the interface language (persists; takes effect without a reload). */
   setLocale: (l: Locale) => void;
   toggleLocale: () => void;
@@ -664,7 +662,7 @@ export const useApp = create<AppState>((set, get) => ({
   lens: bootLens,
   sessionAsks: [],
   identityEpoch: 0,
-  consultationTarget: null,
+  consultationFilters: {},
   locale: detectLocale(),
   home: null,
   homeTenant: null,
@@ -1122,7 +1120,7 @@ export const useApp = create<AppState>((set, get) => ({
       // The address one library's page asked to be filtered by means nothing in another's
       // — canonical paths are per tenant. The IDENTITY (`lens`) deliberately stays: it is
       // the person at the keyboard, not the library they are reading.
-      consultationTarget: null,
+      consultationFilters: {},
       // (the reading room's session history is answers from THIS library; carrying it
       // across would file one library's answers under another's name — IDENTITY_RESET)
       // The Live Context conversation goes with them: it was written to be evaluated
@@ -1131,6 +1129,7 @@ export const useApp = create<AppState>((set, get) => ({
       liveContext: EMPTY_LIVE_CONTEXT_CACHE,
       recentUsers: pushRecent(s.recentUsers, uid),
     }));
+    if (get().view === "consultations") writeHash("consultations", null, true);
     void get().loadProfile();
     void get().loadKbSnapshots();
     void get().loadSnapshots().then(() => {
@@ -1259,7 +1258,10 @@ export const useApp = create<AppState>((set, get) => ({
     // citations; `sessionAsks` is the reading room's history of the same. Cleared here,
     // exactly as `setUser` clears them when the LIBRARY changes — and the epoch bumped with
     // them, so a recall already in flight cannot write its answer back in afterwards.
-    set((s) => ({ lens, ...(changed ? identityReset(s) : null) }));
+    set((s) => ({
+      lens,
+      ...(changed ? { ...identityReset(s), consultationFilters: {} } : null),
+    }));
     if (unpin) {
       get().setKbSnapshot(null);
       get().setSnapshot(null);
@@ -1276,8 +1278,12 @@ export const useApp = create<AppState>((set, get) => ({
   pushSessionAsk: (ask) =>
     set((s) => ({ sessionAsks: [...s.sessionAsks, ask].slice(-SESSION_ASKS_MAX) })),
   openConsultations: (target) => {
-    set({ consultationTarget: target });
-    get().setView("consultations");
+    set({ consultationFilters: { target } });
+    get().jump(null, "consultations");
+  },
+  setConsultationFilters: (consultationFilters) => {
+    set({ consultationFilters });
+    get().select(null);
   },
 
   setLocale: (locale) => {

@@ -296,6 +296,7 @@ export type Selection =
   // A source's original text, optionally focused on an inclusive block span.
   | { kind: "source"; id: string; block?: number; blockEnd?: number }
   | { kind: "evolve-task"; id: string }
+  | { kind: "consultation"; id: string }
   | null;
 
 /**
