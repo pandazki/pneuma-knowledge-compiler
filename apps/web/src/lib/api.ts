@@ -1654,9 +1654,11 @@ export interface DocumentBody {
 export function previewDocument(
   userId: string,
   body: DocumentBody,
+  signal?: AbortSignal,
 ): Promise<DocumentPreview> {
   return req<DocumentPreview>(`/v1/users/${u(userId)}/sources/document/preview`, {
     method: "POST",
+    signal,
     body: JSON.stringify(body),
   });
 }

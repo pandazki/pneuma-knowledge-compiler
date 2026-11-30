@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Braces, Plus, Trash2, UserRound } from "lucide-react";
 import {
   getIntakeArchetypes,
   ingestDocument,
   importOfficialSource,
   previewDocument,
+  type DocumentBody,
   type DocumentPreview,
   type IngestResult,
   type IntakeArchetype,
@@ -51,7 +52,7 @@ const SEMANTICS = ["full", "summary", "none"];
 export default function IngestView() {
   const t = useT();
   const currentUser = useApp((s) => s.currentUser);
-  const readOnly = useApp((s) => s.currentSnapshot != null);
+  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
   const [tab, setTab] = useState("official");
 
   if (!currentUser) {
@@ -85,7 +86,7 @@ export default function IngestView() {
           {
             value: "document",
             label: t("ingest.tabs.document"),
-            panel: <DocumentTab readOnly={readOnly} />,
+            panel: <DocumentTab key={currentUser} currentUser={currentUser} readOnly={readOnly} />,
           },
           {
             value: "owner",
@@ -523,67 +524,85 @@ function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
   );
 }
 
-/** The stored result: mono source_id + dedup mark + intake_plan + a jump into Sources. */
-function IngestResultCallout({ result }: { result: IngestResult }) {
+interface DocumentReceipt {
+  title: string;
+  result: IngestResult;
+}
+
+function DocumentResult({ receipt }: { receipt: DocumentReceipt }) {
   const t = useT();
   const focusSource = useApp((s) => s.focusSource);
+  const { title, result } = receipt;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus();
+  }, []);
+
   return (
-    <Callout
-      tone="notice"
-      title={
-        result.deduplicated
-          ? t("ingest.document.result.deduplicated")
-          : t("ingest.document.result.stored")
-      }
-    >
-      <div className="flex flex-col gap-2">
-        <p>
-          source_id <Mono className="break-all">{result.source_id}</Mono>
-        </p>
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span>
-            canonical_treatment <Mono>{result.intake_plan.canonical_treatment}</Mono>
-          </span>
-          <span>
-            semantic_indexing <Mono>{result.intake_plan.semantic_indexing}</Mono>
-          </span>
-        </p>
-        <p className="leading-[1.75]">{result.intake_plan.rationale}</p>
-        <p>
-          <Button size="sm" variant="ghost" onClick={() => focusSource(result.source_id)}>
-            {t("ingest.document.result.view")}
-          </Button>
-        </p>
+    <section aria-labelledby="document-intake-receipt" className="flex flex-col gap-3 border-y border-line py-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2
+            ref={heading}
+            id="document-intake-receipt"
+            tabIndex={-1}
+            className="scroll-mt-[var(--masthead-height,3rem)] break-words font-serif text-18 text-ink"
+          >
+            {title}
+          </h2>
+          <p role="status" className="mt-1 text-13 text-ok">
+            {t(result.deduplicated ? "ingest.document.result.deduplicated" : "ingest.document.result.stored")}
+          </p>
+        </div>
+        <Button size="sm" onClick={() => focusSource(result.source_id)}>
+          {t("ingest.document.result.view")}
+        </Button>
       </div>
-    </Callout>
+      <p className="break-all text-13 text-ink-2">
+        source_id <Mono>{result.source_id}</Mono>
+      </p>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-13 text-ink-2">
+        <span>canonical_treatment <Mono>{result.intake_plan.canonical_treatment}</Mono></span>
+        <span>semantic_indexing <Mono>{result.intake_plan.semantic_indexing}</Mono></span>
+      </p>
+      <p className="text-13 leading-relaxed text-ink-2">{result.intake_plan.rationale}</p>
+    </section>
   );
 }
 
 /* ----------------------------------------------------------- The document tab */
 
-function DocumentTab({ readOnly }: { readOnly: boolean }) {
+type DocumentReview =
+  | { phase: "draft" | "stale" | "previewing" }
+  | { phase: "reviewed"; revision: number; input: DocumentBody; preview: DocumentPreview };
+
+function DocumentTab({ currentUser, readOnly }: { currentUser: string; readOnly: boolean }) {
   const t = useT();
   const tOr = useTOr();
-  const currentUser = useApp((s) => s.currentUser);
   const loadUsers = useApp((s) => s.loadUsers);
-
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [reading, setReading] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [archetypes, setArchetypes] = useState<IntakeArchetype[]>([]);
-  const [archetype, setArchetype] = useState<string>(AUTO);
-  const [sourceClass, setSourceClass] = useState<string>(AUTO);
-
-  const [preview, setPreview] = useState<DocumentPreview | null>(null);
+  const [archetype, setArchetype] = useState(AUTO);
+  const [sourceClass, setSourceClass] = useState(AUTO);
+  const [review, setReview] = useState<DocumentReview>({ phase: "draft" });
   const [treatment, setTreatment] = useState("full");
   const [semantic, setSemantic] = useState("full");
-  const [previewing, setPreviewing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<IngestResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<DocumentReceipt | null>(null);
+  const [error, setError] = useState<{ phase: "preview" | "confirm"; detail: string } | null>(null);
 
-  // The intake archetype registry (core is the single authority; the UI fetches it rather
-  // than inlining a copy).
+  const revision = useRef(0);
+  const previewRequest = useRef<AbortController | null>(null);
+  const pendingFile = useRef<{ titleEdited: boolean } | null>(null);
+  const submitLock = useRef(false);
+  const previewButton = useRef<HTMLButtonElement | null>(null);
+  const reviewHeading = useRef<HTMLHeadingElement | null>(null);
+
+  // The registry is shared with the service so this selector follows the server's presets.
   useEffect(() => {
     let live = true;
     getIntakeArchetypes()
@@ -591,80 +610,155 @@ function DocumentTab({ readOnly }: { readOnly: boolean }) {
       .catch(() => live && setArchetypes([]));
     return () => {
       live = false;
+      previewRequest.current?.abort();
+      previewRequest.current = null;
+      pendingFile.current = null;
+      revision.current++;
     };
   }, []);
 
-  const canEdit = !readOnly && !submitting;
-  const canPreview = !!currentUser && !!title.trim() && !!text.trim() && canEdit && !previewing;
-
-  const selectedArchetype = archetypes.find((a) => a.key === archetype) ?? null;
-
-  // Changing the intent makes an existing preview's proposal stale.
-  function selectArchetype(key: string) {
-    setArchetype(key);
-    setPreview(null);
+  const invalidateReview = useCallback(() => {
+    revision.current++;
+    previewRequest.current?.abort();
+    previewRequest.current = null;
+    setReview((previous) => previous.phase === "draft" ? previous : { phase: "stale" });
+    setError(null);
     setResult(null);
+  }, []);
+
+  const cancelPendingFile = useCallback(() => {
+    if (!pendingFile.current) return;
+    pendingFile.current = null;
+    setReading(false);
+    setFile(null);
+  }, []);
+
+  useEffect(() => {
+    if (readOnly) {
+      cancelPendingFile();
+      invalidateReview();
+    }
+  }, [readOnly, cancelPendingFile, invalidateReview]);
+
+  const canEdit = !readOnly && !submitting;
+  const previewing = review.phase === "previewing";
+  const canPreview = !!title.trim() && !!text.trim() && canEdit && !reading && !previewing;
+  const reviewed = !readOnly && review.phase === "reviewed" ? review : null;
+  const preview = reviewed?.preview ?? null;
+  const selectedArchetype = archetypes.find((item) => item.key === archetype) ?? null;
+
+  useEffect(() => {
+    if (review.phase !== "reviewed") return;
+    const focus = document.activeElement;
+    if (focus === previewButton.current || focus === document.body) {
+      reviewHeading.current?.focus();
+    }
+  }, [review]);
+
+  function isWritableTenant() {
+    const state = useApp.getState();
+    return state.currentUser === currentUser && state.lens === "owner" &&
+      state.currentSnapshot == null && state.currentKbSnapshot == null;
   }
 
-  async function onFile(f: File | null) {
-    setFile(f);
-    if (!f) return;
+  function changeTitle(next: string) {
+    if (pendingFile.current) pendingFile.current.titleEdited = true;
+    setTitle(next);
+    invalidateReview();
+  }
+
+  function changeText(next: string) {
+    cancelPendingFile();
+    setFileError(null);
+    setText(next);
+    invalidateReview();
+  }
+
+  async function onFile(next: File | null) {
+    if (!isWritableTenant() || submitLock.current) return;
+    invalidateReview();
+    setFileError(null);
+    setFile(next);
+    const request = next ? { titleEdited: false } : null;
+    pendingFile.current = request;
+    setReading(request != null);
+    if (!next || !request) return;
+
     try {
-      const content = await f.text();
+      const content = await next.text();
+      if (pendingFile.current !== request || !isWritableTenant()) return;
       setText(content);
-      if (!title.trim()) setTitle(f.name.replace(/\.(md|markdown|txt)$/i, ""));
-    } catch (e) {
-      setError(t("ingest.document.fileFailed", { detail: (e as Error).message }));
+      if (!request.titleEdited) {
+        setTitle((current) => current.trim() ? current : next.name.replace(/\.(md|markdown|txt)$/i, ""));
+      }
+    } catch (failure) {
+      if (pendingFile.current === request && isWritableTenant()) {
+        setFile(null);
+        setFileError(t("ingest.document.fileFailed", { detail: (failure as Error).message }));
+      }
+    } finally {
+      if (pendingFile.current === request) {
+        pendingFile.current = null;
+        setReading(false);
+      }
     }
   }
 
-  const body = () => ({
-    title: title.trim(),
-    text,
-    intake_archetype: archetype === AUTO ? null : archetype,
-    source_class:
-      sourceClass === AUTO ? null : (sourceClass as "workstream" | "reference"),
-  });
-
   async function onPreview() {
-    if (!currentUser) return;
+    if (!canPreview || !isWritableTenant() || pendingFile.current || previewRequest.current || submitLock.current) return;
+    const request = new AbortController();
+    previewRequest.current = request;
+    const currentRevision = revision.current;
+    const input: DocumentBody = {
+      title: title.trim(),
+      text,
+      intake_archetype: archetype === AUTO ? null : archetype,
+      source_class: sourceClass === "workstream" || sourceClass === "reference" ? sourceClass : null,
+    };
+    const stillCurrent = () => previewRequest.current === request && isWritableTenant();
+    setReview({ phase: "previewing" });
     setError(null);
     setResult(null);
-    setPreviewing(true);
     try {
-      const p = await previewDocument(currentUser, body());
-      setPreview(p);
-      setTreatment(p.proposed_plan.canonical_treatment);
-      setSemantic(p.proposed_plan.semantic_indexing);
-    } catch (e) {
-      setError((e as Error).message);
+      const response = await previewDocument(currentUser, input, request.signal);
+      if (!stillCurrent()) return;
+      setTreatment(response.proposed_plan.canonical_treatment);
+      setSemantic(response.proposed_plan.semantic_indexing);
+      setReview({ phase: "reviewed", revision: currentRevision, input, preview: response });
+    } catch (failure) {
+      if (!stillCurrent()) return;
+      setReview({ phase: "draft" });
+      setError({ phase: "preview", detail: (failure as Error).message });
     } finally {
-      setPreviewing(false);
+      if (previewRequest.current === request) previewRequest.current = null;
     }
   }
 
   async function onConfirm() {
-    if (!currentUser || !preview) return;
+    if (!reviewed || reviewed.revision !== revision.current || !isWritableTenant() || submitLock.current) return;
+    const { input, preview: { proposed_plan: proposedPlan } } = reviewed;
+    submitLock.current = true;
     setError(null);
     setSubmitting(true);
     try {
-      const overridden =
-        treatment !== preview.proposed_plan.canonical_treatment ||
-        semantic !== preview.proposed_plan.semantic_indexing;
-      const res = await ingestDocument(currentUser, {
-        ...body(),
-        // `plan_override` only travels when one of the two knobs was moved.
+      const overridden = treatment !== proposedPlan.canonical_treatment ||
+        semantic !== proposedPlan.semantic_indexing;
+      const result = await ingestDocument(currentUser, {
+        ...input,
         ...(overridden
           ? { plan_override: { canonical_treatment: treatment, semantic_indexing: semantic } }
           : {}),
       });
-      setResult(res);
-      setPreview(null);
-      // A first source can make a new user appear in the directory.
+      if (reviewed.revision !== revision.current || !isWritableTenant()) return;
+      setResult({ title: input.title, result });
+      setReview({ phase: "draft" });
       void loadUsers();
-    } catch (e) {
-      setError((e as Error).message);
+    } catch (failure) {
+      if (reviewed.revision === revision.current && isWritableTenant()) {
+        setError({ phase: "confirm", detail: (failure as Error).message });
+      }
     } finally {
+      submitLock.current = false;
       setSubmitting(false);
     }
   }
@@ -684,7 +778,7 @@ function DocumentTab({ readOnly }: { readOnly: boolean }) {
         <TextField
           label={t("ingest.document.title.label")}
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(event) => changeTitle(event.target.value)}
           placeholder={t("ingest.document.title.placeholder")}
           disabled={!canEdit}
         />
@@ -693,17 +787,17 @@ function DocumentTab({ readOnly }: { readOnly: boolean }) {
           hint={t("ingest.document.file.hint")}
           accept=".md,.markdown,.txt,text/markdown,text/plain"
           file={file}
-          onFile={(f) => void onFile(f)}
+          onFile={(file) => void onFile(file)}
+          error={fileError}
           disabled={!canEdit}
         />
+        {reading && <p role="status" className="text-13 text-ink-2">{t("ingest.document.readingFile")}</p>}
         <TextArea
           label={t("ingest.document.body.label")}
           hint={t("ingest.document.body.hint")}
           value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            setPreview(null);
-          }}
+          onChange={(event) => changeText(event.target.value)}
+          className="text-16 sm:text-14"
           autoRows
           maxRows={18}
           placeholder={t("ingest.document.body.placeholder")}
@@ -712,7 +806,7 @@ function DocumentTab({ readOnly }: { readOnly: boolean }) {
         <Select
           label={t("ingest.document.archetype.label")}
           value={archetype}
-          onChange={selectArchetype}
+          onChange={(next) => { setArchetype(next); invalidateReview(); }}
           disabled={!canEdit}
           options={[
             { value: AUTO, label: t("ingest.document.archetype.auto") },
@@ -749,10 +843,7 @@ function DocumentTab({ readOnly }: { readOnly: boolean }) {
         <RadioGroup
           label="source_class"
           value={sourceClass}
-          onChange={(v) => {
-            setSourceClass(v);
-            setPreview(null);
-          }}
+          onChange={(next) => { setSourceClass(next); invalidateReview(); }}
           disabled={!canEdit}
           options={[
             {
@@ -775,17 +866,36 @@ function DocumentTab({ readOnly }: { readOnly: boolean }) {
             },
           ]}
         />
-        <div>
-          <Button variant="primary" loading={previewing} disabled={!canPreview} onClick={() => void onPreview()}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Button
+            ref={previewButton}
+            variant={reviewed ? "default" : "primary"}
+            loading={previewing}
+            disabled={!canPreview}
+            onClick={() => void onPreview()}
+          >
             {t("ingest.document.preview")}
           </Button>
+          <div aria-live="polite" className="text-13 text-ink-2">
+            {review.phase === "stale" && !readOnly && t("ingest.document.reviewStale")}
+          </div>
         </div>
       </section>
 
       {/* Step two: preview → confirm */}
-      {preview && (
-        <section className="flex flex-col gap-4">
-          <SectionRule no={2} title={t("ingest.document.preview")} />
+      {preview && reviewed && (
+        <section aria-labelledby="document-intake-review" className="flex flex-col gap-4 border-t border-line pt-5">
+          <header className="flex flex-col gap-1">
+            <h2
+              ref={reviewHeading}
+              id="document-intake-review"
+              tabIndex={-1}
+              className="scroll-mt-[var(--masthead-height,3rem)] font-serif text-20 text-ink"
+            >
+              {t("ingest.document.review")}
+            </h2>
+            <p className="break-words text-14 font-medium text-ink-2">{reviewed.input.title}</p>
+          </header>
           <p className="text-13 text-ink-2">
             {t("ingest.document.normalizedPrefix")}
             <Mono>{preview.normalized.block_count}</Mono>{" "}
@@ -833,7 +943,7 @@ function DocumentTab({ readOnly }: { readOnly: boolean }) {
               label={t("ingest.document.treatmentOverride")}
               value={treatment}
               onChange={setTreatment}
-              disabled={readOnly}
+              disabled={!canEdit}
               options={TREATMENTS.map((option) => ({
                 value: option,
                 label:
@@ -846,7 +956,7 @@ function DocumentTab({ readOnly }: { readOnly: boolean }) {
               label={t("ingest.document.semanticOverride")}
               value={semantic}
               onChange={setSemantic}
-              disabled={readOnly}
+              disabled={!canEdit}
               options={SEMANTICS.map((option) => ({
                 value: option,
                 label:
@@ -860,7 +970,7 @@ function DocumentTab({ readOnly }: { readOnly: boolean }) {
             <Button
               variant="primary"
               loading={submitting}
-              disabled={readOnly}
+              disabled={!canEdit}
               onClick={() => void onConfirm()}
             >
               {t("ingest.document.confirm")}
@@ -870,11 +980,14 @@ function DocumentTab({ readOnly }: { readOnly: boolean }) {
       )}
 
       {error && (
-        <Callout tone="danger" title={t("ingest.document.failed")}>
-          <Mono className="break-all">{error}</Mono>
+        <Callout tone="danger">
+          <p className="font-medium text-ink">
+            {t(error.phase === "preview" ? "ingest.document.previewFailed" : "ingest.document.failed")}
+          </p>
+          <p className="mt-1 break-words">{error.detail}</p>
         </Callout>
       )}
-      {result && <IngestResultCallout result={result} />}
+      {result && !readOnly && <DocumentResult receipt={result} />}
     </div>
   );
 }
