@@ -27,6 +27,7 @@ export const steward = defineMessages({
     "steward.description": "与知识库管家对话。",
 
     "steward.status.live": "会话进行中",
+    "steward.transcript": "与管家的对话",
     "steward.status.idle": "尚未开始",
     "steward.status.exited": "会话已结束",
     "steward.status.connecting": "连接中…",
@@ -92,6 +93,7 @@ export const steward = defineMessages({
       "Talk with your library’s Steward.",
 
     "steward.status.live": "session running",
+    "steward.transcript": "Steward conversation",
     "steward.status.idle": "not started",
     "steward.status.exited": "session ended",
     "steward.status.connecting": "connecting…",

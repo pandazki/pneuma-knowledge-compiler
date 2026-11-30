@@ -14,7 +14,7 @@
  * editable. The rule is enforced in `liveContextChat.ts`, not here; this only shows it.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Check, Pencil, Send, Trash2, X, Zap } from "lucide-react";
 import type { ChatMode, LiveRole, LiveTurn, RoleColour } from "@/lib/liveContextChat";
 import { canEditTurn } from "@/lib/liveContextChat";
@@ -22,7 +22,7 @@ import { useT } from "@/lib/useT";
 import { fmtTime } from "@/lib/format";
 import { Button } from "@/ui/Button";
 import { IconButton } from "@/ui/IconButton";
-import { ScrollRegion } from "@/ui/ScrollRegion";
+import { ConversationScroll } from "@/views/_shared/ConversationScroll";
 import { TextArea } from "@/ui/TextArea";
 import { cn } from "@/ui/cn";
 import { RolePills, roleInk } from "./RolePills";
@@ -68,14 +68,13 @@ export function ChatPanel(props: ChatPanelProps) {
 
   const [editing, setEditing] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const restoreEditFocus = useRef<string | null>(null);
   const roleOf = (id: string) => roles.find((r) => r.id === id);
 
-  // Follow the conversation as it grows — a chat that does not scroll to the newest turn is a
-  // log, not a conversation.
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [turns.length]);
+  function closeEditor(id: string) {
+    restoreEditFocus.current = id;
+    setEditing(null);
+  }
 
   const activeRole = roleOf(activeRoleId);
 
@@ -88,7 +87,7 @@ export function ChatPanel(props: ChatPanelProps) {
         </span>
       </header>
 
-      <ScrollRegion className="min-h-0 flex-1 px-3 py-3">
+      <ConversationScroll revision={turns.length} label={t("liveContext.chat.title")} className="px-3 py-3 max-lg:max-h-[46dvh]">
         {turns.length === 0 ? (
           <p className="mt-6 text-center text-13 text-ink-3">{t("liveContext.chat.empty")}</p>
         ) : (
@@ -121,17 +120,22 @@ export function ChatPanel(props: ChatPanelProps) {
                     <div className="flex w-full max-w-[85%] items-start gap-1">
                       <TextArea
                         value={editDraft}
+                        autoFocus
+                        onKeyDown={(event) => {
+                          if (event.key === "Escape") closeEditor(turn.id);
+                        }}
                         onChange={(e) => setEditDraft(e.target.value)}
                         rows={2}
                         aria-label={t("liveContext.turn.text")}
-                        wrapperClassName="flex-1"
+                        wrapperClassName="min-w-0 flex-1"
                       />
                       <IconButton
                         size="sm"
                         aria-label={t("liveContext.chat.saveEdit")}
+                        disabled={!editDraft.trim()}
                         onClick={() => {
                           onEditTurn(turn.id, editDraft);
-                          setEditing(null);
+                          closeEditor(turn.id);
                         }}
                       >
                         <Check size={13} aria-hidden />
@@ -139,7 +143,7 @@ export function ChatPanel(props: ChatPanelProps) {
                       <IconButton
                         size="sm"
                         aria-label={t("liveContext.chat.cancelEdit")}
-                        onClick={() => setEditing(null)}
+                        onClick={() => closeEditor(turn.id)}
                       >
                         <X size={13} aria-hidden />
                       </IconButton>
@@ -148,7 +152,7 @@ export function ChatPanel(props: ChatPanelProps) {
                     <div className={cn("flex max-w-[85%] items-start gap-1", owner && "flex-row-reverse")}>
                       <p
                         className={cn(
-                          "whitespace-pre-wrap rounded-2 border px-3 py-2 text-14",
+                          "min-w-0 whitespace-pre-wrap rounded-2 border px-3 py-2 text-14 [overflow-wrap:anywhere]",
                           turn.sent && mode === "stream"
                             ? "border-line bg-bg text-ink-2"
                             : "border-line-2 bg-raised text-ink",
@@ -162,10 +166,15 @@ export function ChatPanel(props: ChatPanelProps) {
                         {turn.text}
                       </p>
                       {editable && (
-                        <span className="flex shrink-0 gap-0.5 opacity-0 transition-opacity group-hover/turn:opacity-100 focus-within:opacity-100">
+                        <span className="flex shrink-0 gap-0.5 opacity-100 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover/turn:opacity-100 pointer-fine:focus-within:opacity-100">
                           <IconButton
                             size="sm"
                             aria-label={t("liveContext.chat.edit")}
+                            ref={(node) => {
+                              if (!node || restoreEditFocus.current !== turn.id) return;
+                              restoreEditFocus.current = null;
+                              node.focus({ preventScroll: true });
+                            }}
                             onClick={() => {
                               setEditDraft(turn.text);
                               setEditing(turn.id);
@@ -189,8 +198,7 @@ export function ChatPanel(props: ChatPanelProps) {
             })}
           </ol>
         )}
-        <div ref={endRef} />
-      </ScrollRegion>
+      </ConversationScroll>
 
       {/* the composer */}
       <div className="shrink-0 border-t border-line px-3 py-2">

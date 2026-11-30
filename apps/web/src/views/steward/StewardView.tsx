@@ -56,7 +56,7 @@ import { Callout } from "@/ui/Callout";
 import { EmptyState } from "@/ui/EmptyState";
 import { Dialog } from "@/ui/Dialog";
 import { Mono } from "@/ui/Mono";
-import { ScrollRegion } from "@/ui/ScrollRegion";
+import { ConversationScroll } from "@/views/_shared/ConversationScroll";
 import { Tooltip } from "@/ui/Tooltip";
 import { CallSurface } from "./CallSurface";
 import { StewardComposer } from "./StewardComposer";
@@ -83,7 +83,6 @@ export default function StewardView() {
   const [images, setImages] = useState<StewardImage[]>([]);
   const [zoomed, setZoomed] = useState<StewardImage | null>(null);
   const socketRef = useRef<StewardSocket | null>(null);
-  const tailRef = useRef<HTMLDivElement | null>(null);
 
   // The status read is what draws the page before a socket exists: a deployment with no
   // coding agent must show its empty state without opening one.
@@ -145,10 +144,6 @@ export default function StewardView() {
     libraryChanged();
     setConversation((c) => clearInvalidations(c));
   }, [conversation.invalidations, libraryChanged]);
-
-  useEffect(() => {
-    tailRef.current?.scrollIntoView({ block: "end" });
-  }, [conversation.seq]);
 
   const send = useCallback(() => {
     const text = draft.trim();
@@ -274,7 +269,7 @@ export default function StewardView() {
           {t("steward.empty.detail", { detail: notConfigured })}
         </Callout>
       )}
-      <ScrollRegion className="min-h-0 flex-1">
+      <ConversationScroll revision={conversation.seq} label={t("steward.transcript")}>
         <ol className="flex flex-col gap-3 pr-2">
           {conversation.items.map((item) => (
             <li key={item.id}>
@@ -298,8 +293,7 @@ export default function StewardView() {
             </div>
           </Callout>
         )}
-        <div ref={tailRef} />
-      </ScrollRegion>
+      </ConversationScroll>
       <div className="mt-3 border-t border-line pt-3">
         <StewardComposer
           draft={draft}

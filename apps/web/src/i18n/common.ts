@@ -12,6 +12,7 @@ export const common = defineMessages({
   zh: {
     "common.retry": "重试",
     "common.close": "关闭",
+    "common.latestMessages": "最新消息",
     "common.dismissNotice": "关闭提示",
     "common.clear": "清空",
     "common.filterPlaceholder": "过滤…",
@@ -93,6 +94,7 @@ export const common = defineMessages({
   en: {
     "common.retry": "Retry",
     "common.close": "Close",
+    "common.latestMessages": "Latest messages",
     "common.dismissNotice": "Dismiss notice",
     "common.clear": "Clear",
     "common.filterPlaceholder": "Filter…",

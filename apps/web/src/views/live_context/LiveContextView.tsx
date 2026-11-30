@@ -876,7 +876,7 @@ export default function LiveContextView() {
       )}
 
       {/* ------------------------------------------------------- the two live panes */}
-      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-2">
         <ChatPanel
           mode={mode}
           roles={roles}
