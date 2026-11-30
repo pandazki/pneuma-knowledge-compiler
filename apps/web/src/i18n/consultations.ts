@@ -24,13 +24,14 @@ export const consultations = defineMessages({
 
     // --- the access card on a document -------------------------------------------
     "access.title": "访问情况",
-    "access.note": "读取时从派生层联结出来，从不写进页面。",
+    "access.note": "根据当前库的咨询记录计算。",
     "access.lastAccessed": "最近访问",
     "access.hits7d": "7 天内",
     "access.hits30d": "30 天内",
     "access.heat": "热度",
     "access.hits": "{count} 次",
     "access.never": "尚无访问记录",
+    "access.unavailable": "访问数据暂不可用",
     "access.related": "查看相关咨询",
     "access.loading": "读取访问记录…",
 
@@ -122,13 +123,14 @@ export const consultations = defineMessages({
       "The class decides what a question leaves behind, never the answer itself. Silent leaves no trace at all, which is why it is not listed here. At this console the identity decides the class: owner and visitor are both recorded and count as use, a silent visitor leaves nothing, and audit is an API caller's stance rather than a person sitting here.",
 
     "access.title": "Access",
-    "access.note": "Joined at read time out of the derived layer; never written into the page.",
+    "access.note": "Live activity from this library’s consultation records.",
     "access.lastAccessed": "Last read",
     "access.hits7d": "Last 7 days",
     "access.hits30d": "Last 30 days",
     "access.heat": "Heat",
     "access.hits": "{count} time{count||s}",
     "access.never": "No recorded access",
+    "access.unavailable": "Access statistics unavailable",
     "access.related": "Consultations that read this",
     "access.loading": "Reading access records…",
 

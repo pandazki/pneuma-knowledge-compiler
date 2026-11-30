@@ -29,6 +29,7 @@ export const library = defineMessages({
     "library.volumes.aria": "本主题的各卷",
     "library.volumes.label": "卷",
     "library.volumes.main": "当前卷",
+    "library.volumes.closed": "已结卷 {number}",
 
     "library.neighborhood.title": "邻域",
     "library.neighborhood.note": "双向脉络索引：每一行都带上写出这条链接的那句断言。",
@@ -95,6 +96,7 @@ export const library = defineMessages({
     "library.volumes.aria": "Volumes of this subject",
     "library.volumes.label": "Volumes",
     "library.volumes.main": "Open volume",
+    "library.volumes.closed": "Closed volume {number}",
 
     "library.neighborhood.title": "Neighbourhood",
     "library.neighborhood.note":

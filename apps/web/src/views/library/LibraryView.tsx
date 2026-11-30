@@ -64,6 +64,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { ArchiveInventoryDrawer } from "@/views/archive/ArchiveInventoryDrawer";
 import { ArchiveProposalDialog } from "@/views/archive/ArchiveProposalDialog";
 import { AccessCard } from "./AccessCard";
+import { libraryReturnFor, rememberLibraryReturn, type LedgerMode } from "./readingReturn";
 import { NeighborhoodCard } from "./NeighborhoodCard";
 import { CitationList, type CitationEntry } from "@/components/CitationList";
 import { Badge } from "@/ui/Badge";
@@ -193,6 +194,7 @@ export default function LibraryView() {
   // so a deep link into a folded folder does not land on an invisible row.
   useEffect(() => {
     if (!askedForPath) return;
+    if (isArchivedPath(askedForPath)) setArchiveOpen(true);
     const parts = askedForPath.split("/").slice(0, -1);
     if (parts.length === 0) return;
     setOpenOverrides((prev) => {
@@ -375,7 +377,7 @@ export default function LibraryView() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {activeDoc ? (
             <DocumentProof
-              key={activeDoc.document_id ?? activeDoc.path}
+              key={activeDoc.path}
               doc={activeDoc}
               model={model}
               linkIndex={linkIndex}
@@ -773,7 +775,14 @@ function DocumentProof({
   const focusSource = useApp((s) => s.focusSource);
   const currentUser = useApp((s) => s.currentUser);
   const lens = useApp((s) => s.lens);
+  const identityEpoch = useApp((s) => s.identityEpoch);
+  const plane = useApp((s) => s.currentKbSnapshot?.snapshot_id ?? s.currentSnapshot);
+  const readingScope = JSON.stringify([identityEpoch, currentUser, plane]);
+  const selection = useApp((s) => s.selection);
+  const openConsultations = useApp((s) => s.openConsultations);
   const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
+  const article = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const labels = model.dataset.claimLabels;
 
   // The wording lib/citations needs, injected: that module is transpiled standalone by its
@@ -835,7 +844,11 @@ function DocumentProof({
     () => supersededCount(ledger, supersession),
     [ledger, supersession],
   );
-  const [bodyView, setBodyView] = useState<"current" | "history">("current");
+  const savedReturn = useMemo(
+    () => libraryReturnFor(window.history.state, readingScope, doc.path),
+    [readingScope, doc.path, selection],
+  );
+  const [bodyView, setBodyView] = useState<LedgerMode>(savedReturn?.mode ?? "current");
   /**
    * The archive mark, read off the PATH and off nothing else (docs/design/archive.md §2.1) —
    * the same rule the service, the gate and `rebuild_derived` read it by. A page here says so
@@ -876,35 +889,66 @@ function DocumentProof({
     [doc.path, record, fullTarget],
   );
   const focusAnchor = highlightAnchor ?? selectedAnchor;
-  // A deep link (History → “State changed” → the claim) can land ON a superseded claim. The
-  // page must not open in the one view that hides its own target.
+  const openingHistory = isSuperseded(supersession, focusAnchor);
   useEffect(() => {
-    if (focusAnchor && isSuperseded(supersession, focusAnchor)) setBodyView("history");
-  }, [focusAnchor, supersession]);
+    if (savedReturn) setBodyView(savedReturn.mode);
+    else if (openingHistory) setBodyView("history");
+  }, [focusAnchor, openingHistory, savedReturn]);
   const showingHistory = !hasChain || bodyView === "history";
   const visibleClaims = useMemo(
     () => (showingHistory ? ledger.claims : currentClaims(ledger, supersession)),
     [ledger, showingHistory, supersession],
   );
-  // A return from Sources remounts the proof at its claim address. Focus the claim
-  // control once on arrival so keyboard reading resumes at the same passage.
-  const arrivalAnchor = useRef(focusAnchor);
-  useEffect(() => {
-    if (!focusAnchor) return;
-    const claim = document.getElementById(`claim-${focusAnchor}`);
-    if (!claim) return;
-    claim.scrollIntoView({ block: "center" });
-    if (arrivalAnchor.current === focusAnchor) {
-      claim.querySelector<HTMLButtonElement>("[data-claim-anchor]")?.focus({ preventScroll: true });
-      arrivalAnchor.current = null;
-    }
-  }, [focusAnchor, showingHistory]);
 
-  const jumpToClaim = (site: { documentId: string | null; anchor: string }) => {
-    if (site.documentId) select({ kind: "claim", documentId: site.documentId, anchor: site.anchor });
-    else
-      document.getElementById(`claim-${site.anchor}`)?.scrollIntoView({ block: "center" });
-  };
+  // Selection still locates a claim on entry. A deliberate evidence or lineage jump also
+  // leaves the originating entry in browser history with its exact trigger and ledger mode.
+  const directAnchor = useRef(focusAnchor);
+  useEffect(() => {
+    if (savedReturn && savedReturn.mode !== bodyView) return;
+    const claim = focusAnchor ? document.getElementById(`claim-${focusAnchor}`) : null;
+    const origin = savedReturn ? article.current?.querySelector<HTMLButtonElement>(
+      `[data-library-link="${CSS.escape(savedReturn.trigger)}"]`,
+    ) : null;
+    if (focusAnchor && !claim && !origin) return;
+    const hash = window.location.hash;
+    const deliberateArrival = window.history.state?.libraryArrival === readingScope;
+    const frame = requestAnimationFrame(() => {
+      if (window.location.hash !== hash) return;
+      if (origin) {
+        origin.scrollIntoView({ block: "center" });
+        origin.focus({ preventScroll: true });
+      } else if (claim) {
+        claim.scrollIntoView({ block: "center" });
+        if (deliberateArrival || directAnchor.current === focusAnchor) {
+          claim.querySelector<HTMLButtonElement>("[data-claim-anchor]")?.focus({ preventScroll: true });
+          directAnchor.current = null;
+        }
+      } else if (deliberateArrival) {
+        heading.current?.scrollIntoView({ block: "center" });
+        heading.current?.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [bodyView, focusAnchor, readingScope, savedReturn]);
+
+  function leave(trigger: string, navigate: () => void, fromClaim?: string | null) {
+    const origin = fromClaim
+      ? { kind: "claim" as const, documentId: doc.path, anchor: fromClaim }
+      : selection ?? { kind: "document" as const, id: doc.path };
+    select(origin);
+    rememberLibraryReturn(readingScope, doc.path, trigger, bodyView);
+    navigate();
+  }
+
+  function follow(trigger: string, next: Selection, fromClaim?: string | null) {
+    leave(trigger, () => {
+      const from = window.location.hash;
+      jump(next, "library");
+      if (window.location.hash !== from) {
+        window.history.replaceState({ ...window.history.state, libraryArrival: readingScope }, "");
+      }
+    }, fromClaim);
+  }
 
   // Consecutive list_items merge into one list; paragraphs each stand alone.
   const groups = useMemo(() => {
@@ -968,7 +1012,7 @@ function DocumentProof({
     const sideDisputed = note?.disputed ?? disputedNote;
     const sideOpen = note?.open_question ?? openQuestionNote;
     const flags = c.flags ?? [];
-    const claimSelection: Selection = c.anchor && doc.document_id
+    const claimSelection: Selection = c.anchor
       ? { kind: "claim", documentId: documentAddress(doc.path, doc.document_id, doc), anchor: c.anchor }
       : null;
     const selected = !!c.anchor && c.anchor === (highlightAnchor ?? selectedAnchor);
@@ -985,10 +1029,12 @@ function DocumentProof({
           <button
             type="button"
             title={t("library.supersession.jump", { anchor: successor.anchor })}
-            onClick={(e) => {
-              e.stopPropagation();
-              jumpToClaim(successor);
-            }}
+            data-library-link={`successor:${c.anchor}`}
+            onClick={() => follow(
+              `successor:${c.anchor}`,
+              { kind: "claim", documentId: successor.path, anchor: successor.anchor },
+              c.anchor,
+            )}
             className="rounded-1 transition-opacity duration-120 hover:opacity-80"
           >
             <Badge tone="warn">
@@ -996,17 +1042,19 @@ function DocumentProof({
             </Badge>
           </button>
         )}
-        {replaced && (
+        {replacedSite && (
           <button
             type="button"
-            title={t("library.supersession.jump", { anchor: replaced })}
-            onClick={(e) => {
-              e.stopPropagation();
-              jumpToClaim(replacedSite ?? { documentId: doc.document_id, anchor: replaced });
-            }}
+            title={t("library.supersession.jump", { anchor: replacedSite.anchor })}
+            data-library-link={`predecessor:${c.anchor}`}
+            onClick={() => follow(
+              `predecessor:${c.anchor}`,
+              { kind: "claim", documentId: replacedSite.path, anchor: replacedSite.anchor },
+              c.anchor,
+            )}
             className="rounded-1 transition-opacity duration-120 hover:opacity-80"
           >
-            <Badge>{t("library.supersession.supersedes", { anchor: replaced })}</Badge>
+            <Badge>{t("library.supersession.supersedes", { anchor: replacedSite.anchor })}</Badge>
           </button>
         )}
         {successor && successor.path !== doc.path && (
@@ -1120,7 +1168,7 @@ function DocumentProof({
         }}
         className={cn(
           "flex flex-col gap-2 py-3 md:flex-row md:gap-6",
-          c.anchor && doc.document_id && "cursor-pointer rounded-1",
+          c.anchor && "cursor-pointer rounded-1",
           selected && "bg-accent-soft",
         )}
       >
@@ -1135,7 +1183,7 @@ function DocumentProof({
   };
 
   return (
-    <article className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <article ref={article} className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* The masthead stays put: which document you are reading is never scrolled away. */}
       <header className="sticky top-[var(--masthead-height,3rem)] z-10 shrink-0 border-b border-line bg-bg pb-4 lg:static">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -1171,7 +1219,8 @@ function DocumentProof({
               <button
                 type="button"
                 title={fullTarget.path}
-                onClick={() => select({ kind: "document", id: fullTarget.path })}
+                data-library-link="archive-full"
+                onClick={() => follow("archive-full", { kind: "document", id: fullTarget.path })}
                 className="rounded-1 text-accent transition-colors duration-120 hover:bg-hover hover:underline"
               >
                 <Mono className="break-all text-12">{fullTarget.path}</Mono>
@@ -1205,9 +1254,9 @@ function DocumentProof({
                 type="button"
                 title={page.path}
                 disabled={page.current}
-                // By path, like every other lens row: the family is keyed by path, and a
-                // page of it may be a record's subject rather than an id of its own.
-                onClick={() => select({ kind: "document", id: page.path })}
+                aria-current={page.current ? "page" : undefined}
+                data-library-link={`volume:${page.path}`}
+                onClick={() => follow(`volume:${page.path}`, { kind: "document", id: page.path })}
                 className={cn(
                   "rounded-1 px-1 text-12 transition-colors duration-120",
                   page.current
@@ -1215,12 +1264,16 @@ function DocumentProof({
                     : "text-accent hover:bg-hover hover:underline",
                 )}
               >
-                {page.main ? t("library.volumes.main") : page.label}
+                {page.main ? t("library.volumes.main") : t("library.volumes.closed", { number: page.label.slice(1) })}
               </button>
             ))}
           </nav>
         )}
-        <h2 className="mt-1 max-w-measure font-serif text-30 leading-[1.25] text-balance text-ink">
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className="mt-1 max-w-measure font-serif text-30 leading-[1.25] text-balance text-ink outline-none"
+        >
           {doc.title}
         </h2>
         <div className="mt-2 flex flex-wrap items-baseline gap-x-3 text-12 text-ink-3">
@@ -1270,7 +1323,7 @@ function DocumentProof({
                 size="sm"
                 aria-label={t("library.supersession.aria")}
                 value={bodyView}
-                onChange={(v) => setBodyView(v as "current" | "history")}
+                onChange={(v) => setBodyView(v === "history" ? "history" : "current")}
                 options={[
                   { value: "current", label: t("library.supersession.current") },
                   { value: "history", label: t("library.supersession.history") },
@@ -1336,7 +1389,11 @@ function DocumentProof({
               <li key={p.patch_id} className="border-b border-line last:border-b-0">
                 <button
                   type="button"
-                  onClick={() => jump({ kind: "patch", id: p.patch_id }, "history")}
+                  data-library-link={`patch:${p.patch_id}`}
+                  onClick={() => leave(
+                    `patch:${p.patch_id}`,
+                    () => jump({ kind: "patch", id: p.patch_id }, "history"),
+                  )}
                   className="flex w-full items-baseline gap-3 py-1.5 text-left transition-colors duration-120 hover:bg-hover"
                 >
                   <Mono className="text-12 text-accent">{p.patch_id}</Mono>
@@ -1368,6 +1425,10 @@ function DocumentProof({
           <NeighborhoodCard
             index={linkIndex}
             path={doc.path}
+            onOpen={(path, trigger, anchor) => follow(
+              trigger,
+              anchor ? { kind: "claim", documentId: path, anchor } : { kind: "document", id: path },
+            )}
             titleOf={(path) => {
               const target = model.docByPath.get(path);
               return target ? documentDisplayTitle(target) : null;
@@ -1384,7 +1445,11 @@ function DocumentProof({
       {currentUser && lens === "owner" && (
         <section className="mt-6">
           <SectionRule no={6} title={t("access.title")} />
-          <AccessCard userId={currentUser} path={doc.path} />
+          <AccessCard
+            userId={currentUser}
+            path={doc.path}
+            onOpenConsultations={() => leave("consultations", () => openConsultations(doc.path))}
+          />
         </section>
       )}
       </div>

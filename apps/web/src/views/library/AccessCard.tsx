@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getAccessStats, type AccessStats } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
-import { useApp } from "@/lib/store";
+import { Button } from "@/ui/Button";
 import { useT } from "@/lib/useT";
 import { Mono } from "@/ui/Mono";
 
@@ -15,28 +15,31 @@ import { Mono } from "@/ui/Mono";
  *
  * The card asks about ONE target, the document, and that is the honest unit: the ledger
  * counts a page once per pass however many of its claims travelled, so a per-claim card
- * would be ranking claims by nothing anybody meant. A page nobody has read says so quietly —
- * "no recorded access" is an answer, not an error — and so does a ledger that cannot be
- * reached at all: a canonical page must remain readable when the derived layer is down.
+ * would be ranking claims by nothing anybody meant. A failed usage request leaves both the
+ * canonical page and the route to its consultations available.
  */
-export function AccessCard({ userId, path }: { userId: string; path: string }) {
+export function AccessCard({ userId, path, onOpenConsultations }: {
+  userId: string;
+  path: string;
+  onOpenConsultations: () => void;
+}) {
   const t = useT();
-  const openConsultations = useApp((s) => s.openConsultations);
   const [stats, setStats] = useState<AccessStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
     setStats(null);
+    setFailed(false);
     getAccessStats(userId, "document", path)
       .then((next) => {
         if (alive) setStats(next);
       })
       .catch(() => {
-        // A card, not a page. An unreachable ledger renders as "no recorded access" rather
-        // than as an error banner over a document that is perfectly readable without it.
-        if (alive) setStats(null);
+        if (alive) setFailed(true);
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -44,7 +47,7 @@ export function AccessCard({ userId, path }: { userId: string; path: string }) {
     return () => {
       alive = false;
     };
-  }, [userId, path]);
+  }, [userId, path, attempt]);
 
   const read = stats != null && stats.last_accessed_at != null;
 
@@ -52,6 +55,13 @@ export function AccessCard({ userId, path }: { userId: string; path: string }) {
     <div className="mt-3 flex flex-col gap-2">
       {loading ? (
         <p className="text-13 text-ink-3">{t("access.loading")}</p>
+      ) : failed ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="status" className="text-13 text-ink-3">{t("access.unavailable")}</p>
+          <Button size="sm" variant="ghost" onClick={() => setAttempt((value) => value + 1)}>
+            {t("common.retry")}
+          </Button>
+        </div>
       ) : read ? (
         <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
           <div className="flex items-baseline gap-2">
@@ -83,7 +93,8 @@ export function AccessCard({ userId, path }: { userId: string; path: string }) {
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <button
           type="button"
-          onClick={() => openConsultations(path)}
+          data-library-link="consultations"
+          onClick={onOpenConsultations}
           className="text-13 text-accent transition-colors duration-120 hover:underline"
         >
           {t("access.related")}
