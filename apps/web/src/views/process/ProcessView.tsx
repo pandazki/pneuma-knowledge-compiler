@@ -43,6 +43,10 @@ import { cn } from "@/ui/cn";
 /** The statuses still in the pipeline (what keeps the poll going). */
 const ACTIVE_STATUSES = new Set(["queued", "running", "claimed"]);
 const PAGE_SIZE = 25;
+// Keep the read-only labels aligned with the worker table in job_lanes.py.
+const DERIVED_JOB_KINDS = new Set(["index", "episodes", "recall_projection", "recall_rebuild"]);
+
+type ResumeFeedback = { target: string } & ({ count: number } | { error: string });
 
 /**
  * How far a deep link will page forward looking for its job before saying it cannot find it.
@@ -59,35 +63,55 @@ const LOCATE_PAGE_LIMIT = 8;
  */
 function statusText(
   t: TFunction,
-  status: string,
-  ok: boolean | null,
+  job: JobSummary,
 ): { label: string; className: string } {
-  switch (status) {
-    // The queue's terminal status is `done`, and `ok` says whether the job actually landed:
-    // a gate-rejected compile is `done` with `ok: false`, and that is a failed job.
+  switch (job.status) {
     case "done":
-      if (ok === false) return { label: t("process.status.failed"), className: "text-danger" };
-      return { label: t("process.status.compiled"), className: "text-ink" };
+      if (job.ok === false) return { label: t("process.status.failed"), className: "text-danger" };
+      // A successful compile with no canonical change has no edition to open.
+      return {
+        label: t(job.kind === "compile" && job.snapshot_ref ? "process.status.compiled" : "process.status.completed"),
+        className: "text-ink",
+      };
     case "compiled":
       return { label: t("process.status.compiled"), className: "text-ink" };
+    case "succeeded":
+      return { label: t("process.status.completed"), className: "text-ink" };
     case "failed":
       return { label: t("process.status.failed"), className: "text-danger" };
     case "running":
     case "claimed":
       return { label: t("process.status.running"), className: "text-ink-2" };
     case "queued":
-      return { label: t("process.status.queued"), className: "text-ink-3" };
-    // Its own state, in ordinary ink: the retries ran out and the job is waiting for a
-    // person. Nothing about it was judged wrong, so it is not written in the failure red.
+      if (isWaitingDetail(job.detail)) {
+        return { label: t("process.row.waiting"), className: "text-ink-2" };
+      }
+      return {
+        label: t(job.waiting_for === "steward" ? "process.row.steward" : "process.status.queued"),
+        className: "text-ink-2",
+      };
     case "paused":
       return { label: t("process.status.paused"), className: "text-ink-2" };
     default:
-      return { label: status, className: "text-ink-2" };
+      return { label: job.status, className: "text-ink-2" };
   }
 }
 
 export default function ProcessView() {
   const currentUser = useApp((s) => s.currentUser);
+  const t = useT();
+  return currentUser ? (
+    <ProcessLedger key={currentUser} userId={currentUser} />
+  ) : (
+    <EmptyState
+      icon={UserRound}
+      title={t("process.noUser.title")}
+      description={t("process.noUser.description")}
+    />
+  );
+}
+
+function ProcessLedger({ userId }: { userId: string }) {
   const readOnly = useApp((s) => s.currentSnapshot != null);
   const selection = useApp((s) => s.selection);
   const select = useApp((s) => s.select);
@@ -115,7 +139,10 @@ export default function ProcessView() {
   const [compileError, setCompileError] = useState<string | null>(null);
   /** Which resume is in flight: `all`, or the job id of a single row. */
   const [resuming, setResuming] = useState<string | null>(null);
-  const [resumeError, setResumeError] = useState<string | null>(null);
+  const [resumeFeedback, setResumeFeedback] = useState<ResumeFeedback | null>(null);
+  const selectedRow = useRef<HTMLButtonElement>(null);
+  const bulkResume = useRef<HTMLButtonElement>(null);
+  const ledgerHeading = useRef<HTMLHeadingElement>(null);
 
   const jobs = jobPage?.items ?? null;
   const selectedJobId = selection?.kind === "job" ? selection.id : null;
@@ -139,25 +166,12 @@ export default function ProcessView() {
   const locateRef = useRef<LocateWalk | null>(null);
 
   const reload = useCallback(() => {
-    setPageState(firstPage());
-    setReloadKey((k) => k + 1);
+    setReloadKey((key) => key + 1);
   }, []);
-
-  useEffect(() => {
-    setPageState(firstPage());
-    // A different user is a different queue — and possibly a different engine.
-    summaryAbsent.current = false;
-  }, [currentUser]);
 
   // The job ledger: loaded once; polled every 3s while a running/queued (or claimed) job is
   // present, and cleaned up on unmount.
   useEffect(() => {
-    if (!currentUser) {
-      setJobPage(null);
-      setSummary(null);
-      setLoadError(null);
-      return;
-    }
     let live = true;
     let timer: number | undefined;
     let loaded = false;
@@ -166,10 +180,10 @@ export default function ProcessView() {
         // The summary never fails the ledger: a queue the engine cannot summarize is still
         // a queue whose rows this page can read.
         const [page, counts] = await Promise.all([
-          listJobs(currentUser, { limit: PAGE_SIZE, cursor: pageState.cursor }),
+          listJobs(userId, { limit: PAGE_SIZE, cursor: pageState.cursor }),
           summaryAbsent.current
             ? Promise.resolve(null)
-            : getJobsSummary(currentUser).catch((e: unknown) => {
+            : getJobsSummary(userId).catch((e: unknown) => {
                 if (e instanceof ApiError && e.status === 404) summaryAbsent.current = true;
                 return null;
               }),
@@ -204,7 +218,7 @@ export default function ProcessView() {
       live = false;
       if (timer) window.clearTimeout(timer);
     };
-  }, [currentUser, pageState.cursor, reloadKey, libraryRevision]);
+  }, [userId, pageState.cursor, reloadKey, libraryRevision]);
 
   useEffect(() => {
     if (!selectedJobId) {
@@ -213,7 +227,7 @@ export default function ProcessView() {
       setLocateFailed(null);
       return;
     }
-    if (!jobPage) return;
+    if (!jobPage || jobPageCursor !== pageState.cursor) return;
     const step = locateStep(
       locateRef.current,
       selectedJobId,
@@ -227,11 +241,19 @@ export default function ProcessView() {
     switch (step.kind) {
       case "settled":
         return;
-      case "found":
+      case "found": {
+        const row = selectedRow.current;
+        if (row && document.activeElement !== row && (
+          locateRef.current?.id !== selectedJobId || locateRef.current.pagesWalked >= 0
+        )) {
+          row.focus({ preventScroll: true });
+          row.scrollIntoView({ block: "start" });
+        }
         locateRef.current = step.walk;
         setLocating(false);
         setLocateFailed(null);
         return;
+      }
       case "restart":
         // Start from the top — the job may be on a page BEHIND the one being read.
         locateRef.current = step.walk;
@@ -251,18 +273,26 @@ export default function ProcessView() {
         setPageState((state) => nextPage(state, step.cursor));
         return;
     }
-  }, [jobPage, jobPageCursor, selectedJobId]);
+  }, [jobPage, jobPageCursor, pageState.cursor, selectedJobId]);
+
+  function canMutate() {
+    const state = useApp.getState();
+    return state.currentUser === userId && state.lens === "owner" && state.currentSnapshot == null;
+  }
 
   async function onCompile() {
-    if (!currentUser) return;
+    if (!canMutate() || compiling) return;
     setCompiling(true);
     setCompileResult(null);
     setCompileError(null);
     try {
-      setCompileResult(await compile(currentUser));
-      reload();
+      const result = await compile(userId);
+      if (canMutate()) {
+        setCompileResult(result);
+        reload();
+      }
     } catch (e) {
-      setCompileError((e as Error).message);
+      if (canMutate()) setCompileError((e as Error).message);
     } finally {
       setCompiling(false);
     }
@@ -273,31 +303,51 @@ export default function ProcessView() {
    * finds its dependency still away parks itself again — and a dialog in front of a
    * reversible act only teaches people to dismiss dialogs.
    */
-  async function onResume(body: { job_id?: string; all?: boolean }, token: string) {
-    if (!currentUser) return;
-    setResuming(token);
-    setResumeError(null);
+  async function onResume(body: { job_id?: string; all?: boolean }, target: string) {
+    if (!canMutate() || resuming) return;
+    if (body.job_id && body.job_id !== selectedJobId) {
+      // Opening here leaves focus on the mutation trigger until its result is known.
+      locateRef.current = { id: body.job_id, pagesWalked: -1 };
+      select({ kind: "job", id: body.job_id });
+    }
+    setResuming(target);
+    setResumeFeedback(null);
     try {
-      await resumeJobs(currentUser, body);
+      const { resumed } = await resumeJobs(userId, body);
+      if (!canMutate()) return;
+      setResumeFeedback({ target, count: resumed });
+      if (resumed > 0 && (document.activeElement === document.body || document.activeElement === bulkResume.current)) {
+        const focusTarget = body.all ? ledgerHeading.current : selectedRow.current;
+        focusTarget?.focus({ preventScroll: true });
+      }
       reload();
     } catch (e) {
-      setResumeError((e as Error).message);
+      if (canMutate()) setResumeFeedback({ target, error: (e as Error).message });
     } finally {
       setResuming(null);
     }
   }
 
-  const patchSel = selection?.kind === "patch" ? selection : null;
-
-  if (!currentUser) {
+  function feedbackFor(target: string) {
+    if (readOnly || resumeFeedback?.target !== target) return null;
+    if ("error" in resumeFeedback) {
+      return (
+        <Callout tone="danger" onDismiss={() => setResumeFeedback(null)}>
+          <p className="font-medium">{t("process.paused.resumeFailed")}</p>
+          <Mono className="break-all">{resumeFeedback.error}</Mono>
+        </Callout>
+      );
+    }
     return (
-      <EmptyState
-        icon={UserRound}
-        title={t("process.noUser.title")}
-        description={t("process.noUser.description")}
-      />
+      <p className="text-13 text-ink-2" role="status">
+        {resumeFeedback.count > 0
+          ? t("process.paused.resumed", { count: resumeFeedback.count })
+          : t("process.paused.alreadyResumed")}
+      </p>
     );
   }
+
+  const patchSel = selection?.kind === "patch" ? selection : null;
 
   return (
     <div className="flex max-w-measure flex-col gap-6">
@@ -353,9 +403,10 @@ export default function ProcessView() {
           {compileResult.enqueued.length > 0 ? (
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {compileResult.enqueued.map((id) => (
-                <Mono key={id} className="break-all">
-                  {id}
-                </Mono>
+                <Button key={id} size="sm" variant="ghost" onClick={() => select({ kind: "job", id })}
+                  className="h-auto min-h-8 max-w-full whitespace-normal px-1 text-left text-accent">
+                  <Mono className="break-all">{id}</Mono>
+                </Button>
               ))}
             </span>
           ) : (
@@ -424,6 +475,7 @@ export default function ProcessView() {
             </span>
           ))}
           <Button
+            ref={bulkResume}
             size="sm"
             variant="ghost"
             loading={resuming === "all"}
@@ -435,15 +487,7 @@ export default function ProcessView() {
           </Button>
         </p>
       )}
-      {resumeError && (
-        <Callout
-          tone="danger"
-          title={t("process.paused.resumeFailed")}
-          onDismiss={() => setResumeError(null)}
-        >
-          <Mono className="break-all">{resumeError}</Mono>
-        </Callout>
-      )}
+      {feedbackFor("all")}
 
       {locating && (
         <Callout tone="info">
@@ -454,7 +498,7 @@ export default function ProcessView() {
         <Callout tone="warn" onDismiss={() => setLocateFailed(null)}>
           {t("process.locate.notFound", {
             job: locateFailed,
-            count: LOCATE_PAGE_LIMIT * PAGE_SIZE,
+            count: (LOCATE_PAGE_LIMIT + 1) * PAGE_SIZE,
           })}
         </Callout>
       )}
@@ -476,10 +520,14 @@ export default function ProcessView() {
         />
       ) : (
         <div className="flex flex-col gap-3">
+          <h2 ref={ledgerHeading} tabIndex={-1} className="font-serif text-20 text-ink focus-visible:shadow-none">
+            {t("process.ledger")}
+          </h2>
           <ul className="flex flex-col border-y border-line">
             {jobs.map((j) => {
               const expanded = j.job_id === selectedJobId;
-              const st = statusText(t, j.status, j.ok);
+              const st = statusText(t, j);
+              const derived = DERIVED_JOB_KINDS.has(j.kind);
               return (
                 <li key={j.job_id} className="border-b border-line last:border-b-0">
                   {/* The row expands; the resume act sits BESIDE it rather than inside it —
@@ -496,6 +544,7 @@ export default function ProcessView() {
                       <span aria-hidden className="absolute inset-y-0 left-0 w-0.5 bg-accent" />
                     )}
                     <button
+                      ref={expanded ? selectedRow : undefined}
                       type="button"
                       aria-expanded={expanded}
                       onClick={() =>
@@ -507,24 +556,17 @@ export default function ProcessView() {
                         <Mono className="min-w-0 break-all text-13 text-ink">{j.job_id}</Mono>
                         <Badge>{j.kind}</Badge>
                         <span className={cn("text-13", st.className)}>{st.label}</span>
-                        {/* A parked job is queued, not broken — the word sits BESIDE the
-                            status in muted ink, and carries the worker's own note. */}
-                        {isWaitingDetail(j.detail) && (
-                          <span className="text-12 text-ink-3" title={j.detail ?? undefined}>
-                            {t("process.row.waiting")}
-                          </span>
-                        )}
+                        <span className="text-12 text-ink-3">
+                          {t(derived ? "process.lane.derived" : "process.lane.canonical")}
+                        </span>
                       </span>
                       <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-12 text-ink-3">
                         <span>
                           {t("process.row.created")} <Mono>{fmtTime(j.created_at)}</Mono>
                         </span>
-                        <span>
-                          {t("process.row.completed")} <Mono>{fmtTime(j.completed_at)}</Mono>
-                        </span>
-                        {j.snapshot_ref && (
+                        {j.completed_at && (
                           <span>
-                            snapshot <Mono className="break-all">{j.snapshot_ref}</Mono>
+                            {t("process.row.completed")} <Mono>{fmtTime(j.completed_at)}</Mono>
                           </span>
                         )}
                       </span>
@@ -533,7 +575,7 @@ export default function ProcessView() {
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="my-2"
+                        className="my-2 h-10"
                         loading={resuming === j.job_id}
                         disabled={readOnly || resuming != null}
                         title={readOnly ? t("process.compile.readOnlyHint") : undefined}
@@ -543,7 +585,16 @@ export default function ProcessView() {
                       </Button>
                     )}
                   </div>
-                  {expanded && <JobDetail job={j} userId={currentUser} />}
+                  {expanded && (
+                    <>
+                      {!readOnly && resumeFeedback?.target === j.job_id && (
+                        <div className="border-t border-line bg-surface px-3 py-3">
+                          {feedbackFor(j.job_id)}
+                        </div>
+                      )}
+                      <JobDetail job={j} userId={userId} />
+                    </>
+                  )}
                 </li>
               );
             })}
@@ -555,10 +606,17 @@ export default function ProcessView() {
             total={jobPage?.page.total ?? jobs.length}
             hasNext={jobPage?.page.next_cursor != null}
             noun={t("process.jobNoun")}
-            onPrevious={() => setPageState((state) => previousPage(state))}
+            onPrevious={() => {
+              select(null);
+              setPageState((state) => previousPage(state));
+              ledgerHeading.current?.scrollIntoView({ block: "start" });
+            }}
             onNext={() => {
               const cursor = jobPage?.page.next_cursor;
-              if (cursor) setPageState((state) => nextPage(state, cursor));
+              if (!cursor) return;
+              select(null);
+              setPageState((state) => nextPage(state, cursor));
+              ledgerHeading.current?.scrollIntoView({ block: "start" });
             }}
           />
         </div>
@@ -579,6 +637,8 @@ export default function ProcessView() {
 function JobDetail({ job, userId }: { job: JobSummary; userId: string }) {
   const t = useT();
   const jump = useApp((s) => s.jump);
+  const focusSource = useApp((s) => s.focusSource);
+  const edition = job.kind === "compile" && job.ok === true ? job.snapshot_ref : null;
   const { titles } = useSourceTitles(userId, job.source_ids);
   const reasons = useMemo(() => detailLines(job.detail), [job.detail]);
   return (
@@ -587,7 +647,7 @@ function JobDetail({ job, userId }: { job: JobSummary; userId: string }) {
         termClassName="sm:w-32"
         items={[
           {
-            term: "source_ids",
+            term: t("process.job.sources"),
             definition:
               job.source_ids.length > 0 ? (
                 <span className="flex flex-col gap-1">
@@ -596,10 +656,10 @@ function JobDetail({ job, userId }: { job: JobSummary; userId: string }) {
                       key={id}
                       type="button"
                       title={t("process.job.openSource")}
-                      onClick={() => jump({ kind: "source", id }, "sources")}
+                      onClick={() => focusSource(id)}
                       className="flex min-w-0 flex-col items-start gap-0.5 rounded-1 px-1 py-0.5 text-left transition-colors duration-120 hover:bg-hover"
                     >
-                      <span className="min-w-0 text-13 text-accent">
+                      <span className="min-w-0 break-words text-13 text-accent">
                         {titles[id] ?? t("process.job.sourceUntitled")}
                       </span>
                       <Mono className="break-all text-12 text-ink-3">{id}</Mono>
@@ -610,43 +670,40 @@ function JobDetail({ job, userId }: { job: JobSummary; userId: string }) {
                 "—"
               ),
           },
-          {
-            term: "detail",
+          ...(reasons.length === 0 ? [] : [{
+            term: t(job.status === "paused" || isWaitingDetail(job.detail) ? "process.job.retry" : "process.job.detail"),
             definition:
-              reasons.length === 0 ? (
-                "—"
-              ) : reasons.length === 1 ? (
-                <span className="text-13">{reasons[0]}</span>
+              reasons.length === 1 ? (
+                <span className="break-words text-13">{reasons[0]}</span>
               ) : (
                 <ol className="flex flex-col gap-1">
                   {reasons.map((reason, i) => (
                     <li key={i} className="flex gap-2 text-13">
                       <Mono className="shrink-0 text-12 text-ink-3">{i + 1}</Mono>
-                      <span className="min-w-0">{reason}</span>
+                      <span className="min-w-0 break-words">{reason}</span>
                     </li>
                   ))}
                 </ol>
               ),
-          },
-          {
-            term: "snapshot_ref",
-            definition: job.snapshot_ref ? (
-              <Mono className="break-all">{job.snapshot_ref}</Mono>
-            ) : (
-              "—"
-            ),
-          },
-          {
-            term: "ok",
-            definition:
-              job.ok == null ? "—" : job.ok ? "true" : "false",
-          },
+          }]),
+          ...(job.snapshot_ref ? [{
+            term: t("process.job.ref"),
+            definition: edition ? (
+              <button
+                type="button"
+                onClick={() => jump({ kind: "patch", id: edition }, "history")}
+                className="flex flex-wrap gap-x-2 text-left text-accent underline-offset-2 hover:underline"
+              >
+                {t("process.job.openEdition")} <Mono className="break-all">{edition}</Mono>
+              </button>
+            ) : <Mono className="break-all">{job.snapshot_ref}</Mono>,
+          }] : []),
           // WHO ran the round. A library does not care — its authority is L0 and canonical,
           // and its attribution names the contract and the wording, never the model — but a
           // job row that cannot say which body typed its calls makes "what did this cost"
           // and "why is there no usage here" two unanswerable questions.
           {
-            term: "executor",
+            term: t("process.job.executor"),
             definition: job.executor ? (
               <Mono className="break-all">{job.executor}</Mono>
             ) : (
@@ -656,7 +713,7 @@ function JobDetail({ job, userId }: { job: JobSummary; userId: string }) {
           // Compile is the system's biggest spender. Until the job row carried its own
           // usage, this was the one place money went and nothing said how much.
           {
-            term: "token_usage",
+            term: t("process.job.usage"),
             definition:
               job.token_usage && Object.keys(job.token_usage).length > 0 ? (
                 <UsageLine usage={job.token_usage} cost={job.cost} className="mt-0" />
