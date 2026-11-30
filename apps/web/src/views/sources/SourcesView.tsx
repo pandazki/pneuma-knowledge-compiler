@@ -393,7 +393,7 @@ function CatalogueRow({
       <button
         type="button"
         aria-current={selected ? "true" : undefined}
-        aria-label={t("sources.list.openAria", { title: source.title })}
+        title={t("sources.list.openAria", { title: source.title })}
         onClick={() => onSelect(source.source_id)}
         className={cn(
           // The right padding keeps the digest dot clear of the region's hairline rail.

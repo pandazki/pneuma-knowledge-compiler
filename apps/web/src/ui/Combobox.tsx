@@ -126,7 +126,6 @@ export function Combobox({
           <button
             type="button"
             disabled={disabled}
-            aria-label={triggerAriaLabel}
             aria-describedby={disabled && disabledNote ? `${baseId}-disabled-note` : undefined}
             className={cn(
               "inline-flex h-8 min-w-0 items-center gap-1.5 rounded-2 border border-line-2 bg-surface px-2 text-13 sm:px-2.5 text-ink",
@@ -136,6 +135,7 @@ export function Combobox({
             )}
           >
             {trigger}
+            <span className="sr-only">{triggerAriaLabel}</span>
             <ChevronDown size={13} aria-hidden className="shrink-0 text-ink-3" />
           </button>
         </PopoverPrimitive.Trigger>

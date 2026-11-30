@@ -14,7 +14,7 @@ export function LocaleToggle() {
   const zh = locale === "zh";
   return (
     <Tooltip content={zh ? t("nav.locale.toEn") : t("nav.locale.toZh")}>
-      <IconButton aria-label={t("nav.locale.label")} onClick={toggleLocale}>
+      <IconButton aria-label={`${zh ? "EN" : "ZH"} · ${t("nav.locale.label")}`} onClick={toggleLocale}>
         <span aria-hidden className="font-mono text-12 leading-none tracking-tight">
           {zh ? "EN" : "ZH"}
         </span>

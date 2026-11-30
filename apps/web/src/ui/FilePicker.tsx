@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
 import { FileUp, X } from "lucide-react";
 import { useT } from "@/lib/useT";
@@ -36,6 +36,7 @@ export function FilePicker({
   wrapperClassName,
 }: FilePickerProps) {
   const t = useT();
+  const labelId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
 
@@ -49,11 +50,14 @@ export function FilePicker({
 
   return (
     <div className={cn("flex flex-col gap-1.5", wrapperClassName)}>
-      {label != null && <span className="text-13 font-medium text-ink-2">{label}</span>}
+      {label != null && <span id={labelId} className="text-13 font-medium text-ink-2">{label}</span>}
       <VisuallyHidden.Root asChild>
         <input
           ref={inputRef}
           type="file"
+          tabIndex={-1}
+          aria-labelledby={label != null ? labelId : undefined}
+          aria-label={label == null ? t("common.filePicker.idle") : undefined}
           accept={accept}
           disabled={disabled}
           onChange={(e) => {

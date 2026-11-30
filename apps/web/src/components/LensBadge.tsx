@@ -47,7 +47,7 @@ export function LensBadge() {
       trigger={
         <button
           type="button"
-          aria-label={t("nav.lens.aria")}
+          aria-label={`${t(NAME[lens])} · ${t("nav.lens.aria")}`}
           className={cn(
             "flex min-h-9 w-full items-center gap-1.5 rounded-1 border border-line px-2 text-13",
             "transition-colors duration-120 ease-out hover:bg-hover",

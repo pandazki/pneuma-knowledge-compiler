@@ -16,13 +16,13 @@
   --raised: #ffffff; /* overlays (popover / dialog / menu) */
   --ink: #20201d; /* primary text */
   --ink-2: #57554e; /* secondary text */
-  --ink-3: #6e6b62; /* muted text / placeholder */
+  --ink-3: #68655d; /* muted text / placeholder */
   --line: #e3e1d9; /* hairline rule */
   --line-2: #cfcdc3; /* emphasized divider / control border */
   --accent: #3d5a99; /* blue pencil: links, selection, footnote numbers, focus */
   --accent-ink: #fbfaf7; /* text on an accent ground */
-  --ok: #4a7257;
-  --warn: #94650f;
+  --ok: #466c52;
+  --warn: #875b0e;
   --danger: #a03d2c;
 
   /* Derived (color-mix, no new hex) */
@@ -45,7 +45,7 @@
      and border from its ink by color-mix, exactly as --accent-soft does, so a role is one
      value here and not three. */
   --role-slate: #4b5a6b;
-  --role-amber: #8a6a1f;
+  --role-amber: #795d1b;
   --role-violet: #6a5192;
   --role-teal: #2f6f68;
   --role-rose: #9c4a5c;

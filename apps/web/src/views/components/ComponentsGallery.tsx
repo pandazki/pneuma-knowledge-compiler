@@ -214,6 +214,7 @@ export default function ComponentsGallery() {
                 wrapperClassName="w-full"
               />
               <Select
+                aria-label={t("gallery.select.requiredPlaceholder")}
                 value={null}
                 onChange={() => {}}
                 options={[]}
@@ -225,6 +226,7 @@ export default function ComponentsGallery() {
                 value="a"
                 onChange={() => {}}
                 options={[{ value: "a", label: t("gallery.state.disabledLabel") }]}
+                aria-label={t("gallery.state.disabledLabel")}
                 disabled
                 wrapperClassName="w-full"
               />
@@ -302,12 +304,13 @@ export default function ComponentsGallery() {
                 wrapperClassName="w-full"
               />
               <NumberField
+                aria-label={t("gallery.number.label")}
                 value={0}
                 onChange={() => {}}
                 error={t("gallery.number.error")}
                 wrapperClassName="w-full"
               />
-              <NumberField value={42} onChange={() => {}} disabled wrapperClassName="w-full" />
+              <NumberField aria-label={t("gallery.number.label")} value={42} onChange={() => {}} disabled wrapperClassName="w-full" />
             </Demo>
             <Demo label={t("gallery.demo.slider")}>
               <Slider
