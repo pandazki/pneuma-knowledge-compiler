@@ -485,7 +485,9 @@ A top-level view in `apps/web`: the pipeline map from `stages` + `edges` (condit
 dimmed when their condition is off, so toggling the challenge switch visibly wires and unwires
 that part of the machine), stage cards with live values, origin badges and apply-semantics
 badges, the contract as a document node with an editor and history, the Prompt Studio, and a
-draft → review effects → apply(label) flow landing in a git timeline.
+draft → review effects → apply(label) flow landing in a git timeline. Below 1024px, a
+stage selector sits above the inspector in the page flow. A disclosure shows the same access
+levels, scope and state as the map. Desktop keeps its interactive map and side inspector.
 
 The studio is entered from the prompts stage node and takes the whole canvas: surface list
 grouped by lifecycle on the left, the assembled preview in the centre (toggling framework
@@ -495,6 +497,11 @@ clause, the framework original read-only, the override editor behind an explicit
 way documents are protected, and the AI-rewrite block. Saves accumulate in the existing
 engine draft as overlay entries and flow through the standard review → labelled apply;
 nothing new in versioning.
+
+Below 1280px, the lifecycle groups appear in a prompt selector, with separate reading and
+editing panes. Selecting a clause in the preview opens its editor, and the editor can jump
+straight to the override. The editor keeps unsaved text when switching between panes.
+Changing the selected prompt or clause opens that item's own editor.
 
 A `fragments` surface takes a different centre pane: a one-line statement that this family is
 selected by condition and that the clauses never join into one text, then the clauses

@@ -38,11 +38,11 @@ import type {
   EngineValue,
 } from "@/engine/types";
 import { isEdgeActive, pickLocalized } from "@/lib/engineConsole";
-import type { MessageKey } from "@/lib/i18n";
 import { useLocale, useT } from "@/lib/useT";
 import { IconButton } from "@/ui/IconButton";
 import {
   accessRouteState,
+  accessRouteStatusKey,
   edgeVisualRole,
   placeAccessRouteMerge,
   placeAccessRoutes,
@@ -444,13 +444,6 @@ export function PipelineMap({
       )}
     </ReactFlow>
   );
-}
-
-function accessRouteStatusKey(state: AccessRouteState, conditional: boolean): MessageKey {
-  if (!conditional) return "engineConsole.route.unconditional";
-  if (state === "active") return "engineConsole.route.planActive";
-  if (state === "inactive") return "engineConsole.route.planInactive";
-  return "engineConsole.route.planDependent";
 }
 
 function edgeHandles(

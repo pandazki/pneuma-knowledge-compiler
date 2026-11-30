@@ -1,23 +1,37 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { RotateCcw } from "lucide-react";
 import type { EngineHistoryEntry, EngineSchema, EngineState, EngineValue } from "@/engine/types";
 import { getHistory, getSchema, getState } from "@/engine/api";
 import { useEngineDraft } from "@/engine/draft";
-import { effectiveValues, knobRef, pathFromError, pendingChanges } from "@/lib/engineConsole";
-import { useT } from "@/lib/useT";
+import { effectiveValues, knobRef, pathFromError, pendingChanges, pickLocalized } from "@/lib/engineConsole";
+import { useLocale, useT } from "@/lib/useT";
 import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
 import { EmptyState } from "@/ui/EmptyState";
 import { ErrorState } from "@/ui/ErrorState";
 import { EngineOverview } from "./EngineOverview";
+import { EngineSelect } from "./EngineSelect";
 import { PipelineMap } from "./PipelineMap";
 import { PromptStudio } from "./PromptStudio";
 import { RawFileRepair } from "./RawFileRepair";
 import { ReviewSheet } from "./ReviewSheet";
 import { StageInspector } from "./StageDrawer";
+import { accessRouteState, accessRouteStatusKey } from "./pipelinePresentation";
+
+const desktopMap = typeof window === "undefined" ? null : window.matchMedia("(min-width: 64rem)");
+const showDesktopMap = () => desktopMap?.matches ?? true;
+function watchDesktopMap(onChange: () => void) {
+  desktopMap?.addEventListener("change", onChange);
+  return () => desktopMap?.removeEventListener("change", onChange);
+}
 
 export default function EngineConsoleView() {
   const t = useT();
+  const locale = useLocale();
+  const desktop = useSyncExternalStore(watchDesktopMap, showDesktopMap, () => true);
+  const inspectorId = useId();
+  const stagePickerRef = useRef<HTMLSelectElement>(null);
+  const returningFromStudio = useRef(false);
   const draft = useEngineDraft();
   const [schema, setSchema] = useState<EngineSchema | null>(null);
   const [schemaError, setSchemaError] = useState<string | null>(null);
@@ -89,6 +103,13 @@ export default function EngineConsoleView() {
   const refresh = useCallback(() => setReload((value) => value + 1), []);
   const initialLoading = loading && !schema && !state && history.length === 0;
 
+  useEffect(() => {
+    if (!studioOpen && returningFromStudio.current) {
+      returningFromStudio.current = false;
+      stagePickerRef.current?.focus();
+    }
+  }, [studioOpen]);
+
   if (initialLoading) return <EngineConsoleLoading />;
 
   return (
@@ -99,7 +120,10 @@ export default function EngineConsoleView() {
           state={state}
           pendingCount={changes.length}
           pendingOverlayKeys={pendingOverlayKeys}
-          onBack={() => setStudioOpen(false)}
+          onBack={() => {
+            returningFromStudio.current = true;
+            setStudioOpen(false);
+          }}
           onReview={() => setReviewOpen(true)}
         />
       ) : (
@@ -108,7 +132,7 @@ export default function EngineConsoleView() {
           <div className="engine-console__toolbar">
             <div className="engine-console__identity">
               <h1>{t("engineConsole.title")}</h1>
-              <p>{t("engineConsole.description")}</p>
+              <p>{t(desktop ? "engineConsole.description" : "engineConsole.compactDescription")}</p>
             </div>
             <div className="engine-console__toolbar-actions">
               {changes.length > 0 && (
@@ -147,7 +171,7 @@ export default function EngineConsoleView() {
                 description={t("engineConsole.map.emptyHint")}
               />
             </div>
-          ) : schema ? (
+          ) : schema && desktop ? (
             <PipelineMap
               schema={schema}
               values={values}
@@ -156,16 +180,47 @@ export default function EngineConsoleView() {
               selectedStageId={selectedStageId}
               onSelect={setSelectedStageId}
             />
+          ) : schema ? (
+            <div className="engine-console__compact-navigation">
+              <EngineSelect
+                label={t("engineConsole.stage.picker")}
+                value={selectedStage?.id ?? ""}
+                ref={stagePickerRef}
+                aria-controls={inspectorId}
+                onChange={(event) => setSelectedStageId(event.target.value || null)}
+              >
+                <option value="">{t("engineConsole.overview.title")}</option>
+                {schema.stages.map((stage) => (
+                  <option key={stage.id} value={stage.id}>{pickLocalized(stage.title, locale)}</option>
+                ))}
+              </EngineSelect>
+              {schema.access_routes && schema.access_routes.length > 0 && (
+                <details className="engine-console__compact-routes">
+                  <summary>{t("engineConsole.map.access")}</summary>
+                  <dl>
+                    {schema.access_routes.map((route) => (
+                      <div key={route.id}>
+                        <dt>{pickLocalized(route.title, locale)}</dt>
+                        <dd>
+                          <p>{t(accessRouteStatusKey(accessRouteState(route, values), Boolean(route.condition)))}</p>
+                          <p>{pickLocalized(route.summary, locale)}</p>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              )}
+            </div>
           ) : null}
 
-          <div className="engine-console__legend" aria-hidden>
+          {desktop && <div className="engine-console__legend" aria-hidden>
             <span><i />{t("engineConsole.map.active")}</span>
             <span><i />{t("engineConsole.map.inactive")}</span>
             <span><i />{t("engineConsole.map.access")}</span>
-          </div>
+          </div>}
         </section>
 
-        <aside className="engine-inspector" aria-label={t("engineConsole.inspector.aria")}>
+        <aside id={inspectorId} className="engine-inspector" aria-label={t("engineConsole.inspector.aria")}>
           {selectedStage ? (
             <StageInspector
               key={selectedStage.id}
@@ -173,7 +228,10 @@ export default function EngineConsoleView() {
               state={state}
               history={history}
               stateError={stateError}
-              onClose={() => setSelectedStageId(null)}
+              onClose={() => {
+                setSelectedStageId(null);
+                stagePickerRef.current?.focus();
+              }}
               onRepair={() => setRepairOpen(true)}
               onOpenPromptStudio={() => setStudioOpen(true)}
             />

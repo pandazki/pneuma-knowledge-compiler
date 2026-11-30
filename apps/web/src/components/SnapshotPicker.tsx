@@ -215,9 +215,9 @@ export function SnapshotPicker() {
       trigger={
         <span className="flex min-w-0 items-center gap-1.5">
           {currentKb ? (
-            <Camera size={13} aria-hidden className="shrink-0 text-ink-3" />
+            <Camera size={13} aria-hidden className="hidden shrink-0 text-ink-3 min-[420px]:block" />
           ) : (
-            <History size={13} aria-hidden className="shrink-0 text-ink-3" />
+            <History size={13} aria-hidden className="hidden shrink-0 text-ink-3 min-[420px]:block" />
           )}
           <Mono className="max-w-[13vw] truncate text-13 sm:max-w-24 xl:max-w-40">
             {currentKb

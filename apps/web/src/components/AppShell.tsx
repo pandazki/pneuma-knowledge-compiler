@@ -162,7 +162,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             className={cn(
               "w-full",
               view === "engine_console"
-                ? "flex h-[calc(100dvh-var(--masthead-height))] min-h-0 flex-col overflow-hidden"
+                ? "flex min-h-0 flex-col lg:h-[calc(100dvh-var(--masthead-height))] lg:overflow-hidden"
                 : WIDE_PANE_VIEWS.has(view)
                   ? "px-4 py-4 sm:px-6"
                   : "mx-auto max-w-content px-4 py-6 sm:px-8",

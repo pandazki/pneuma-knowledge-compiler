@@ -2106,72 +2106,234 @@
     to { opacity: 0.48; }
   }
 
-  @media (max-width: 1120px) {
-    .prompt-studio__grid,
+  .engine-select {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+    color: var(--engine-ink-2);
+    font-size: var(--fs-13);
+    font-weight: 500;
+  }
+
+  .engine-select__field {
+    position: relative;
+    min-width: 0;
+  }
+
+  .engine-select__field select {
+    display: block;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 34px 6px 10px;
+    overflow: hidden;
+    border: 1px solid var(--engine-line-2);
+    border-radius: var(--r-2);
+    background: var(--engine-raised);
+    color: var(--engine-ink);
+    font-size: var(--fs-16);
+    text-overflow: ellipsis;
+  }
+
+  .engine-select__field svg {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: 10px;
+    color: var(--engine-ink-2);
+    pointer-events: none;
+    transform: translateY(-50%);
+  }
+
+  .prompt-studio__compact-navigation,
+  .prompt-studio__compact-clause,
+  .prompt-studio__jump-override {
+    display: none;
+  }
+
+  @media (width < 80rem) {
+    .prompt-studio__header {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .prompt-studio__identity {
+      min-width: min(100%, 25rem);
+      flex-wrap: wrap;
+      column-gap: 8px;
+      row-gap: 4px;
+    }
+
+    .prompt-studio__identity h1,
+    .prompt-studio__identity p {
+      overflow: visible;
+      white-space: normal;
+    }
+
+    .prompt-studio__actions {
+      max-width: 100%;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .prompt-studio__grid {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
     .prompt-studio__loading {
-      grid-template-columns: 212px 380px 440px;
+      grid-template-columns: minmax(0, 1fr);
+      overflow: hidden;
+    }
+
+    .prompt-studio__loading > :not(:first-child),
+    .prompt-studio__surfaces,
+    .prompt-studio[data-pane="editor"] .prompt-studio__preview,
+    .prompt-studio[data-pane="preview"] .prompt-studio__editor {
+      display: none;
+    }
+
+    .prompt-studio__compact-navigation {
+      display: flex;
+      flex: 0 0 auto;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--engine-line);
+      background: var(--engine-panel);
+    }
+
+    .prompt-studio__compact-navigation .engine-select {
+      width: 100%;
+      max-width: 36rem;
+    }
+
+    .prompt-studio__compact-clause {
+      display: block;
+      flex: 0 0 auto;
+      padding: 12px 16px 0;
+    }
+
+    .prompt-studio__jump-override {
+      display: block;
+    }
+
+    .prompt-studio__preview,
+    .prompt-studio__editor {
+      flex: 1;
+      border: 0;
+      box-shadow: none;
+    }
+
+    .prompt-studio__preview-heading,
+    .prompt-studio__editor-heading {
+      min-height: 0;
+      flex-wrap: wrap;
+      padding: 12px 16px;
+    }
+
+    .prompt-studio__editor-heading > div:first-child {
+      min-width: 0;
+    }
+
+    .prompt-studio__editor-heading code {
+      overflow: visible;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+
+    .prompt-studio__assembled,
+    .prompt-studio__editor-section {
+      padding-inline: 16px;
     }
   }
 
-  @media (max-width: 760px) {
+  @media (width < 64rem) {
+    .engine-console,
+    .prompt-studio,
+    .prompt-studio__grid {
+      overflow: visible;
+    }
+
     .engine-console__workspace {
-      display: block;
-      position: relative;
+      display: flex;
+      flex-direction: column;
     }
 
-    .engine-console__canvas {
-      height: 100%;
-    }
-
-    .engine-inspector {
-      position: absolute;
-      inset: 0 0 0 auto;
-      width: min(86vw, 420px);
-      box-shadow: -14px 0 34px color-mix(in srgb, var(--engine-ink) 14%, transparent);
-    }
-
-    .engine-console__identity p,
-    .engine-console__legend {
+    .engine-console__canvas::after {
       display: none;
     }
 
     .engine-console__toolbar {
-      max-width: calc(100% - min(86vw, 420px) - 24px);
+      position: static;
+      max-width: none;
+      flex-direction: column;
+      gap: 8px;
+      padding: 16px 16px 0;
     }
 
     .engine-console__identity {
-      padding: 8px 10px;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
     }
 
-    .prompt-studio__identity p,
-    .prompt-studio__pending-count {
-      display: none;
+    .engine-console__identity h1 {
+      font-size: var(--fs-20);
     }
 
-    .prompt-studio__grid,
-    .prompt-studio__loading {
-      grid-template-columns: 204px 360px 420px;
+    .engine-console__identity p {
+      overflow: visible;
+      white-space: normal;
+    }
+
+    .engine-console__compact-navigation {
+      display: grid;
+      max-width: 38rem;
+      justify-items: stretch;
+      gap: 8px;
+      padding: 12px 16px 16px;
+    }
+
+    .engine-console__compact-routes summary {
+      padding-block: 6px;
+      cursor: pointer;
+      color: var(--engine-accent);
+      font-size: var(--fs-13);
+      font-weight: 500;
+    }
+
+    .engine-console__compact-routes dl {
+      display: grid;
+      gap: 12px;
+      padding: 8px 0 0;
+      color: var(--engine-ink-2);
+      font-size: var(--fs-13);
+    }
+
+    .engine-console__compact-routes dt {
+      font-weight: 650;
+      color: var(--engine-ink);
+    }
+
+    .engine-console__compact-routes dd > p:first-child {
+      color: var(--engine-accent);
+    }
+
+    .engine-inspector {
+      border-top: 1px solid var(--engine-line);
+      border-left: 0;
+      box-shadow: none;
+    }
+
+    .engine-inspector__body {
+      overflow: visible;
     }
   }
 
-  @media (max-width: 480px) {
-    .prompt-studio__header {
-      flex-wrap: wrap;
-      gap: 8px;
-      padding-inline: 12px;
-    }
-
-    .prompt-studio__identity {
-      width: 100%;
-      flex-basis: 100%;
-      gap: 4px;
-    }
-
-    .prompt-studio__actions {
-      width: 100%;
-      justify-content: flex-end;
-    }
-
+  @media (width < 30rem) {
     .prompt-studio__resolution-badges {
       display: none;
     }
