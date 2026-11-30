@@ -126,6 +126,7 @@ export interface RecallCache {
  * the same panel the live run drew, with its citations still clickable.
  */
 export interface SessionAsk {
+  includeArchived: boolean;
   question: string;
   mode: RecallMode;
   answer: RecallAnswer;
@@ -948,6 +949,7 @@ export const useApp = create<AppState>((set, get) => ({
     // answering?" unanswerable.
     set({
       currentSnapshot: ref,
+      ...(get().currentKbSnapshot && { recallCache: { ...get().recallCache, answer: null, rag: null, error: null } }),
       currentKbSnapshot: null,
       dataset: null,
       model: null,
@@ -978,6 +980,7 @@ export const useApp = create<AppState>((set, get) => ({
         kbSnapshots: items,
         kbSnapshotsLoading: false,
         kbSnapshotError: null,
+        ...(pinned && !refreshed && { recallCache: { ...get().recallCache, answer: null, rag: null, error: null } }),
         currentKbSnapshot: refreshed,
       });
     } catch (error) {
@@ -992,6 +995,9 @@ export const useApp = create<AppState>((set, get) => ({
   setKbSnapshot: (snapshot) => {
     datasetToken += 1;
     set({
+      ...((snapshot?.snapshot_id ?? null) !== (get().currentKbSnapshot?.snapshot_id ?? null) && {
+        recallCache: { ...get().recallCache, answer: null, rag: null, error: null },
+      }),
       currentKbSnapshot: snapshot,
       // Browsing follows the pin by reading canonical at the commit the snapshot froze — the
       // existing `at=` path, no new endpoint. null → back to HEAD.

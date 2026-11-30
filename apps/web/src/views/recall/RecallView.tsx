@@ -79,7 +79,9 @@ export default function RecallView() {
   const cited = useMemo(() => recallSourceIds(rag, answer), [rag, answer]);
   const { titles } = useSourceTitles(currentUser, cited);
 
-  // Abort the deep SSE stream on unmount.
+  const snapshotId = currentKbSnapshot?.snapshot_id ?? null;
+
+  // Stop reading the stream when the reader leaves.
   useEffect(() => () => abortRef.current?.abort(), []);
 
   // deep's trail, appended one row per tool call. Named rather than inlined because it is a
@@ -92,13 +94,15 @@ export default function RecallView() {
   // clears the settled one. The abort and the clear are the courtesy; `openSitting` below is
   // what makes the drop mechanical, because a response can be in flight past any abort we
   // manage to call, and its next frame would redraw exactly what we just cleared.
-  useEffect(() => {
+  const stopReading = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
     setSearching(false);
     setLiveTrail([]);
     live.reset();
-  }, [identityEpoch, live.reset]);
+  }, [live.reset]);
+
+  useEffect(stopReading, [identityEpoch, snapshotId, stopReading]);
 
   const jumpToCitation = useCallback(
     (c: CitationEntry) =>
@@ -110,11 +114,12 @@ export default function RecallView() {
   );
 
   async function onSearch() {
-    if (!currentUser || !query.trim()) return;
+    if (!currentUser || !query.trim() || abortRef.current) return;
     // The header's read-plane pin travels with every question: a frozen snapshot answers from
     // its own copies of the retrieval layers, so this is the only thing the view has to say.
-    const snapshot = currentKbSnapshot?.snapshot_id ?? null;
-    abortRef.current?.abort();
+    const snapshot = snapshotId;
+    const ac = new AbortController();
+    abortRef.current = ac;
     // Everything this run writes goes through the sitting it opened in — the live picture as
     // much as the settled answer. If the lens changes mid-answer the store is reset and this
     // handle stops writing, so neither the completion nor the next streamed frame can
@@ -125,7 +130,7 @@ export default function RecallView() {
       onStage: live.onStage,
       onToken: live.onToken,
       onStep: appendTrail,
-    });
+    }, () => !ac.signal.aborted && (useApp.getState().currentKbSnapshot?.snapshot_id ?? null) === snapshot);
     setSearching(true);
     setRecallCache({ error: null });
     setLiveTrail([]);
@@ -136,8 +141,6 @@ export default function RecallView() {
         // written, but a slow Meili or Qdrant round trip is exactly the wait the diagram
         // exists to explain. The `done` frame carries the hit list AND its breakdown.
         setRecallCache({ answer: null, rag: null });
-        const ac = new AbortController();
-        abortRef.current = ac;
         await ragStream(
           currentUser,
           query.trim(),
@@ -158,8 +161,6 @@ export default function RecallView() {
         // lane works, the answer text arrives as it is written, and deep additionally appends
         // each tool call to the trail. The finished answer lands with the `done` frame.
         setRecallCache({ rag: null, answer: null });
-        const ac = new AbortController();
-        abortRef.current = ac;
         await recallStream(
           currentUser,
           query.trim(),
@@ -173,7 +174,7 @@ export default function RecallView() {
               // The reading room's own memory of this sitting. Client-side and nowhere
               // else: the ledger of what a library answered is the owner's, and a silent
               // visitor asked for exactly none of it to be written down.
-              sitting.pushSessionAsk({ question: query.trim(), mode, answer: a });
+              sitting.pushSessionAsk({ question: query.trim(), mode, includeArchived, answer: a });
             },
             onError: (m) => {
               if (!ac.signal.aborted) sitting.setRecallCache({ error: m });
@@ -189,7 +190,10 @@ export default function RecallView() {
     } catch (e) {
       sitting.setRecallCache({ error: (e as Error).message, rag: null, answer: null });
     } finally {
-      if (sitting.current()) setSearching(false);
+      if (sitting.current()) {
+        abortRef.current = null;
+        setSearching(false);
+      }
     }
   }
 
@@ -226,7 +230,10 @@ export default function RecallView() {
           value={query}
           onChange={(v) => setRecallCache({ query: v })}
           onKeyDown={(e) => {
-            if (e.key === "Enter") void onSearch();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+              e.preventDefault();
+              void onSearch();
+            }
           }}
           placeholder={
             mode === "rag"
@@ -238,27 +245,32 @@ export default function RecallView() {
         <SegmentedControl
           aria-label={t("recall.mode.aria")}
           value={mode}
-          onChange={(m) => setRecallCache({ mode: m as RecallMode })}
+          onChange={(m) => {
+            stopReading();
+            setRecallCache({ mode: m as RecallMode, rag: null, answer: null, error: null });
+          }}
           options={[
             { value: "rag", label: t("recall.mode.rag") },
             { value: "fast", label: t("recall.mode.fast") },
             { value: "deep", label: t("recall.mode.deep") },
           ]}
         />
-        <Button
-          variant="primary"
-          loading={searching}
-          disabled={!query.trim()}
-          onClick={() => void onSearch()}
-        >
-          {mode === "rag" ? t("recall.action.search") : t("recall.action.ask")}
-        </Button>
+        {searching ? (
+          <Button onClick={stopReading}>{t("recall.action.stop")}</Button>
+        ) : (
+          <Button variant="primary" disabled={!query.trim()} onClick={() => void onSearch()}>
+            {mode === "rag" ? t("recall.action.search") : t("recall.action.ask")}
+          </Button>
+        )}
         {/* The archive's one exception. It sits with the question rather than in a settings
             panel because it changes what the answer is ABOUT — and everything it admits
             comes back labelled, so the past is never presented as the present. */}
         <Switch
           checked={includeArchived}
-          onCheckedChange={(next) => setRecallCache({ includeArchived: next })}
+          onCheckedChange={(next) => {
+            stopReading();
+            setRecallCache({ includeArchived: next, rag: null, answer: null, error: null });
+          }}
           label={<span className="text-12 text-ink-2">{t("archive.recall.include")}</span>}
           aria-label={t("archive.recall.includeHint")}
           wrapperClassName="shrink-0"
@@ -310,15 +322,17 @@ export default function RecallView() {
       {lens !== "owner" && sessionAsks.length > 0 && (
         <SessionAsks
           asks={sessionAsks}
-          onReopen={(ask) =>
+          onReopen={(ask) => {
+            stopReading();
             setRecallCache({
+              includeArchived: ask.includeArchived,
               query: ask.question,
               mode: ask.mode,
               rag: null,
               answer: ask.answer,
               error: null,
-            })
-          }
+            });
+          }}
         />
       )}
       </ScrollRegion>

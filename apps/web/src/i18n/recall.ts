@@ -33,6 +33,7 @@ export const recall = defineMessages({
     "recall.mode.deep": "deep",
 
     "recall.action.search": "检索",
+    "recall.action.stop": "停止等待",
     "recall.action.ask": "提问",
     "recall.error.title": "检索失败",
 
@@ -127,6 +128,7 @@ export const recall = defineMessages({
     "recall.mode.deep": "deep",
 
     "recall.action.search": "Search",
+    "recall.action.stop": "Stop waiting",
     "recall.action.ask": "Ask",
     "recall.error.title": "Recall failed",
 

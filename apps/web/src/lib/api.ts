@@ -666,10 +666,12 @@ async function readEventStream(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
+  let terminal = false;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     buf += decoder.decode(value, { stream: true });
+    buf = buf.replace(/\r\n/g, "\n");
     let sep: number;
     while ((sep = buf.indexOf("\n\n")) !== -1) {
       const frame = buf.slice(0, sep);
@@ -687,6 +689,8 @@ async function readEventStream(
       } catch {
         continue;
       }
+      if (terminal) continue;
+      if (event === "done" || event === "error") terminal = true;
       if (event === "error") {
         onError((payload as { detail?: string }).detail ?? "stream error");
         continue;
@@ -694,6 +698,7 @@ async function readEventStream(
       handlers[event]?.(payload);
     }
   }
+  if (!terminal && !signal?.aborted) onError(tx("common.streamInterrupted"));
 }
 
 /** What every answering stream reports while it runs, beside its own extras. */
