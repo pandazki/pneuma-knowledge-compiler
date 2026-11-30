@@ -42,7 +42,6 @@ export interface SourceReaderProps {
   inRange: (index: number) => boolean;
   onFetchBlock: (index: number) => void;
   blockRef: (index: number) => RefCallback<HTMLElement>;
-  fetching: boolean;
 }
 
 function clockTime(ts: string | null, tag: string): string {
@@ -125,18 +124,15 @@ export function SourceImageGallery({ images }: { images: SourceImage[] }) {
 
 function BlockLocator({
   index,
-  fetching,
   onFetch,
 }: {
   index: number;
-  fetching: boolean;
   onFetch: (index: number) => void;
 }) {
   const t = useT();
   return (
     <button
       type="button"
-      disabled={fetching}
       onClick={() => onFetch(index)}
       aria-label={t("sources.block.fetchAria", { index })}
       title={t("sources.block.fetchTitle")}
@@ -169,7 +165,6 @@ function MeetingReader({
   inRange,
   onFetchBlock,
   blockRef,
-  fetching,
 }: Omit<SourceReaderProps, "detail"> & {
   presentation: Extract<SourcePresentation, { kind: "meeting" }>;
 }) {
@@ -282,7 +277,6 @@ function MeetingReader({
               </p>
               <BlockLocator
                 index={segment.blockIndex}
-                fetching={fetching}
                 onFetch={onFetchBlock}
               />
             </li>
@@ -298,7 +292,6 @@ function DocumentReader({
   inRange,
   onFetchBlock,
   blockRef,
-  fetching,
 }: Omit<SourceReaderProps, "detail"> & {
   presentation: Extract<SourcePresentation, { kind: "document_library" }>;
 }) {
@@ -438,7 +431,7 @@ function DocumentReader({
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>{block.text}</ReactMarkdown>
                 </div>
               </div>
-              <BlockLocator index={block.index} fetching={fetching} onFetch={onFetchBlock} />
+              <BlockLocator index={block.index} onFetch={onFetchBlock} />
             </li>
           ))}
         </ol>
@@ -453,7 +446,6 @@ function ImReader({
   inRange,
   onFetchBlock,
   blockRef,
-  fetching,
 }: SourceReaderProps & {
   presentation: Extract<SourcePresentation, { kind: "im" }>;
 }) {
@@ -583,7 +575,6 @@ function ImReader({
                   </div>
                   <BlockLocator
                     index={message.blockIndex}
-                    fetching={fetching}
                     onFetch={onFetchBlock}
                   />
                 </article>
@@ -645,7 +636,6 @@ function EmailReader({
   inRange,
   onFetchBlock,
   blockRef,
-  fetching,
 }: Omit<SourceReaderProps, "detail"> & {
   presentation: Extract<SourcePresentation, { kind: "email" }>;
 }) {
@@ -711,7 +701,6 @@ function EmailReader({
                   </div>
                   <BlockLocator
                     index={message.blockIndex}
-                    fetching={fetching}
                     onFetch={onFetchBlock}
                   />
                 </header>
@@ -747,7 +736,6 @@ function GenericReader({
   inRange,
   onFetchBlock,
   blockRef,
-  fetching,
 }: Omit<SourceReaderProps, "detail"> & {
   presentation: Extract<SourcePresentation, { kind: "generic" }>;
   markdown: boolean;
@@ -774,7 +762,7 @@ function GenericReader({
               inRange(block.index) && "bg-accent-soft",
             )}
           >
-            <BlockLocator index={block.index} fetching={fetching} onFetch={onFetchBlock} />
+            <BlockLocator index={block.index} onFetch={onFetchBlock} />
             {markdown ? (
               // A wide table scrolls inside its own block rather than pushing the drawer.
               <div className="prose min-w-0 overflow-x-auto text-14">

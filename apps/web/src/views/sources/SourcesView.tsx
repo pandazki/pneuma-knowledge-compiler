@@ -26,7 +26,7 @@ import { useApp } from "@/lib/store";
 import { useT, useTOr, type TOrFunction } from "@/lib/useT";
 import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
-import { Callout } from "@/ui/Callout";
+import { Dialog } from "@/ui/Dialog";
 import { DefinitionList } from "@/ui/DefinitionList";
 import { Drawer } from "@/ui/Drawer";
 import { EmptyState } from "@/ui/EmptyState";
@@ -476,8 +476,11 @@ function SourceGalley({
   const tOr = useTOr();
   const [detail, setDetail] = useState<SourceDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [exact, setExact] = useState<{ block: number; text: string } | null>(null);
-  const [fetching, setFetching] = useState(false);
+  const [exact, setExact] = useState<
+    | { block: number; status: "loading" }
+    | { block: number; status: "ready" | "error"; text: string }
+    | null
+  >(null);
   const [activeTab, setActiveTab] = useState("source");
   const [archiveOpen, setArchiveOpen] = useState(false);
   const blockRefs = useRef<Map<number, HTMLElement>>(new Map());
@@ -500,7 +503,6 @@ function SourceGalley({
     setError(null);
     setDetail(null);
     setExact(null);
-    setFetching(false);
     try {
       const next = await getSource(userId, sourceId, controller.signal);
       if (!controller.signal.aborted) setDetail(next);
@@ -536,22 +538,19 @@ function SourceGalley({
     else blockRefs.current.delete(index);
   };
 
-  // Clicking a block: fetchLocator returns that block's exact span (shown in a Callout).
   async function onFetchBlock(index: number) {
     spanRequest.current?.abort();
     const controller = new AbortController();
     spanRequest.current = controller;
-    setFetching(true);
+    setExact({ block: index, status: "loading" });
     try {
       const res = await fetchLocator(userId, sourceId, { blocks: [index, index] }, controller.signal);
-      if (!controller.signal.aborted) setExact({ block: index, text: res.text });
+      if (!controller.signal.aborted) setExact({ block: index, status: "ready", text: res.text });
     } catch (e) {
       if (!controller.signal.aborted) setExact({
-        block: index,
+        block: index, status: "error",
         text: t("common.sourceSpan.fetchFailed", { detail: (e as Error).message }),
       });
-    } finally {
-      if (!controller.signal.aborted) setFetching(false);
     }
   }
 
@@ -627,15 +626,27 @@ function SourceGalley({
 
       <SourceCollectionProvenance userId={userId} sourceId={detail.source_id} />
 
-      {exact && (
-        <Callout
-          tone="notice"
-          title={<Mono>{t("sources.exactSpan.title", { block: exact.block })}</Mono>}
-          onDismiss={() => setExact(null)}
-        >
-          <p className="prose whitespace-pre-wrap">{exact.text}</p>
-        </Callout>
-      )}
+      <Dialog
+        open={exact !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            spanRequest.current?.abort();
+            setExact(null);
+          }
+        }}
+        title={exact && t("sources.exactSpan.title", { block: exact.block })}
+        description={detail.title}
+        contentClassName="max-w-xl"
+      >
+        {exact?.status === "loading" && <p role="status">{t("common.loading")}</p>}
+        {exact?.status === "ready" && <p className="prose whitespace-pre-wrap break-words">{exact.text}</p>}
+        {exact?.status === "error" && (
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-13 text-danger" role="alert">{exact.text}</p>
+            <Button size="sm" onClick={() => void onFetchBlock(exact.block)}>{t("common.retry")}</Button>
+          </div>
+        )}
+      </Dialog>
 
       <Tabs
         value={activeTab}
@@ -651,7 +662,6 @@ function SourceGalley({
                 inRange={inRange}
                 onFetchBlock={(index) => void onFetchBlock(index)}
                 blockRef={blockRef}
-                fetching={fetching}
               />
             ),
           },
@@ -664,7 +674,6 @@ function SourceGalley({
                 inRange={inRange}
                 onFetchBlock={(index) => void onFetchBlock(index)}
                 blockRef={blockRef}
-                fetching={fetching}
               />
             ),
           },
@@ -679,13 +688,11 @@ function CompilerGalley({
   inRange,
   onFetchBlock,
   blockRef,
-  fetching,
 }: {
   detail: SourceDetail;
   inRange: (index: number) => boolean;
   onFetchBlock: (index: number) => void;
   blockRef: (index: number) => (element: HTMLElement | null) => void;
-  fetching: boolean;
 }) {
   const t = useT();
   return (
@@ -770,7 +777,6 @@ function CompilerGalley({
             >
               <button
                 type="button"
-                disabled={fetching}
                 onClick={() => onFetchBlock(block.index)}
                 aria-label={t("sources.block.fetchAria", { index: block.index })}
                 title={t("sources.block.fetchTitle")}
