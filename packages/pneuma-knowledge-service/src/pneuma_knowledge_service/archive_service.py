@@ -62,6 +62,7 @@ from pneuma_knowledge_core.domain.archive import (
     ARCHIVE_VOLUMES_KEY,
     ARCHIVED_ON_KEY,
     is_archive_record,
+    is_archived_path,
     live_path,
 )
 from pneuma_knowledge_core.domain.ids import SourceId, UserId
@@ -418,6 +419,7 @@ async def plan(
     *,
     action: str,
     documents: Sequence[str] = (),
+    directories: Sequence[str] = (),
     sources: Sequence[str] = (),
     note: str | None = None,
     statement_ref: str | None = None,
@@ -448,6 +450,27 @@ async def plan(
     docs = await ctx.canonical.list(
         user, at=SnapshotRef(ref=ref) if ref else None
     )
+    if directories and action != "archive":
+        raise ArchiveRequestError(422, "directory_action", "directories can only be archived")
+    for directory in directories:
+        parts = directory.split("/")
+        if (
+            not directory
+            or any(part in ("", ".", "..") for part in parts)
+            or "\\" in directory
+            or parts[0] == ARCHIVE_ROOT
+        ):
+            raise ArchiveRequestError(422, "invalid_directory", "invalid live directory path")
+    present = {doc.path for doc in docs}
+    directory_documents = [
+        doc.path for doc in docs
+        if any(doc.path.startswith(f"{directory}/") for directory in directories)
+        and not is_archived_path(doc.path)
+        and not is_archive_record(doc)
+        and volume_origin(doc, present) is None
+    ]
+    if directories and not directory_documents and not documents and not sources:
+        raise ArchiveRequestError(422, "empty_directory", "no live documents in directory")
     archived = await ctx.store.archived_source_ids(user)
     raw_sources = await ctx.store.list(user)
     source_titles = {str(raw.source_id): raw.title for raw in raw_sources}
@@ -463,7 +486,7 @@ async def plan(
         documents=docs,
         source_titles=source_titles,
         archived_sources={str(sid) for sid in archived},
-        seed_documents=[str(ref) for ref in documents],
+        seed_documents=[str(ref) for ref in documents] + sorted(directory_documents),
         seed_sources=[str(ref) for ref in sources],
         source_occurrence=source_occurrence,
     )

@@ -21,6 +21,7 @@ export const library = defineMessages({
     "library.toc.count": "目录 · {count} 篇",
     "library.toc.expandDir": "展开 {name} · {count} 篇",
     "library.toc.collapseDir": "折叠 {name} · {count} 篇",
+    "library.toc.archiveDir": "归档目录 {name} 及其子目录中的 {count} 篇文档",
 
     "library.noDoc.title": "没有文档",
     "library.noDoc.description": "文档列表为空——编译尚未产出任何正本文档。",
@@ -84,6 +85,7 @@ export const library = defineMessages({
     "library.toc.count": "Contents · {count} document{count||s}",
     "library.toc.expandDir": "Expand {name} · {count} document{count||s}",
     "library.toc.collapseDir": "Collapse {name} · {count} document{count||s}",
+    "library.toc.archiveDir": "Archive {count} document{count||s} in {name} and its subdirectories",
 
     "library.noDoc.title": "No document",
     "library.noDoc.description":

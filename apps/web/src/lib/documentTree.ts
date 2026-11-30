@@ -25,6 +25,12 @@ export function dirFileCount(node: DirNode): number {
   return n;
 }
 
+/** Paths of eligible documents in a directory, including all descendants. */
+export function directoryDocumentPaths(node: DirNode, eligible: ReadonlySet<string>): string[] {
+  if (!node.isDir) return eligible.has(node.path) ? [node.path] : [];
+  return node.children.flatMap((child) => directoryDocumentPaths(child, eligible));
+}
+
 /**
  * Whether a directory starts folded. `depth` counts from the tree root's children: depth 0
  * is a first-level directory and is exempt whatever it holds.

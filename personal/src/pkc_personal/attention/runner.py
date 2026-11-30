@@ -136,7 +136,10 @@ async def judge(library, settings, system: str, packet: dict) -> dict:
     try:
         result = json.loads(text)
     except json.JSONDecodeError as error:
-        raise OutputValidationError("attention response must be valid JSON") from error
+        raise OutputValidationError(
+            f"Return one complete JSON object. Invalid JSON at line {error.lineno}, "
+            f"column {error.colno}."
+        ) from error
     if (
         not isinstance(result, dict)
         or not isinstance(result.get("declarations"), list)

@@ -95,6 +95,7 @@ export function ArchiveProposalDialog({
   userId,
   action,
   seeds,
+  directory,
   onExecuted,
 }: {
   open: boolean;
@@ -103,6 +104,7 @@ export function ArchiveProposalDialog({
   action: ArchiveAction;
   /** What the owner named — one document or one source, in practice. */
   seeds: ArchiveProposalSeeds;
+  directory?: string;
   /** Called once the job is on the queue, so a view can refresh what it shows. */
   onExecuted?: (jobId: string) => void;
 }) {
@@ -166,7 +168,7 @@ export function ArchiveProposalDialog({
         // composed travels with it: the reason is the box's content, sent with the confirm.
         const computed = await planArchive(
           userId,
-          { action, documents: next.documents, sources: next.sources },
+          { action, documents: next.documents, sources: next.sources, directories: directory ? [directory] : [] },
           signal,
         );
         if (previousId && previousId !== computed.proposal_id) {
@@ -205,7 +207,7 @@ export function ArchiveProposalDialog({
         if (guard.isCurrent(token)) setPlanning(false);
       }
     },
-    [action, guard, userId],
+    [action, directory, guard, userId],
   );
 
   // Opening is the request. Closing forgets everything: a proposal is computed against one

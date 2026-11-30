@@ -4852,9 +4852,8 @@ SURFACES: tuple[Surface, ...] = (
             ),
             f(
                 "gate.archived_title_shadowed",
-                "When a new document carries the TITLE of a document that is in the "
-                "archive, whatever path it was written to.",
-                "当新建文档的标题与归档区里某份文档的标题相同时——无论它写在哪个路径。",
+                "Historical gate refusal for an archived title. Current compiles allow title reuse.",
+                "历史 gate 对归档标题的拒绝。当前编译允许复用标题。",
             ),
             f(
                 "gate.supersession_target_missing",
@@ -5145,9 +5144,8 @@ SURFACES: tuple[Surface, ...] = (
             ),
             f(
                 "compile.patch.archived_title_shadowed",
-                "`create_document` under the title of a document that is in the archive: "
-                "the subject is not recreated under another path.",
-                "`create_document` 用了归档区里某份文档的标题：这个主题不会换个路径重建一遍。",
+                "Historical tool refusal for an archived title. Current compiles allow title reuse.",
+                "历史工具面对归档标题的拒绝。当前编译允许复用标题。",
             ),
             f(
                 "compile.patch.claim_superseded",

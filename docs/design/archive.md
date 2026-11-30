@@ -279,8 +279,8 @@ under a read-only notice — because that is how a round learns the subject is *
 rather than absent, which is the whole reason the record is not simply hidden.
 `list_documents` lists it. The record and the full copy are two documents with two ids, so
 `read(user, doc_id)` stays a question with one answer. Path shadowing is now implied by the
-record's existence (the live path is occupied); the title-shadow rule still holds for other slugs, so a subject refused at
-its own path is not rebuilt at the next free one.
+record's existence (the live path is occupied). New evidence may start an independent
+same-title document at another free path.
 
 **On the glance** the record is an ordinary live page, with one tail marker — the same
 `archived` label an item admitted from the archive carries, read off the document rather
@@ -594,8 +594,7 @@ One PREFIX across every face, because the fix is one command and the operator ha
 to grep for it.
 
 After the commit, and outside the rollback's reach, the directories the move drained are
-pruned. Three gate rules keep the tree that way, all mechanical and all under the kind
-`archived_path`:
+pruned. The gate reports writes to protected paths as `archived_path`.
 
 - **Nothing under `archive/` changes in a compile.** A round whose draft differs from base
   on any archived path is refused — the same shape as check 5b for closed volumes.
@@ -603,19 +602,9 @@ pruned. Three gate rules keep the tree that way, all mechanical and all under th
   `create_document("work/products/aurora.md")` is refused at the tool face and at the gate:
   the document has an id derived from its path, and two documents with one id is the one
   thing a move must never produce. The subject comes back by unarchiving, not by rewriting.
-- **An archived title shadows its subject.** A path is cheap to change, and a model refused
-  at the shadowed path will pick another slug and rebuild the subject live under the same
-  name — observed on the reference corpus: `threads/small-group-invitation.md` archived,
-  `threads/small-scale-invitation.md` created with the identical title. So a new document
-  whose normalized title (NFKC, casefold, whitespace and a fixed set of separator and
-  terminal punctuation removed — symbols such as `#`, `&`, `+` stay, so `C#` and `C` are two
-  subjects) equals an archived document's title is refused too, at the tool face and at the
-  gate, and the refusal names the two legal moves: record a genuinely new fact on the live
-  page it belongs to, or leave it — the owner restores the subject by unarchiving. Equality,
-  not similarity: a paraphrased title escapes the rule by construction, which is why the
-  refusal is also a **signal** — every archived-path or archived-title refusal a round hit is
-  collected on the compile result as `archive_refusals` and written into the job's completion
-  detail, so the owner can see that new material is touching an archived subject and decide.
+
+**Archived titles remain available.** New evidence may create an independent document
+with the same title at a free live path. The new document must pass the ordinary citation gate.
 
 The compile model never sees the archive. `PatchDraft` still holds every document — anchor
 continuity and repository-wide uniqueness are judged over the whole tree — but the outline
@@ -1081,6 +1070,11 @@ this section exists to state once.
 ## 5. The proposal
 
 `POST /archive/proposals` takes the Owner's seeds and returns the computed set:
+
+For an archive, `directories` may also name live directory paths. The service expands each
+path recursively against the same pinned canonical tree used by the proposal. It excludes
+archive records and closed volumes; a selected document's volumes travel with that document.
+The kept seeds are the resulting document paths, and confirmation still checks the pinned HEAD.
 
 ```json
 {

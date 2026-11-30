@@ -86,6 +86,51 @@ async def test_propose_refuses_a_request_that_names_nothing():
     assert excinfo.value.status_code == 422
 
 
+def test_directory_proposal_expands_the_pinned_tree_without_records_or_foreign_volumes():
+    volume = _doc("work/project/a01.md")
+    volume.frontmatter["archived_from"] = "work/project.md"
+    record = _doc("work/project/features/record.md")
+    record.frontmatter.update({"type": "archived", "archive_of": "archive/work/project/features/record.md"})
+    ctx = SimpleNamespace(
+        canonical=_Canonical([
+            _doc("work/project.md"), volume, record,
+            _doc("work/project/features/one.md"),
+            _doc("work/project/features/deep/two.md"),
+            _doc("work/project-other/outside.md"),
+            _doc("archive/work/project/features/record.md"),
+        ]),
+        store=_Store(),
+    )
+    client = TestClient(_app(ctx))
+    response = client.post(
+        f"/v1/users/{USER}/archive/proposals",
+        json={"directories": ["work/project"]},
+    )
+    assert response.status_code == 200, response.text
+    proposal = response.json()
+    assert proposal["library_ref"] == "sha-1"
+    assert proposal["seeds"]["documents"] == [
+        "work/project/features/deep/two.md", "work/project/features/one.md"
+    ]
+    assert {i["ref"] for i in proposal["items"] if i["kind"] == "document"} == {
+        "work/project/features/deep/two.md", "work/project/features/one.md"
+    }
+
+
+@pytest.mark.parametrize("directory", ["", "/work", "work/../other", "archive/work", "work\\project"])
+def test_directory_proposal_refuses_invalid_paths(directory):
+    client = TestClient(_app(_ctx()))
+    response = client.post(f"/v1/users/{USER}/archive/proposals", json={"directories": [directory]})
+    assert response.status_code == 422
+
+
+def test_directory_proposal_refuses_unarchive_and_empty_directories():
+    client = TestClient(_app(_ctx()))
+    url = f"/v1/users/{USER}/archive/proposals"
+    assert client.post(url, json={"action": "unarchive", "directories": ["work"]}).status_code == 422
+    assert client.post(url, json={"directories": ["missing"]}).status_code == 422
+
+
 async def test_a_user_id_outside_the_one_pattern_is_refused():
     with pytest.raises(HTTPException) as excinfo:
         await get_archive("../etc", _request(_ctx()))

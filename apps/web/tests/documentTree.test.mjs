@@ -20,6 +20,7 @@ const {
   collapsedByDefault,
   defaultCollapsedDirs,
   dirFileCount,
+  directoryDocumentPaths,
   isDirOpen,
 } = await import(moduleUrl);
 
@@ -55,6 +56,28 @@ test("a folded directory counts every file below it, at any depth", () => {
   ]);
   assert.equal(dirFileCount(notes), 5);
   assert.equal(dirFileCount(dir("empty", [])), 0);
+});
+
+test("directory archive selection includes eligible descendants only", () => {
+  const branch = dir("work/project", [
+    ...files("work/project", "overview.md", "record.md"),
+    dir("work/project/features", [
+      ...files("work/project/features", "one.md"),
+      dir("work/project/features/deep", files("work/project/features/deep", "two.md", "a01.md")),
+    ]),
+  ]);
+  const eligible = new Set([
+    "work/project/overview.md",
+    "work/project/features/one.md",
+    "work/project/features/deep/two.md",
+    "work/another.md",
+  ]);
+  assert.deepEqual(directoryDocumentPaths(branch, eligible), [
+    "work/project/overview.md",
+    "work/project/features/one.md",
+    "work/project/features/deep/two.md",
+  ]);
+  assert.deepEqual(directoryDocumentPaths(branch, new Set()), []);
 });
 
 test("a directory below the first level folds when it holds more than 10 files", () => {
