@@ -56,7 +56,11 @@ function SearchRequest({ library, perform, query, locale, submitted }: {
     setReply({ kind: 'searching' });
     void search(name, query).then(
       result => { if (mounted.current) setReply({ kind: 'success', result }); },
-      error => { if (mounted.current) setReply({ kind: 'error', reason: String(error) }); },
+      error => {
+        if (!mounted.current) return;
+        started.current = false;
+        setReply({ kind: 'error', reason: String(error) });
+      },
     );
   }, [name, query]);
 
@@ -75,7 +79,7 @@ function SearchRequest({ library, perform, query, locale, submitted }: {
   if (reply.kind === 'error') return <section className="pane-empty">
     <h1>{t(locale, 'searchFailed')}</h1>
     <p className="inline-error" role="alert">{reply.reason}</p>
-    <button type="button" className="action-button" onClick={() => { started.current = false; start(); }}>
+    <button type="button" className="action-button" onClick={start}>
       <Icon name="sync" />{t(locale, 'retrySearch')}
     </button>
   </section>;
