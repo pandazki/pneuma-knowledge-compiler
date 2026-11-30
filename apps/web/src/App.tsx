@@ -71,7 +71,7 @@ function BootSkeleton() {
         <div className="min-w-0 flex-1 px-4 py-6 sm:px-8">
           <div className="mx-auto w-full max-w-content">
             <Skeleton className="mb-2 h-7 w-56" />
-            <Skeleton className="mb-8 h-4 w-80" />
+            <Skeleton className="mb-8 h-4 w-80 max-w-full" />
             <SkeletonText lines={6} />
           </div>
         </div>
