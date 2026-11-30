@@ -14,6 +14,7 @@ export const nav = defineMessages({
   zh: {
     "nav.toc.aria": "目录",
     "nav.toc.open": "打开目录",
+    "nav.skipToContent": "跳至正文",
 
     "nav.group.front": "卷首",
     "nav.group.materials": "来源篇",
@@ -105,6 +106,7 @@ export const nav = defineMessages({
   en: {
     "nav.toc.aria": "Contents",
     "nav.toc.open": "Open contents",
+    "nav.skipToContent": "Skip to content",
 
     "nav.group.front": "Front matter",
     "nav.group.materials": "Sources",
@@ -114,7 +116,7 @@ export const nav = defineMessages({
     "nav.group.evolution": "Evolution",
     "nav.group.back": "Back matter",
 
-    // Kept short on purpose: the contents rail is 232px and truncates. The group heading
+    // Kept short for the contents rail. The group heading
     // above it already says "Front matter", so the item carries the editorial line instead.
     "nav.view.overview": "This is a compiler",
     "nav.view.sources": "Sources",

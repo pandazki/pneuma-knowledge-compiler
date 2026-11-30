@@ -36,9 +36,10 @@ export function Menu({
         <RadixMenu.Content
           align={align}
           side={side}
-          sideOffset={4}
+          sideOffset={6}
+          collisionPadding={8}
           className={cn(
-            "z-50 min-w-44 rounded-3 border border-line bg-raised p-1 shadow-overlay",
+            "z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 max-w-[var(--radix-dropdown-menu-content-available-width)] overflow-y-auto rounded-3 border border-line bg-raised p-1 shadow-overlay",
             contentClassName,
           )}
         >

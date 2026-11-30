@@ -49,7 +49,7 @@ export function LensBadge() {
           type="button"
           aria-label={t("nav.lens.aria")}
           className={cn(
-            "flex h-7 w-full items-center gap-1.5 rounded-1 border border-line px-2 text-13",
+            "flex min-h-9 w-full items-center gap-1.5 rounded-1 border border-line px-2 text-13",
             "transition-colors duration-120 ease-out hover:bg-hover",
             lens === "silent" ? "bg-accent-soft text-accent" : "text-ink-2",
           )}
@@ -71,7 +71,7 @@ export function LensBadge() {
         label: (
           <span className="flex min-w-0 flex-col">
             <span className="truncate">{t(NAME[option])}</span>
-            <span className="truncate text-12 text-ink-3">{t(CONSEQUENCE[option])}</span>
+            <span className="text-12 text-ink-3">{t(CONSEQUENCE[option])}</span>
           </span>
         ),
         onSelect: () => setLens(option),

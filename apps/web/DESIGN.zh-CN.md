@@ -36,7 +36,7 @@
 | `--raised` | `#ffffff` | 浮层（popover / dialog / menu） |
 | `--ink` | `#20201d` | 主文字 |
 | `--ink-2` | `#57554e` | 次级文字 |
-| `--ink-3` | `#8b887e` | 弱化文字 / 占位 |
+| `--ink-3` | `#6e6b62` | 弱化文字 / 占位 |
 | `--line` | `#e3e1d9` | 发丝线 |
 | `--line-2` | `#cfcdc3` | 强调分隔线 / 控件边框 |
 | `--accent` | `#3d5a99` | 蓝铅笔：链接、选中、脚注编号、focus |
@@ -58,7 +58,7 @@
 | `--raised` | `#252529` |
 | `--ink` | `#e8e6e0` |
 | `--ink-2` | `#a6a39a` |
-| `--ink-3` | `#6f6c65` |
+| `--ink-3` | `#9a978e` |
 | `--line` | `#2c2c31` |
 | `--line-2` | `#3d3d44` |
 | `--accent` | `#93a9d6` |
@@ -102,7 +102,7 @@ Web 字体在 `index.css` 里按 unicode-range 分片引入，浏览器只下载
 
 - **间距**：4px 基线——`4 / 8 / 12 / 16 / 24 / 32 / 48 / 64`。
 - **圆角**：`--r-1` 2px（小控件）、`--r-2` 4px（输入、按钮）、`--r-3` 8px（浮层）。近乎直角就是编辑感的信号；胶囊与气泡圆角不属于这套系统。
-- **阴影**：只给浮层（`--shadow-overlay`，dark 下加深）。内容区一律以发丝线分隔，代替阴影与卡片。
+- **浮层**：`--shadow-overlay` 抬起浮层，`--scrim` 在两套主题中都压暗页面。内容区用发丝线分隔。
 - **动效**：`--dur-1` 120ms / `--dur-2` 200ms，`ease-out`；只有 fade 或 2–4px 位移，没有别的。`prefers-reduced-motion: reduce` 下 base 层把全部动画与过渡归零。
 - **z 轴**：`--z-nav` 40 / `--z-overlay` 50 / `--z-toast` 60。
 - **分区滚动总纲**：每个视图把动线控制区（页头、查询栏、lane 切换）钉住，把每块内容区交给 `ScrollRegion`——滚一个区不会把整页拽走，锚跳转落在自己那一区里。溢出是被声明的而不是被装饰的：藏着内容的那一边用 `mask` 渐隐（走 alpha，因此在任何底色、两套主题下都成立，也不需要新 token），滚动条槽位在区域溢出后占住并保持可见——不该要求读者先 hover 才知道这里能滚。边缘算术是无 import 的 `lib/scrollRegion.ts`；CSS 在 `.scroll-region`；`AppShell` 的 `VIEWPORT_PANE_VIEWS` 在 ≥lg 时把这样搭的视图内容栏限到视口高。
@@ -111,7 +111,7 @@ Web 字体在 `index.css` 里按 unicode-range 分片引入，浏览器只下载
 
 ## 3. 信息架构
 
-hash 路由就是 deep link 契约（`lib/hash.ts`）：每个视图名加 selection 编码。导航按一本书的目录组织——桌面为目录轨，移动端收进 Drawer。§ 编号、顺序与分组住在 `components/TocNav.tsx` 的 `TOC`，词句住在 `i18n/nav.ts`：编号是结构，标签是文案。
+hash 路由就是 deep link 契约（`lib/hash.ts`）：每个视图名加 selection 编码。导航按一本书的目录组织——桌面为目录轨，移动端收进 Drawer。§ 编号、顺序与分组住在 `components/TocNav.tsx` 的 `TOC`，词句住在 `i18n/nav.ts`：编号是结构，标签是文案。当前章节整行使用 `--accent-soft` 底色，§ 编号用 accent 色。章节独立滚动，身份控件保持可见。用键盘打开移动端目录时，若当前页面在目录中，焦点落在该章节。关闭目录后，焦点回到打开目录的按钮。
 
 | 章 | § | 视图（route） | 做什么 |
 |---|---|---|---|
@@ -125,7 +125,7 @@ hash 路由就是 deep link 契约（`lib/hash.ts`）：每个视图名加 selec
 
 `#/components` 是隐藏路由（primitive 陈列），不进目录。
 
-顶栏贯穿所有视图：字标、移动端目录按钮，右侧是 StewardEntry、UserPicker（租户）、SnapshotPicker（当前 HEAD / 可问答的冻结快照 / canonical 提交仅浏览）、LocaleToggle 与 ThemeToggle。**管家不是一章**，也不在目录里：它是你**关于**这座库要找的人，站在哪里都可以找，所以它与全局控件为伍——就在「哪座库在台上」的左边——可见性沿用目录本来要读的那条 `VIEW_LENSES.steward` 声明。通话从管家内部进入，全局顶栏不再放重复电话按钮。通话界面独立承载自己的控件，不显示文字代理的状态；托盘或深链仍可打开 `#/steward?call=1`，但不会自动拨号。选中快照期间，内容栏顶部出现档案戳横幅，所有写操作控件禁用（§4.3）。
+顶栏贯穿所有视图：字标、移动端目录按钮，右侧是 StewardEntry、UserPicker（租户）、SnapshotPicker（当前 HEAD / 可问答的冻结快照 / canonical 提交仅浏览）、LocaleToggle 与 ThemeToggle。**管家不是一章**，也不在目录里：它是你**关于**这座库要找的人，站在哪里都可以找，所以它与全局控件为伍——就在「哪座库在台上」的左边——可见性沿用目录本来要读的那条 `VIEW_LENSES.steward` 声明。通话从管家内部进入，全局顶栏不再放重复电话按钮。通话界面独立承载自己的控件，不显示文字代理的状态；托盘或深链仍可打开 `#/steward?call=1`，但不会自动拨号。选中快照期间，内容栏顶部出现档案戳横幅，所有写操作控件禁用（§4.3）。屏宽小于 640px 时，字标、目录与管家在第一行，知识库、快照及偏好设置在第二行。页内固定控件以 `--masthead-height` 为顶部偏移。键盘可从第一个焦点直接跳至正文。
 
 **本机面**通过一个可选端点发现。`lib/store.ts` 在启动时探测一次 `GET /home/status`（`lib/home.ts` 负责解析，`lib/useHome.ts` 在标签页可见时每 30 秒复探）；返回 404——也就是今天的每一个项目部署——会被记住且不再追问，控制台逐字节保持原样。当单机版引擎作答时（docs/design/single-machine-edition.zh-CN.md §4.12、§10），租户选择器变成按**名字**列出本机知识库的切换器（`components/LibraryPicker.tsx`——切换是一次导航，跳到那个知识库自己的引擎端口并带上当前 hash 路由，因为每个引擎都提供同一份控制台），控制台的当前租户跟随该引擎所服务的知识库、而不是任何持久化的 id，目录栏在全书之上多出一条不带编号的 `home`：仅所有者可见、包含数据接入配置与只读健康状态的本机页（Docker、四项服务，以及每个知识库的引擎、队列、密钥、skill 包新鲜度与五步冷启动）。机器不是这本书的一章，所以那一条不带 § 编号。
 
@@ -141,14 +141,14 @@ hash 路由就是 deep link 契约（`lib/hash.ts`）：每个视图名加 selec
 
 ### 4.1 Primitives（`src/ui/`）
 
-每个 primitive 都受控、键盘可达、focus 走全局规范（**一道画在框内的铅笔印**：1px `--accent` 发丝线压在一层很淡的 `--accent-tint` 底上，普通控件画在自身边缘、文本输入面再向内一像素；输入面挂 `.field-surface`，由外框显示标记、里面的 input 不再画第二道——规范只写在 `index.css` 一处，已全局生效，不要自造；任何情况下都不得越出 border box。唯一的刻意例外是 Tabs 的内容面板，它可聚焦只是为了让键盘够到里面的东西）、有 label（`aria-label` / description）、带上适用于它的 disabled / error / loading / empty 状态、双主题成立、390px 可用、三引擎外观一致。原生控件外观不外泄；`index.css` 已全局剥除（§6 规则 2）。
+每个 primitive 都受控、键盘可达、focus 走全局规范（**一道画在框内的铅笔印**：1px `--accent` 发丝线压在一层很淡的 `--accent-tint` 底上，普通控件画在自身边缘、文本输入面再向内一像素；输入面挂 `.field-surface`，由外框显示标记、里面的 input 不再画第二道——规范只写在 `index.css` 一处，已全局生效，不要自造；任何情况下都不得越出 border box。唯一的刻意例外是 Tabs 的内容面板，它可聚焦只是为了让键盘够到里面的东西）、有 label（`aria-label` / description）、带上适用于它的 disabled / error / loading / empty 状态、双主题成立、320px 可用、三引擎外观一致。原生控件外观不外泄；`index.css` 已全局剥除（§6 规则 2）。
 
 值得在类型之外说清的契约：
 
 - **Button** — `variant`：`primary`（accent 底）/ `default`（墨线框）/ `ghost` / `danger`；`size`：`sm`（h-7，13px）/ `md`（h-9，14px）；`loading` 把 spinner 移进按钮、置 `aria-busy` 并阻止重复提交。
 - **IconButton** — 方形，lucide 图标，`aria-label` 是**必填** prop（TS 强制）。
 - **TextField / SearchField / TextArea / NumberField / FilePicker** — reset 是彻底的：没有原生 outline、没有 autofill 黄底、没有数字 spinner、没有 resize 手柄、没有 file-selector 按钮。清空按钮、± stepper 与拖放区都自绘；原生 input 以 visually-hidden 形态保留，用于可访问性与文件选择。`TextArea` 靠 `autoRows` 增高，不靠原生 resize。
-- **Select / Combobox / Menu / Tabs / SegmentedControl / Dialog / Drawer / Popover / Tooltip / Switch / Checkbox / RadioGroup / Slider** — 底层 Radix，上层全自绘。`Combobox`（Popover + 过滤输入）是 UserPicker 与 SnapshotPicker 共用的那一个，它的 `footer(query, close)` 是放「新建画像『query』」这类动作的位置。`SegmentedControl` 只渲染分段触发器——面板由调用方按 `value` 自切。`Tooltip` 仅桌面 hover + focus 且只放单行；富内容归 `Footnote` 或 `Popover`。
+- **Select / Combobox / Menu / Tabs / SegmentedControl / Dialog / Drawer / Popover / Tooltip / Switch / Checkbox / RadioGroup / Slider** — 底层 Radix，上层全自绘。`Combobox`（Popover + 过滤输入）是 UserPicker 与 SnapshotPicker 共用的那一个，它的 `footer(query, close)` 是放「新建画像『query』」这类动作的位置。`SegmentedControl` 用单选组切换即时生效的互斥选项。`Tabs` 的标签对应各自的面板，在窄屏上允许换行。对话框正文独立滚动，标题和底部操作保持可见。`Tooltip` 仅桌面 hover + focus 且只放单行；富内容归 `Footnote` 或 `Popover`。
 - **Spinner / Skeleton / SkeletonText** — loading 只有一种形状：内容位用骨架屏，spinner 只进按钮。
 - **EmptyState / ErrorState** — 全产品唯一的 empty 与 error 实现。empty 文案给出下一步动作；error 带 `ApiError` detail（mono）与重试。
 - **Callout** — `tone`：notice（accent）/ info（ink-3）/ warn / danger；`variant`：`block` 或 `inline`（顶栏下的通栏 notice 条）。中性底 + 2px 语义色左边条。
@@ -227,7 +227,7 @@ hash 路由就是 deep link 契约（`lib/hash.ts`）：每个视图名加 selec
 5. 不用卡片堆叠、不用 KPI 数字墙、不用渐变 / 霓虹 / 玻璃拟态 / 高饱和蓝紫。
 6. dark 不是反色：两套主题独立调校，dark 保留墨阶层次，禁纯黑底。
 7. 宽屏不无限拉长：内容栏有 max-width 约束；真正宽幅的视图（表格、长账页）自行横向滚动。
-8. 390px 无横向溢出，且所有交互在该宽度可达。
+8. 320px 无横向溢出，且所有交互在该宽度可达。
 9. `prefers-reduced-motion` 下动效归零。
 10. WCAG 2.2 AA：对比度、focus 可见、键盘全可达。
 11. 不引图形渲染库：结构一律以排印表达（表格、账页、发丝线条形），主包保持克制。

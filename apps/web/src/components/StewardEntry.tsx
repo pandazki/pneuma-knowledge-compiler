@@ -35,7 +35,7 @@ export function StewardEntry() {
           aria-current={active ? "page" : undefined}
           onClick={() => setView("steward")}
           className={cn(
-            "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-2 border px-2.5 text-13",
+            "inline-flex h-9 shrink-0 sm:h-8 items-center gap-1.5 rounded-2 border px-2.5 text-13",
             "transition-colors duration-120 ease-out",
             active
               ? "border-accent bg-accent-soft text-ink"
@@ -43,9 +43,7 @@ export function StewardEntry() {
           )}
         >
           <Bot size={14} aria-hidden className={active ? "text-accent" : "text-ink-3"} />
-          {/* The label goes at 390px the way the wordmark's second half does; the button keeps
-              its accessible name either way. */}
-          <span className="hidden sm:inline">{t("nav.steward.label")}</span>
+          <span>{t("nav.steward.label")}</span>
         </button>
     </Tooltip>
   );

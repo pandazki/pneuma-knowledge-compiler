@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import { ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, Search } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { cn } from "./cn";
 
@@ -64,7 +64,7 @@ export function Combobox({
   const t = useT();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [highlight, setHighlight] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const activeRef = useRef<HTMLLIElement>(null);
   const baseId = useId();
@@ -79,27 +79,22 @@ export function Combobox({
     );
   }, [items, query]);
 
-  useEffect(() => {
-    if (open) {
+  const selectable = filtered.filter((item) => !item.disabled);
+  const active = selectable.find((item) => item.value === highlight)
+    ?? selectable.find((item) => item.value === value)
+    ?? selectable[0];
+
+  const handleOpenChange = (next: boolean) => {
+    if (next) {
       setQuery("");
-      setActive(0);
-      // focus the filter input once the Popover animation has settled
-      requestAnimationFrame(() => inputRef.current?.focus());
+      setHighlight(null);
     }
-  }, [open]);
+    setOpen(next);
+  };
 
-  useEffect(() => setActive(0), [query]);
-
-  /**
-   * Keep the highlighted row in the viewport. The list scrolls at eight rows and the arrow
-   * keys walked the selection straight out of sight — `aria-activedescendant` told a screen
-   * reader where the cursor was while the screen showed rows nobody had moved to. `nearest`
-   * scrolls only when it has to, so pointing at a visible row never jumps the list.
-   */
   useEffect(() => {
-    if (!open) return;
-    activeRef.current?.scrollIntoView({ block: "nearest" });
-  }, [active, open, query]);
+    if (open) activeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [active?.value, open]);
 
   const choose = (item: ComboboxItem) => {
     if (item.disabled) return;
@@ -107,37 +102,35 @@ export function Combobox({
     setOpen(false);
   };
 
-  const onListKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const dir = e.key === "ArrowDown" ? 1 : -1;
-      setActive((i) => {
-        if (filtered.length === 0) return 0;
-        return (i + dir + filtered.length) % filtered.length;
-      });
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      const item = filtered[active];
-      if (item) choose(item);
+  const onListKeyDown = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || !active) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const index = (selectable.indexOf(active) + step + selectable.length) % selectable.length;
+      setHighlight(selectable[index].value);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      choose(active);
     }
   };
+  const footerContent = footer?.(query, () => setOpen(false));
 
   // group heading: insert the group name before its first item
   let lastGroup: string | undefined;
 
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
-      <div className="inline-flex items-center gap-1.5">
+    <PopoverPrimitive.Root open={open} onOpenChange={handleOpenChange}>
+      <div className="inline-flex min-w-0 items-center gap-1.5">
         <PopoverPrimitive.Trigger asChild>
           <button
             type="button"
             disabled={disabled}
             aria-label={triggerAriaLabel}
             aria-describedby={disabled && disabledNote ? `${baseId}-disabled-note` : undefined}
-            aria-haspopup="listbox"
-            aria-expanded={open}
             className={cn(
-              "inline-flex h-8 items-center gap-1.5 rounded-2 border border-line-2 bg-surface px-2.5 text-13 text-ink",
+              "inline-flex h-8 min-w-0 items-center gap-1.5 rounded-2 border border-line-2 bg-surface px-2 text-13 sm:px-2.5 text-ink",
+              "data-[state=open]:border-accent-line data-[state=open]:bg-accent-soft",
               "transition-colors duration-120 ease-out hover:not-disabled:bg-hover",
               "disabled:cursor-not-allowed disabled:opacity-45",
             )}
@@ -151,24 +144,35 @@ export function Combobox({
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
           align="end"
-          sideOffset={4}
+          sideOffset={6}
+          collisionPadding={8}
+          onOpenAutoFocus={(event) => {
+            if (!inputRef.current) return;
+            event.preventDefault();
+            inputRef.current.focus();
+          }}
           className={cn(
-            "z-50 w-[280px] rounded-3 border border-line bg-raised shadow-overlay",
+            "z-50 flex max-h-[var(--radix-popover-content-available-height)] w-[280px] max-w-[var(--radix-popover-content-available-width)] flex-col rounded-3 border border-line bg-raised shadow-overlay",
             contentClassName,
           )}
         >
-          <div className="flex h-9 items-center gap-2 border-b border-line px-3">
+          <div className="field-surface flex h-9 shrink-0 items-center gap-2 rounded-t-3 border-b border-line bg-surface px-3">
             <Search size={14} aria-hidden className="shrink-0 text-ink-3" />
             <input
               ref={inputRef}
               type="text"
               role="combobox"
+              aria-label={filterPlaceholder ?? t("common.filterPlaceholder")}
+              aria-autocomplete="list"
               aria-expanded={open}
               aria-controls={listboxId}
-              aria-activedescendant={filtered[active] ? `${listboxId}-opt-${filtered[active].value}` : undefined}
+              aria-activedescendant={active ? `${listboxId}-opt-${filtered.indexOf(active)}` : undefined}
               value={query}
               placeholder={filterPlaceholder ?? t("common.filterPlaceholder")}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setHighlight(null);
+              }}
               onKeyDown={onListKeyDown}
               className="h-full min-w-0 flex-1 text-13 text-ink"
             />
@@ -177,14 +181,16 @@ export function Combobox({
             id={listboxId}
             role="listbox"
             aria-label={triggerAriaLabel}
-            className="max-h-64 overflow-y-auto p-1"
+            className="min-h-0 max-h-64 overflow-y-auto overscroll-y-contain p-1"
           >
             {filtered.length === 0 && (
               <li className="px-2.5 py-3 text-center text-13 text-ink-3">
                 {emptyText ?? t("common.noMatches")}
               </li>
             )}
-            {filtered.map((item, i) => {
+            {filtered.map((item, index) => {
+              const highlighted = active?.value === item.value;
+              const selected = item.value === value;
               const header =
                 item.group !== lastGroup && item.group ? (
                   <li
@@ -200,27 +206,30 @@ export function Combobox({
                 header,
                 <li
                   key={item.value}
-                  ref={i === active ? activeRef : undefined}
-                  id={`${listboxId}-opt-${item.value}`}
+                  ref={highlighted ? activeRef : undefined}
+                  id={`${listboxId}-opt-${index}`}
                   role="option"
-                  aria-selected={item.value === value}
+                  aria-selected={selected}
                   aria-disabled={item.disabled || undefined}
-                  onMouseEnter={() => setActive(i)}
+                  onMouseEnter={() => {
+                    if (!item.disabled) setHighlight(item.value);
+                  }}
                   onClick={() => choose(item)}
                   className={cn(
-                    "cursor-pointer rounded-1 px-2.5 py-1.5 text-13 text-ink",
-                    i === active && "bg-accent-soft",
-                    item.value === value && "font-medium",
+                    "flex min-h-8 cursor-pointer items-center gap-2 rounded-1 px-2.5 py-1.5 text-13 text-ink",
+                    highlighted && "bg-accent-soft",
+                    selected && "font-medium",
                     item.disabled && "cursor-not-allowed opacity-45",
                   )}
                 >
-                  {item.render ? item.render() : item.label}
+                  <div className="min-w-0 flex-1">{item.render ? item.render() : item.label}</div>
+                  {selected && <Check size={14} aria-hidden className="shrink-0 text-accent" />}
                 </li>,
               ];
             })}
           </ul>
-          {footer && (
-            <div className="border-t border-line p-1">{footer(query, () => setOpen(false))}</div>
+          {footerContent != null && (
+            <div className="shrink-0 border-t border-line p-1">{footerContent}</div>
           )}
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>

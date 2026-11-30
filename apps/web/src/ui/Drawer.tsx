@@ -1,5 +1,5 @@
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { useRef, type ReactNode } from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
 import { X } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { cn } from "./cn";
@@ -14,6 +14,8 @@ export interface DrawerProps {
   children: ReactNode;
   side?: DrawerSide;
   contentClassName?: string;
+  trigger?: ReactNode;
+  initialFocusRef?: RefObject<HTMLElement>;
   /** extra header controls, rendered between the title and the close button. */
   actions?: ReactNode;
 }
@@ -21,7 +23,7 @@ export interface DrawerProps {
 const SIDE_CLASSES: Record<DrawerSide, string> = {
   left: "inset-y-0 left-0 h-full w-[280px] max-w-[85vw] border-r",
   right: "inset-y-0 right-0 h-full w-[min(420px,100vw)] border-l",
-  bottom: "inset-x-0 bottom-0 max-h-[80vh] w-full rounded-t-3 border-t",
+  bottom: "inset-x-0 bottom-0 max-h-[80dvh] w-full rounded-t-3 border-t",
 };
 
 /**
@@ -35,6 +37,8 @@ export function Drawer({
   children,
   side = "left",
   contentClassName,
+  trigger,
+  initialFocusRef,
   actions,
 }: DrawerProps) {
   const t = useT();
@@ -56,10 +60,19 @@ export function Drawer({
   wasOpen.current = open;
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
+      {trigger != null && <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger>}
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="drawer-overlay fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--ink)_32%,transparent)]" />
+        <RadixDialog.Overlay className="drawer-overlay fixed inset-0 z-50 bg-(--scrim)" />
         <RadixDialog.Content
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            const initial = initialFocusRef?.current;
+            if (!initial) return;
+            event.preventDefault();
+            initial.focus();
+          }}
           onCloseAutoFocus={(event) => {
+            if (trigger != null) return;
             const opener = openerRef.current;
             if (!opener || !document.contains(opener)) return;
             event.preventDefault();
@@ -72,7 +85,7 @@ export function Drawer({
             contentClassName,
           )}
         >
-          <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-4">
+          <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-1">
             {title != null ? (
               <RadixDialog.Title className="text-14 font-medium text-ink">
                 {title}
@@ -83,7 +96,7 @@ export function Drawer({
             <div className="flex items-center gap-1">
               {actions}
               <RadixDialog.Close asChild>
-                <IconButton aria-label={t("common.close")} size="sm">
+                <IconButton aria-label={t("common.close")} size="sm" className="max-sm:size-9">
                   <X size={15} aria-hidden />
                 </IconButton>
               </RadixDialog.Close>

@@ -19,8 +19,8 @@ export function SectionRule({ no, title, actions, className }: SectionRuleProps)
   return (
     <div className={cn("flex items-baseline gap-3", className)}>
       <span className="shrink-0 font-mono text-12 text-accent">{formatNo(no)}</span>
-      <h2 className="shrink-0 font-serif text-20 text-ink">{title}</h2>
-      <hr aria-hidden className="min-w-8 flex-1 border-0 border-t border-line" />
+      <h2 className="min-w-0 font-serif text-20 break-words text-ink">{title}</h2>
+      <hr aria-hidden className="min-w-4 flex-1 border-0 border-t border-line sm:min-w-8" />
       {actions != null && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </div>
   );

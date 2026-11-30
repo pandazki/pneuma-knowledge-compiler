@@ -94,7 +94,7 @@ function UserIdPicker() {
       onChange={setUser}
       items={items}
       trigger={
-        <span className="flex items-center gap-1.5">
+        <span className="flex min-w-0 items-center gap-1.5">
           {currentUser && <AvatarMark initial={initialOf(currentUser)} />}
           <span className="max-w-28 truncate">
             {currentUser ? nameOf(currentUser) : t("nav.user.choose")}

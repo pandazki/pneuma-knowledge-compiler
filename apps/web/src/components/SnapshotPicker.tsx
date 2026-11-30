@@ -213,13 +213,13 @@ export function SnapshotPicker() {
       onChange={onChange}
       items={items}
       trigger={
-        <span className="flex items-center gap-1.5">
+        <span className="flex min-w-0 items-center gap-1.5">
           {currentKb ? (
-            <Camera size={13} aria-hidden className="text-ink-3" />
+            <Camera size={13} aria-hidden className="shrink-0 text-ink-3" />
           ) : (
-            <History size={13} aria-hidden className="text-ink-3" />
+            <History size={13} aria-hidden className="shrink-0 text-ink-3" />
           )}
-          <Mono className="max-w-14 truncate text-13 sm:max-w-40">
+          <Mono className="max-w-[13vw] truncate text-13 sm:max-w-24 xl:max-w-40">
             {currentKb
               ? currentKb.label
               : currentSnapshot

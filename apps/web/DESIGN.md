@@ -36,7 +36,7 @@ Every colour lives in `src/styles/tokens.css` as CSS custom properties, mapped t
 | `--raised` | `#ffffff` | overlays (popover / dialog / menu) |
 | `--ink` | `#20201d` | primary text |
 | `--ink-2` | `#57554e` | secondary text |
-| `--ink-3` | `#8b887e` | muted text / placeholder |
+| `--ink-3` | `#6e6b62` | muted text / placeholder |
 | `--line` | `#e3e1d9` | hairline rule |
 | `--line-2` | `#cfcdc3` | emphasized divider / control border |
 | `--accent` | `#3d5a99` | blue pencil: links, selection, footnote numbers, focus |
@@ -58,7 +58,7 @@ Not an inversion: the ground is warmer, the ink slightly desaturated, and the ha
 | `--raised` | `#252529` |
 | `--ink` | `#e8e6e0` |
 | `--ink-2` | `#a6a39a` |
-| `--ink-3` | `#6f6c65` |
+| `--ink-3` | `#9a978e` |
 | `--line` | `#2c2c31` |
 | `--line-2` | `#3d3d44` |
 | `--accent` | `#93a9d6` |
@@ -102,7 +102,7 @@ Every serif reading surface — answers, claim bodies, source verbatim text, quo
 
 - **Spacing**: 4px baseline — `4 / 8 / 12 / 16 / 24 / 32 / 48 / 64`.
 - **Radius**: `--r-1` 2px (small controls), `--r-2` 4px (inputs, buttons), `--r-3` 8px (overlays). Near-square is the editorial signal; pill and bubble radii are not part of the system.
-- **Shadow**: overlays only (`--shadow-overlay`, deepened in dark). Content areas separate with hairlines instead of shadows and cards.
+- **Overlays**: `--shadow-overlay` lifts a panel, and `--scrim` dims the page in both themes. Content areas separate with hairlines.
 - **Motion**: `--dur-1` 120ms / `--dur-2` 200ms, `ease-out`; fade or a 2–4px shift, nothing else. Under `prefers-reduced-motion: reduce` every animation and transition is zeroed in the base layer.
 - **z axis**: `--z-nav` 40 / `--z-overlay` 50 / `--z-toast` 60.
 - **The scroll charter**: a view pins its control region (page header, query bar, lane switch) and hands each content region to `ScrollRegion`, so scrolling one pane never drags the page and an anchor jump lands inside the pane it belongs to. Overflow is stated rather than decorated: an edge that hides content fades through a `mask` (alpha, so it holds over any ground and in both themes, and needs no new token), and the scrollbar gutter is reserved once the region overflows and then stays — nobody should have to hover to learn that a region scrolls. The edge arithmetic is the import-free `lib/scrollRegion.ts`; the CSS is `.scroll-region`; `AppShell`'s `VIEWPORT_PANE_VIEWS` bounds the content column to the viewport at ≥lg for the views built this way.
@@ -111,7 +111,7 @@ Every serif reading surface — answers, claim bodies, source verbatim text, quo
 
 ## 3. Information architecture
 
-Hash routing is the deep-link contract (`lib/hash.ts`): every view name plus selection encoding. Navigation is a book's table of contents — a contents rail on desktop, a Drawer on mobile. The § numbers, order and grouping live in `components/TocNav.tsx` (`TOC`), the words in `i18n/nav.ts`: numbering is structure, labels are copy.
+Hash routing is the deep-link contract (`lib/hash.ts`): every view name plus selection encoding. Navigation is a book's table of contents — a contents rail on desktop, a Drawer on mobile. The § numbers, order and grouping live in `components/TocNav.tsx` (`TOC`), the words in `i18n/nav.ts`: numbering is structure, labels are copy. The current chapter uses `--accent-soft` behind the row and accent ink on its § number. The chapters scroll independently of Identity. Opening the mobile contents with the keyboard focuses the current chapter when present. Closing it returns focus to the Contents button.
 
 | Chapter | § | View (route) | What it is for |
 |---|---|---|---|
@@ -125,7 +125,7 @@ Hash routing is the deep-link contract (`lib/hash.ts`): every view name plus sel
 
 `#/components` is a hidden route (the primitive gallery) and stays out of the contents.
 
-The top bar runs across every view: wordmark, the mobile contents button, and on the right the StewardEntry, the UserPicker (tenant), the SnapshotPicker (live HEAD / frozen answerable snapshots / canonical commits, browse-only), LocaleToggle and ThemeToggle. The **Steward is not a chapter** and is not in the contents: it is who you talk to ABOUT this library, from wherever you are standing, so it stands with the global controls — left of which library is on the bench — and takes its visibility from the same `VIEW_LENSES.steward` declaration the rail would have read. Voice is entered from inside the Steward, with no duplicate phone in the global bar. The call surface owns its controls and never shows the text harness's status; tray/deep links may still open `#/steward?call=1` without starting a call. While a snapshot is pinned, the content column opens with an archive-stamp banner and every mutating control is disabled (§4.3).
+The top bar runs across every view: wordmark, the mobile contents button, and on the right the StewardEntry, the UserPicker (tenant), the SnapshotPicker (live HEAD / frozen answerable snapshots / canonical commits, browse-only), LocaleToggle and ThemeToggle. The **Steward is not a chapter** and is not in the contents: it is who you talk to ABOUT this library, from wherever you are standing, so it stands with the global controls — left of which library is on the bench — and takes its visibility from the same `VIEW_LENSES.steward` declaration the rail would have read. Voice is entered from inside the Steward, with no duplicate phone in the global bar. The call surface owns its controls and never shows the text harness's status; tray/deep links may still open `#/steward?call=1` without starting a call. While a snapshot is pinned, the content column opens with an archive-stamp banner and every mutating control is disabled (§4.3). Below 640px, the masthead puts the wordmark, Contents and Steward on the first row, with library, snapshot and preferences on the second. Sticky page controls use `--masthead-height` for their offset. The first keyboard stop is a localized link-sized skip control to the main content.
 
 **The home face** is discovered through one optional endpoint. `lib/store.ts` probes `GET /home/status` once at boot (`lib/home.ts` parses it, `lib/useHome.ts` re-probes every 30s while the tab is visible); a 404 — every project deployment — is remembered, never re-asked, and the console renders byte for byte as it does without it. When a personal-edition engine answers (docs/design/single-machine-edition.md §4.12, §10), the tenant picker becomes a switcher over the machine's libraries by NAME (`components/LibraryPicker.tsx` — switching is a navigation to that library's own engine port, carrying the hash route across, since each engine serves this same console), the console's active tenant follows the library that engine serves rather than any persisted id, and the contents rail gains an un-numbered `home` entry above the book: an owner-only home with collection configuration and read-only health (Docker, the four services, each library's engine, queue, key, skill freshness and five-step cold start). The machine is not a chapter of the library, which is why that entry carries no § number.
 
@@ -141,14 +141,14 @@ Layers: `src/ui/` (primitives) → `src/components/` (composed, product-wide) �
 
 ### 4.1 Primitives (`src/ui/`)
 
-Every primitive is controlled, keyboard reachable, focus-visible through the global standard (**a pencil mark inside the box**: a 1px `--accent` hairline over a faint `--accent-tint` ground, on the element's own edge for ordinary controls and one pixel further in for text-entry surfaces, which carry `.field-surface` so the frame shows the mark and the input inside it shows none — stated once in `index.css`, already in effect, don't hand-roll one; nothing may reach outside the border box. The one deliberate exception is a Tabs content panel, which is focusable only so the keyboard can reach what it holds), labelled (`aria-label` / description), carries the disabled / error / loading / empty states that apply to it, works in both themes and at 390px, and looks the same across the three engines. No native control appearance leaks through; `index.css` strips it globally (§6 rule 2).
+Every primitive is controlled, keyboard reachable, focus-visible through the global standard (**a pencil mark inside the box**: a 1px `--accent` hairline over a faint `--accent-tint` ground, on the element's own edge for ordinary controls and one pixel further in for text-entry surfaces, which carry `.field-surface` so the frame shows the mark and the input inside it shows none — stated once in `index.css`, already in effect, don't hand-roll one; nothing may reach outside the border box. The one deliberate exception is a Tabs content panel, which is focusable only so the keyboard can reach what it holds), labelled (`aria-label` / description), carries the disabled / error / loading / empty states that apply to it, works in both themes and at 320px, and looks the same across the three engines. No native control appearance leaks through; `index.css` strips it globally (§6 rule 2).
 
 Contracts worth stating beyond what the types say:
 
 - **Button** — `variant`: `primary` (accent ground) / `default` (ink outline) / `ghost` / `danger`; `size`: `sm` (h-7, 13px) / `md` (h-9, 14px); `loading` moves the spinner into the button, sets `aria-busy` and blocks re-submission.
 - **IconButton** — square, lucide glyph, `aria-label` is a **required** prop (TS-enforced).
 - **TextField / SearchField / TextArea / NumberField / FilePicker** — the reset is total: no native outline, no yellow autofill, no number spinner, no resize handle, no file-selector button. Clear buttons, ± steppers and drop zones are drawn; the native input survives visually-hidden for accessibility and file selection. `TextArea` grows via `autoRows`, not a native resize handle.
-- **Select / Combobox / Menu / Tabs / SegmentedControl / Dialog / Drawer / Popover / Tooltip / Switch / Checkbox / RadioGroup / Slider** — Radix underneath, drawn on top. `Combobox` (Popover + filter input) is what UserPicker and SnapshotPicker share, and its `footer(query, close)` is where an action like "create a profile named …" goes. `SegmentedControl` renders only its triggers — the caller switches its own content off `value`. `Tooltip` is desktop hover + focus and single-line only; rich content belongs in `Footnote` or `Popover`.
+- **Select / Combobox / Menu / Tabs / SegmentedControl / Dialog / Drawer / Popover / Tooltip / Switch / Checkbox / RadioGroup / Slider** — Radix underneath, drawn on top. `Combobox` (Popover + filter input) is what UserPicker and SnapshotPicker share, and its `footer(query, close)` is where an action like "create a profile named …" goes. `SegmentedControl` uses a radio group for immediate, exclusive settings. `Tabs` links its triggers to actual panels and wraps at narrow widths. The dialog body scrolls between a persistent heading and footer. `Tooltip` is desktop hover + focus and single-line only; rich content belongs in `Footnote` or `Popover`.
 - **Spinner / Skeleton / SkeletonText** — loading has one shape: skeletons in content positions, spinners only inside buttons.
 - **EmptyState / ErrorState** — the product's only empty and error implementations. Empty copy names the next action; error carries the `ApiError` detail (in mono) and a retry.
 - **Callout** — `tone`: notice (accent) / info (ink-3) / warn / danger; `variant`: `block` or `inline` (the full-width notice under the top bar). A 2px semantic left rule over a neutral ground.
@@ -227,7 +227,7 @@ Dictionaries live in `src/i18n/`, one namespace file per view, declared through 
 5. No card stacks, no KPI number walls, no gradients, neon, glassmorphism or saturated blue-purple.
 6. Dark is not an inversion: the two themes are tuned independently, dark keeps its ink steps, and pure black grounds are out.
 7. Wide screens don't stretch forever: the content column is bounded; a genuinely wide view (a table, a long ledger) scrolls horizontally on its own.
-8. No horizontal overflow at 390px, and every interaction is reachable there.
+8. No horizontal overflow at 320px, and every interaction is reachable there.
 9. Under `prefers-reduced-motion` all motion is zero.
 10. WCAG 2.2 AA: contrast, visible focus, full keyboard reachability.
 11. No graph-rendering library: structure is expressed typographically (tables, ledgers, hairline bars), and the bundle stays modest.
