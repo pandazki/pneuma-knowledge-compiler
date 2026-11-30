@@ -21,6 +21,7 @@ export const ask = defineMessages({
 
     "ask.blank": "（空）",
 
+    "ask.build.missingCommit": "此冻结快照没有正本版本。选择其他快照或 HEAD 后即可构建。",
     "ask.build.title": "构建 briefing",
     "ask.build.queryLabel": "scope.query（检索范围）",
     "ask.build.queryPlaceholder": "可选：一句检索意图",
@@ -97,6 +98,7 @@ export const ask = defineMessages({
 
     "ask.blank": "(empty)",
 
+    "ask.build.missingCommit": "This snapshot has no canonical revision. Select another snapshot or HEAD to build a briefing.",
     "ask.build.title": "Build a briefing",
     "ask.build.queryLabel": "scope.query (retrieval scope)",
     "ask.build.queryPlaceholder": "Optional: one line of search intent",

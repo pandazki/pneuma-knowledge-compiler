@@ -439,7 +439,7 @@ interface AppState {
   /** Freeze the base as it stands now, then poll until the copy pipeline settles. */
   createSnapshot: (label: string) => Promise<void>;
   /** Delete a frozen snapshot (unpins it first when it is the pinned one). */
-  removeSnapshot: (snapshotId: string) => Promise<void>;
+  removeSnapshot: (snapshotId: string) => Promise<string | null>;
   /** switch the active pneuma-knowledge user (persists; clears any Sources focus). */
   setUser: (uid: string) => void;
   /**
@@ -1016,21 +1016,22 @@ export const useApp = create<AppState>((set, get) => ({
     set({ kbSnapshotsLoading: true, kbSnapshotError: null });
     try {
       const created = await createKbSnapshot(uid, label.trim());
+      if (get().currentUser !== uid) return;
       // Show it immediately in status "creating" — the copy runs server-side and the row is
       // the only honest progress indicator we have.
       set((s) => ({ kbSnapshots: [created, ...s.kbSnapshots] }));
       await pollUntilSettled(uid, created.snapshot_id, () => get().currentUser === uid);
-    } catch (error) {
-      set({ kbSnapshotError: (error as Error).message });
-    } finally {
-      set({ kbSnapshotsLoading: false });
       if (get().currentUser === uid) await get().loadKbSnapshots();
+    } catch (error) {
+      if (get().currentUser === uid) {
+        set({ kbSnapshotError: (error as Error).message, kbSnapshotsLoading: false });
+      }
     }
   },
 
   removeSnapshot: async (snapshotId) => {
     const uid = get().currentUser;
-    if (!uid) return;
+    if (!uid) return null;
     // Unpin first: continuing to answer over a tenant that is being purged would produce
     // silently emptying answers rather than an error.
     if (get().currentKbSnapshot?.snapshot_id === snapshotId) {
@@ -1039,9 +1040,10 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       await deleteKbSnapshot(uid, snapshotId);
     } catch (error) {
-      set({ kbSnapshotError: (error as Error).message });
+      return (error as Error).message;
     }
     if (get().currentUser === uid) await get().loadKbSnapshots();
+    return null;
   },
 
   libraryRevision: 0,

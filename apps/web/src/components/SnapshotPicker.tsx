@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Dialog } from "@/ui/Dialog";
 import { Camera, History, Trash2 } from "lucide-react";
 import { fmtTime, squish } from "@/lib/format";
 import { useApp } from "@/lib/store";
@@ -30,7 +32,15 @@ function freezeMoment(iso: string | null): string {
  * Selecting anything but HEAD is read-only and AppShell raises its archive stamp.
  */
 export function SnapshotPicker() {
+  const user = useApp((s) => s.currentUser);
+  return <SnapshotMenu key={user} />;
+}
+
+function SnapshotMenu() {
   const t = useT();
+  const [target, setTarget] = useState<{ id: string; label: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const snapshots = useApp((s) => s.snapshots);
   const snapshotTotal = useApp((s) => s.snapshotTotal);
   const nextCursor = useApp((s) => s.snapshotNextCursor);
@@ -174,8 +184,9 @@ export function SnapshotPicker() {
           <button
             type="button"
             onClick={() => {
-              void removeSnapshot(currentKb.snapshot_id);
+              setDeleteError(null);
               close();
+              setTarget({ id: currentKb.snapshot_id, label: currentKb.label });
             }}
             className="flex w-full cursor-pointer items-center gap-2 rounded-1 px-2.5 py-1.5 text-left text-13 text-danger hover:bg-danger-soft"
           >
@@ -203,43 +214,74 @@ export function SnapshotPicker() {
     );
   };
 
+  async function confirmDelete() {
+    if (!target || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const failure = await removeSnapshot(target.id);
+      if (failure) setDeleteError(failure);
+      else setTarget(null);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
-    <Combobox
-      value={
-        currentKb
-          ? `${KB_PREFIX}${currentKb.snapshot_id}`
-          : (currentSnapshot ?? HEAD)
-      }
-      onChange={onChange}
-      items={items}
-      trigger={
-        <span className="flex min-w-0 items-center gap-1.5">
-          {currentKb ? (
-            <Camera size={13} aria-hidden className="hidden shrink-0 text-ink-3 min-[420px]:block" />
-          ) : (
-            <History size={13} aria-hidden className="hidden shrink-0 text-ink-3 min-[420px]:block" />
-          )}
-          <Mono className="max-w-[13vw] truncate text-13 sm:max-w-24 xl:max-w-40">
-            {currentKb
-              ? currentKb.label
-              : currentSnapshot
-                ? currentSnapshot.slice(0, 10)
-                : "HEAD"}
-          </Mono>
-        </span>
-      }
-      triggerAriaLabel={t("nav.snapshot.switchAria")}
-      filterPlaceholder={t("nav.snapshot.filterPlaceholder")}
-      emptyText={t("nav.snapshot.empty")}
-      footer={footer}
-      disabled={empty || initialLoading}
-      disabledNote={
-        initialLoading
-          ? t("nav.snapshot.loadingNote")
-          : empty
-            ? t("nav.snapshot.noneNote")
-            : undefined
-      }
-    />
+    <>
+      <Combobox
+        value={
+          currentKb
+            ? `${KB_PREFIX}${currentKb.snapshot_id}`
+            : (currentSnapshot ?? HEAD)
+        }
+        onChange={onChange}
+        items={items}
+        trigger={
+          <span className="flex min-w-0 items-center gap-1.5">
+            {currentKb ? (
+              <Camera size={13} aria-hidden className="hidden shrink-0 text-ink-3 min-[420px]:block" />
+            ) : (
+              <History size={13} aria-hidden className="hidden shrink-0 text-ink-3 min-[420px]:block" />
+            )}
+            <Mono className="max-w-[13vw] truncate text-13 sm:max-w-24 xl:max-w-40">
+              {currentKb
+                ? currentKb.label
+                : currentSnapshot
+                  ? currentSnapshot.slice(0, 10)
+                  : "HEAD"}
+            </Mono>
+          </span>
+        }
+        triggerAriaLabel={t("nav.snapshot.switchAria")}
+        filterPlaceholder={t("nav.snapshot.filterPlaceholder")}
+        emptyText={t("nav.snapshot.empty")}
+        footer={footer}
+        disabled={empty || initialLoading}
+        disabledNote={
+          initialLoading
+            ? t("nav.snapshot.loadingNote")
+            : empty
+              ? t("nav.snapshot.noneNote")
+              : undefined
+        }
+      />
+      <Dialog
+        open={target !== null}
+        dismissible={!deleting}
+        onOpenChange={(open) => { if (!open) setTarget(null); }}
+        title={target && t("nav.snapshot.kbDelete", { label: target.label })}
+        description={t("nav.snapshot.deleteDetail")}
+        footer={
+          <>
+            <Button variant="ghost" disabled={deleting} onClick={() => setTarget(null)}>{t("nav.snapshot.cancelDelete")}</Button>
+            <Button variant="danger" loading={deleting} onClick={() => void confirmDelete()}>{t("nav.snapshot.confirmDelete")}</Button>
+          </>
+        }
+      >
+        {target && <Mono className="break-all text-12 text-ink-2">{target.id}</Mono>}
+        {deleteError && <p role="alert" className="mt-2 text-13 text-danger">{deleteError}</p>}
+      </Dialog>
+    </>
   );
 }

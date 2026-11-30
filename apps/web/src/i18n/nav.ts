@@ -85,6 +85,9 @@ export const nav = defineMessages({
     "nav.snapshot.kbFailed": "创建失败",
     "nav.snapshot.kbCreateHint": "输入名称以冻结当前知识库",
     "nav.snapshot.kbCreateNamed": "冻结当前知识库为「{label}」",
+    "nav.snapshot.confirmDelete": "删除快照",
+    "nav.snapshot.cancelDelete": "取消",
+    "nav.snapshot.deleteDetail": "这会移除用于查询的冻结副本。正在使用的快照会切换到 HEAD。",
     "nav.snapshot.kbDelete": "删除快照「{label}」",
     "nav.snapshot.kbBanner": "冻结快照 · 只读",
 
@@ -177,6 +180,9 @@ export const nav = defineMessages({
     "nav.snapshot.kbFailed": "failed",
     "nav.snapshot.kbCreateHint": "Type a name to freeze the base as it stands",
     "nav.snapshot.kbCreateNamed": "Freeze the base as “{label}”",
+    "nav.snapshot.confirmDelete": "Delete snapshot",
+    "nav.snapshot.cancelDelete": "Cancel",
+    "nav.snapshot.deleteDetail": "This removes the frozen copy used for queries. The library returns to HEAD when deletion starts.",
     "nav.snapshot.kbDelete": "Delete snapshot “{label}”",
     "nav.snapshot.kbBanner": "Frozen snapshot · read-only",
 

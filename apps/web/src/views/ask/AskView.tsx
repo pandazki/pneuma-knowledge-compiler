@@ -62,6 +62,8 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
   const t = useT();
   const tOr = useTOr();
   const currentSnapshot = useApp((s) => s.currentSnapshot);
+  const frozen = useApp((s) => s.currentKbSnapshot);
+  const missingCommit = frozen !== null && !frozen.canonical_ref;
   const focusSource = useApp((s) => s.focusSource);
   const askCache = useApp((s) => s.askCache);
   const setAskCache = useApp((s) => s.setAskCache);
@@ -176,6 +178,10 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
    * question, and the one piece of thread state that is local — the last ask error — is
    * cleared beside it. Nothing about the previous pack survives the switch. */
   function pickBriefing(next: BriefingBuilt | null) {
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    setBuilding(false);
+    setAsking(false);
     selectBriefing(next);
     setAskError(null);
   }
@@ -185,7 +191,7 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
     setAskCache({ selected: next });
   }
 
-  const canBuild = scopeQuery.trim() !== "" || selected.size > 0;
+  const canBuild = !missingCommit && (scopeQuery.trim() !== "" || selected.size > 0);
 
   async function onBuild() {
     if (!currentUser || !canBuild || activeRequest.current) return;
@@ -194,7 +200,11 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
     setBuilding(true);
     setBuildError(null);
     liveBuild.reset();
-    const isCurrent = () => !request.signal.aborted && useApp.getState().currentUser === currentUser;
+    const isCurrent = () => {
+      const state = useApp.getState();
+      return !request.signal.aborted && state.currentUser === currentUser &&
+        state.currentSnapshot === currentSnapshot && state.currentKbSnapshot?.snapshot_id === frozen?.snapshot_id;
+    };
 
     try {
       await buildBriefingStream(
@@ -209,7 +219,8 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
           onStage: liveBuild.onStage,
           onDone: (built) => {
             if (!isCurrent()) return;
-            pickBriefing(built);
+            selectBriefing(built);
+            setAskError(null);
             void loadHistory();
           },
           onError: (error) => { if (isCurrent()) setBuildError(error); },
@@ -219,8 +230,10 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
     } catch (error) {
       if (isCurrent()) setBuildError((error as Error).message);
     } finally {
-      activeRequest.current = null;
-      if (isCurrent()) setBuilding(false);
+      if (activeRequest.current === request) {
+        activeRequest.current = null;
+        setBuilding(false);
+      }
     }
   }
 
@@ -271,8 +284,10 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
     } catch (error) {
       if (isCurrent()) setAskError((error as Error).message);
     } finally {
-      activeRequest.current = null;
-      if (isCurrent()) setAsking(false);
+      if (activeRequest.current === request) {
+        activeRequest.current = null;
+        setAsking(false);
+      }
     }
   }
 
@@ -425,7 +440,9 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
               />
               <p className="text-12 text-ink-3">
                 {t("ask.build.snapshotLabel")}
-                {currentSnapshot ? (
+                {missingCommit ? (
+                  <span>{frozen.label}</span>
+                ) : currentSnapshot ? (
                   <>
                     <Mono>{currentSnapshot}</Mono>
                     {t("ask.build.snapshotReadOnly")}
@@ -462,7 +479,7 @@ function BriefingAskView({ currentUser }: { currentUser: string | null }) {
                 {/* A disabled control with no reason beside it reads as a broken one: the
                     hint states the one condition a pack needs, and disappears once it holds. */}
                 {!canBuild && (
-                  <p className="text-12 text-ink-3">{t("ask.build.disabledHint")}</p>
+                  <p className="text-12 text-ink-3">{t(missingCommit ? "ask.build.missingCommit" : "ask.build.disabledHint")}</p>
                 )}
               </div>
             </div>
