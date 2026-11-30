@@ -858,6 +858,12 @@ svg .svg-small {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+#connection-notice {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
 .time-machine input {
   width: 100%;
   height: 14px;

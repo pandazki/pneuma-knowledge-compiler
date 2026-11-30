@@ -81,7 +81,7 @@ export default function IngestView() {
           {
             value: "official",
             label: t("ingest.tabs.official"),
-            panel: <OfficialSourceTab readOnly={readOnly} />,
+            panel: <OfficialSourceTab key={currentUser} readOnly={readOnly} />,
           },
           {
             value: "document",
@@ -91,7 +91,7 @@ export default function IngestView() {
           {
             value: "owner",
             label: t("ingest.tabs.owner"),
-            panel: <OwnerStatementTab readOnly={readOnly} />,
+            panel: <OwnerStatementTab key={currentUser} readOnly={readOnly} />,
           },
         ]}
       />
@@ -323,7 +323,7 @@ function OwnerStatementTab({ readOnly }: { readOnly: boolean }) {
   );
 }
 
-/* ------------------------------------------ The four official source contracts */
+/* ------------------------------------------ The official JSON contracts */
 
 function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
   const t = useT();
@@ -334,6 +334,9 @@ function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
   const [file, setFile] = useState<File | null>(null);
   const [payload, setPayload] = useState<Record<string, unknown> | null>(null);
   const [summary, setSummary] = useState<OfficialSourceSummary | null>(null);
+  const fileRead = useRef<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<OfficialImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -351,32 +354,50 @@ function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
     setError(null);
   }
 
-  function selectKind(value: string) {
-    setKind(value as OfficialSourceKind);
-    setRaw("");
-    setFile(null);
-    resetPreview();
-  }
+  useEffect(() => {
+    if (readOnly) {
+      setReading(false);
+      setPayload(null);
+      setSummary(null);
+    }
+    return () => { fileRead.current = null; };
+  }, [readOnly]);
 
   function setSourceText(value: string) {
+    fileRead.current = null;
+    setReading(false);
+    setFileError(null);
+    setFile(null);
     setRaw(value);
     resetPreview();
   }
 
+  function selectKind(value: string) {
+    setKind(value as OfficialSourceKind);
+    setSourceText("");
+  }
+
   async function onFile(next: File | null) {
+    setSourceText("");
     setFile(next);
     if (!next) return;
+    fileRead.current = next;
+    setReading(true);
     try {
       const content = await next.text();
+      if (fileRead.current !== next) return;
       const parsed = JSON.parse(content) as unknown;
       const detected = detectOfficialSourceKind(parsed);
       if (detected) setKind(detected);
-      setSourceText(JSON.stringify(parsed, null, 2));
+      setRaw(JSON.stringify(parsed, null, 2));
     } catch (caught) {
-      setErrorStage("import");
-      setError(
-        t("ingest.official.fileFailed", { detail: (caught as Error).message }),
-      );
+      if (fileRead.current !== next) return;
+      setFileError(t("ingest.official.fileFailed", { detail: (caught as Error).message }));
+    } finally {
+      if (fileRead.current === next) {
+        fileRead.current = null;
+        setReading(false);
+      }
     }
   }
 
@@ -396,7 +417,7 @@ function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
   }
 
   async function onImport() {
-    if (!currentUser || !payload) return;
+    if (!currentUser || !payload || !canEdit || reading) return;
     setSubmitting(true);
     setError(null);
     setResult(null);
@@ -443,10 +464,12 @@ function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
           label={t("ingest.official.file.label")}
           hint={t("ingest.official.file.hint")}
           accept=".json,application/json"
+          error={fileError}
           file={file}
           onFile={(next) => void onFile(next)}
           disabled={!canEdit}
         />
+        {reading && <p role="status" className="text-13 text-ink-2">{t("ingest.document.readingFile")}</p>}
         <TextArea
           label="source contract"
           hint={t("ingest.official.contract.hint")}
@@ -462,10 +485,7 @@ function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
             size="sm"
             variant="ghost"
             disabled={!canEdit}
-            onClick={() => {
-              setFile(null);
-              setSourceText(officialSourceTemplate(kind, { t }));
-            }}
+            onClick={() => setSourceText(officialSourceTemplate(kind, { t }))}
           >
             <Braces size={14} aria-hidden />
             {t("ingest.official.loadSample")}
@@ -473,7 +493,7 @@ function OfficialSourceTab({ readOnly }: { readOnly: boolean }) {
           <Button
             size="sm"
             variant="default"
-            disabled={!canEdit || !raw.trim()}
+            disabled={!canEdit || reading || !raw.trim()}
             onClick={onPreflight}
           >
             {t("ingest.official.preflight")}
