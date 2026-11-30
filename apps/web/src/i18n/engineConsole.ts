@@ -136,6 +136,7 @@ export const engineConsole = defineMessages({
     "engineConsole.review.applied": "已应用为版本 {sha}",
     "engineConsole.review.effects": "生效范围",
     "engineConsole.review.document": "整份文档更新",
+    "engineConsole.review.fileDiff": "查看文件差异",
     "engineConsole.review.fileRestore": "以历史版本的完整文件替换",
     "engineConsole.review.overlaySet": "覆盖子句",
     "engineConsole.review.overlayRemove": "移除覆盖",
@@ -275,6 +276,7 @@ export const engineConsole = defineMessages({
     "engineConsole.repair.hint":
       "逐个文件原样读取，与解析无关。改好后走正常的 apply：同一套校验，同样落成一个带标签的版本。",
     "engineConsole.repair.pick": "选择要修复的文件…",
+    "engineConsole.repair.loading": "正在读取文件…",
     "engineConsole.repair.apply": "应用修复",
 
     "engineConsole.version.head": "HEAD {sha}",
@@ -417,6 +419,7 @@ export const engineConsole = defineMessages({
     "engineConsole.review.applied": "Applied as version {sha}",
     "engineConsole.review.effects": "Effects",
     "engineConsole.review.document": "Whole-document update",
+    "engineConsole.review.fileDiff": "View file diff",
     "engineConsole.review.fileRestore": "Replace with the complete file from this version",
     "engineConsole.review.overlaySet": "Override clause",
     "engineConsole.review.overlayRemove": "Remove override",
@@ -560,6 +563,7 @@ export const engineConsole = defineMessages({
     "engineConsole.repair.hint":
       "One file, read verbatim, with no resolution involved. Fixing it goes through the ordinary apply: same validation, same labelled version.",
     "engineConsole.repair.pick": "Choose the file to repair…",
+    "engineConsole.repair.loading": "Reading file…",
     "engineConsole.repair.apply": "Apply the repair",
 
     "engineConsole.version.head": "HEAD {sha}",
