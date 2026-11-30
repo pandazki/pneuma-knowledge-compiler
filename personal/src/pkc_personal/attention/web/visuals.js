@@ -168,7 +168,7 @@ const svgText = (x, y, text, extra = "") =>
   `<text x="${x}" y="${y}" ${extra}>${esc(text)}</text>`;
 function bind(host, callbacks) {
   host.querySelectorAll("[data-item]").forEach((el) => {
-    const act = () => callbacks.select({ kind: "item", id: el.dataset.item });
+    const act = () => callbacks.select({ kind: "item", id: el.dataset.item }, el);
     el.addEventListener("click", act);
     el.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
@@ -179,7 +179,7 @@ function bind(host, callbacks) {
   });
   host.querySelectorAll("[data-project]").forEach((el) => {
     const act = () =>
-      callbacks.select({ kind: "project", id: el.dataset.project });
+      callbacks.select({ kind: "project", id: el.dataset.project }, el);
     el.addEventListener("click", act);
     el.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
@@ -273,8 +273,8 @@ function atlas(host, ctx, cb) {
     )}</div><p class="visual-caption">${t("面积：关注份额 · 点选查看详情", "Area: attention share · Select for details")}</p>`;
   host
     .querySelector("[data-minor]")
-    ?.addEventListener("click", () =>
-      cb.select({ kind: "minor", items: minor }),
+    ?.addEventListener("click", (event) =>
+      cb.select({ kind: "minor", items: minor }, event.currentTarget),
     );
   const next = new Map();
   for (const rect of rectangles) {

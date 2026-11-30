@@ -136,9 +136,9 @@ function readerHTML() {
   if (!reader)
     return `<section class="reading"><div class="reading-head"><h2>${t("复盘", "Reflection")}</h2></div>${reflectionHTML()}</section>`;
   if (reader.kind === "evidence")
-    return `<section class="reading"><div class="reading-head"><h2>${t("依据", "Evidence")}</h2><button data-close-reader>${t("收起", "Close")}</button></div><p class="source-address">${esc(reader.ref)}</p><pre class="source-text">${esc(reader.text || t("正在读取…", "Loading…"))}</pre></section>`;
+    return `<section class="reading"><div class="reading-head"><h2>${t("依据", "Evidence")}</h2><button data-close-reader>${t("返回", "Back")}</button></div><p class="source-address" dir="auto">${esc(reader.ref)}</p><pre class="source-text">${esc(reader.text ?? t("正在读取…", "Loading…"))}</pre></section>`;
   if (reader.kind === "minor")
-    return `<section class="reading"><div class="reading-head"><h2>${t("低份额的支线", "Quieter threads")}</h2><button data-close-reader>${t("收起", "Close")}</button></div>${reader.items.map((i) => `<button class="supporting-thread" data-pick="${esc(i.id)}"><i style="background:${color(i.id)}"></i><span>${esc(i.title)}</span><b>${i.share}</b></button>`).join("")}</section>`;
+    return `<section class="reading"><div class="reading-head"><h2>${t("低份额的支线", "Quieter threads")}</h2><button data-close-reader>${t("返回", "Back")}</button></div>${reader.items.map((i) => `<button class="supporting-thread" data-pick="${esc(i.id)}"><i style="background:${color(i.id)}"></i><span>${esc(i.title)}</span><b>${i.share}</b></button>`).join("")}</section>`;
   if (reader.kind === "project") {
     const landscape = current().landscape,
       project = landscape?.projects?.find((p) => p.id === reader.id);
@@ -150,7 +150,7 @@ function readerHTML() {
           : d.counts[reader.id] || 0,
       active = days.filter((d) => count(d)),
       total = active.reduce((sum, d) => sum + count(d), 0);
-    return `<section class="reading"><div class="reading-head"><h2 style="--identity:${color(reader.id)}">${esc(project?.name || t("其余项目", "Other projects"))}</h2><button data-close-reader>${t("收起", "Close")}</button></div><p class="project-observation">${active.length} ${t("个日期留下参与记录", "days with recorded involvement")} · ${total} ${t("条 Owner 发言", "Owner turns")}</p>${reflectionHTML()}</section>`;
+    return `<section class="reading"><div class="reading-head"><h2 style="--identity:${color(reader.id)}">${esc(project?.name || t("其余项目", "Other projects"))}</h2><button data-close-reader>${t("返回", "Back")}</button></div><p class="project-observation">${active.length} ${t("个日期留下参与记录", "days with recorded involvement")} · ${total} ${t("条 Owner 发言", "Owner turns")}</p>${reflectionHTML()}</section>`;
   }
   const item =
     flatten(current().state.root).find((i) => i.id === reader.id) ||
@@ -160,7 +160,7 @@ function readerHTML() {
       .find((i) => i.id === reader.id);
   if (!item) return "";
   const notes = current().state.annotations.filter((n) => n.item === item.id);
-  return `<section class="reading"><div class="reading-head"><span class="theme-marker" style="--identity:${color(item.id)}"></span><h2>${esc(item.title)}</h2><button data-close-reader>${t("收起", "Close")}</button></div><p class="theme-summary">${esc(item.summary)}</p><p class="quiet-copy">${esc(item.reason)}</p><div class="evidence-links">${refsHTML((item.sources || []).map((s) => s.ref))}</div>${item.children?.items.length ? `<div class="supporting"><div class="reading-head"><h3>${t("相关主题", "Related themes")}</h3><button data-zoom="${esc(item.id)}">${t("下钻布局", "Zoom in")} ↗</button></div>${item.children.items.map((i) => `<button class="supporting-thread" data-pick="${esc(i.id)}"><i style="background:${color(i.id)}"></i><span>${esc(i.title)}</span><b>${i.share}</b></button>`).join("")}</div>` : ""}${notes.map((n) => `<p class="saved-note">${esc(n.text)} <small>${n.status === "saved" ? t("待下次复盘", "For the next review") : t("已纳入复盘", "Acknowledged")}</small></p>`).join("")}${selected === null ? `<form id="theme-note" data-item="${esc(item.id)}"><label for="note-text">${t("批注", "Note")}</label><textarea id="note-text" maxlength="4000" required>${esc(drafts.get(item.id) || "")}</textarea><button type="submit">${t("保存批注", "Save note")}</button></form>` : `<p class="quiet-copy">${t("历史记录，只读。", "Read-only historical record.")}</p>`}</section>`;
+  return `<section class="reading"><div class="reading-head"><span class="theme-marker" style="--identity:${color(item.id)}"></span><h2>${esc(item.title)}</h2><button data-close-reader>${t("返回", "Back")}</button></div><p class="theme-summary">${esc(item.summary)}</p><p class="quiet-copy">${esc(item.reason)}</p><div class="evidence-links">${refsHTML((item.sources || []).map((s) => s.ref))}</div>${item.children?.items.length ? `<div class="supporting"><div class="reading-head"><h3>${t("相关主题", "Related themes")}</h3><button data-zoom="${esc(item.id)}">${t("下钻布局", "Zoom in")} ↗</button></div>${item.children.items.map((i) => `<button class="supporting-thread" data-pick="${esc(i.id)}"><i style="background:${color(i.id)}"></i><span>${esc(i.title)}</span><b>${i.share}</b></button>`).join("")}</div>` : ""}${notes.map((n) => `<p class="saved-note">${esc(n.text)} <small>${n.status === "saved" ? t("待下次复盘", "For the next review") : t("已纳入复盘", "Acknowledged")}</small></p>`).join("")}${selected === null ? `<form id="theme-note" data-item="${esc(item.id)}"><label for="note-text">${t("批注", "Note")}</label><textarea id="note-text" maxlength="4000" required>${esc(drafts.get(item.id) || "")}</textarea><p class="note-hint">${t("批注会留给下一轮复盘。", "This note is for the next review.")}</p><button type="submit">${t("保存批注", "Save note")}</button></form>` : `<p class="quiet-copy">${t("历史记录，只读。", "Read-only historical record.")}</p>`}</section>`;
 }
 function sketch(name) {
   const colors = ["#5a9b8e", "#c88d65", "#a9a05b"];
@@ -235,11 +235,11 @@ function render() {
     landscape?.since && landscape?.until
       ? `${landscape.since.slice(5)}—${landscape.until.slice(5)}`
       : "";
-  root.innerHTML = `<header class="board-header"><div class="brand"><b>fold</b><span>${esc(live.library)}</span></div><div class="header-actions"><span class="review-age">${current().at ? date(current().at) : t("尚无复盘", "No reviews yet")}</span><button id="settings" aria-expanded="${settingsOpen}">${t("设置", "Settings")}</button></div></header>${settingsOpen ? settingsHTML() : ""}
- <div class="view-tools"><label class="view-select"><span class="sr-only">${t("复盘视图", "Review view")}</span><select id="view">${forms.map(([id, cn, en]) => `<option value="${id}" ${id === f ? "selected" : ""}>${zh ? cn : en}</option>`).join("")}</select></label><span class="view-period">${esc(period)}</span>${f === "river" ? `<span class="view-measure">${current().landscape?.days?.length || live.preferences.horizon_days || 14} ${t("天", "days")}</span>` : `<span class="view-measure">${itemLayer.used} / 64 · ${t("留白", "free")} ${64 - itemLayer.used}</span>`}</div>
+  root.innerHTML = `<header class="board-header"><div class="brand"><h1>Fold</h1><span>${esc(live.library)}</span></div><div class="header-actions"><span class="review-age">${current().at ? `<time datetime="${esc(current().at)}">${date(current().at)}</time>` : t("尚无复盘", "No reviews yet")}</span><button id="settings" aria-expanded="${settingsOpen}">${t("设置", "Settings")}</button></div></header>${settingsOpen ? settingsHTML() : ""}
+ <div class="view-tools"><label class="view-select"><span class="sr-only">${t("复盘视图", "Review view")}</span><select id="view">${forms.map(([id, cn, en]) => `<option value="${id}" ${id === f ? "selected" : ""}>${zh ? cn : en}</option>`).join("")}</select></label><span class="view-period">${f === "river" && period ? t("来源日期 ", "Source dates ") + esc(period) : ""}</span>${f === "river" ? `<span class="view-measure">${current().landscape?.days?.length || live.preferences.horizon_days || 14} ${t("天", "days")}</span>` : `<span class="view-measure">${itemLayer.used} / 64 · ${t("留白", "free")} ${64 - itemLayer.used}</span>`}</div>
  <p id="connection-notice" class="notice" role="status" hidden></p>${message ? `<p class="notice" role="status">${esc(message)}</p>` : ""}${live.status.error ? `<p class="notice">${esc(live.status.error)}</p>` : ""}${selected !== null ? `<p class="historical-mark">${t("历史复盘", "Past review")} · ${date(frame.at)}</p>` : ""}
  ${path.length ? `<nav class="zoom-path"><button id="zoom-out">← ${t("上一级", "Back")}</button><span>${path.map((id) => esc(flatten(current().state.root).find((i) => i.id === id)?.title || id)).join(" / ")}</span></nav>` : ""}
- <div id="visual" class="visual-surface" data-form="${f}"></div><div id="reader">${readerHTML()}</div>
+ <div id="visual" class="visual-surface" data-form="${f}"></div><div id="reader" tabindex="-1">${readerHTML()}</div>
  <div class="review-status"><span>${live.status.running ? t("复盘中…", "Reviewing…") : live.worker_alive ? (live.preferences.enabled ? t("自动复盘已开启", "Automatic review on") : t("自动复盘已关闭", "Automatic review off")) : t("复盘进程未连接", "Review worker disconnected")}</span><button id="review" ${pending || live.status.running ? "disabled" : ""}>${t("重新复盘", "Review again")}</button></div>${controlsHTML()}`;
   disposeVisual =
     mountVisual(
@@ -255,44 +255,55 @@ function render() {
         t,
       },
       {
-        select: (value) => {
-          reader = value;
-          renderReader(true);
-        },
+        select: (value, trigger) => openReader(value, trigger),
         frame: (id) => void choose(id),
       },
     ) || null;
   renderConnectionNotice();
   wire();
+  markSelection();
   if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   root.setAttribute("aria-busy", "false");
   lastPaint = paintKey(live);
 }
-function renderReader(scroll = false) {
-  document.querySelector("#reader").innerHTML = readerHTML();
+const readerAttributes = ["data-item", "data-minor", "data-project", "data-ref", "data-pick"];
+function openReader(next, trigger) {
+  const attribute = readerAttributes.find((name) => trigger?.hasAttribute(name));
+  const selector = attribute && `[${attribute}="${CSS.escape(trigger.getAttribute(attribute))}"]`;
+  next.returnTo = trigger?.closest("#reader") ? reader : null;
+  next.trigger = selector && { selector, index: [...root.querySelectorAll(selector)].indexOf(trigger) };
+  reader = next;
+  renderReader(true);
+}
+function closeReader() {
+  const trigger = reader?.trigger;
+  reader = reader?.returnTo ?? null;
+  renderReader();
+  const target = trigger && root.querySelectorAll(trigger.selector)[trigger.index];
+  (target || document.querySelector("#view"))?.focus();
+}
+function markSelection() {
+  const selectedTheme = reader?.kind === "evidence" ? reader.returnTo : reader;
+  for (const el of root.querySelectorAll("#visual [data-item], #visual [data-project], #visual [data-minor]")) {
+    const active = selectedTheme?.kind === "minor" ? el.hasAttribute("data-minor") :
+      selectedTheme?.id != null && (el.dataset.item === selectedTheme.id || el.dataset.project === selectedTheme.id);
+    el.setAttribute("aria-pressed", String(active));
+  }
+}
+function renderReader(moveFocus = false) {
+  const panel = document.querySelector("#reader");
+  panel.innerHTML = readerHTML();
   wireReader();
-  if (scroll)
-    document.querySelector("#reader").scrollIntoView({
-      block: "nearest",
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
-    });
+  markSelection();
+  if (moveFocus) {
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
 }
 function wireReader() {
-  root.querySelectorAll("[data-close-reader]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        reader = null;
-        renderReader();
-      }),
-  );
-  root.querySelectorAll("[data-pick]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        reader = { kind: "item", id: b.dataset.pick };
-        renderReader();
-      }),
+  root.querySelectorAll("[data-close-reader]").forEach((b) => b.onclick = closeReader);
+  root.querySelectorAll("[data-pick]").forEach((b) =>
+    b.onclick = () => openReader({ kind: "item", id: b.dataset.pick }, b),
   );
   root.querySelectorAll("[data-zoom]").forEach(
     (b) =>
@@ -305,20 +316,20 @@ function wireReader() {
   root.querySelectorAll("[data-ref]").forEach(
     (b) =>
       (b.onclick = async () => {
-        reader = { kind: "evidence", ref: b.dataset.ref, text: "" };
-        renderReader(true);
+        const evidence = { kind: "evidence", ref: b.dataset.ref, text: null };
+        openReader(evidence, b);
         try {
           const value = await api(
             "/evidence?ref=" + encodeURIComponent(b.dataset.ref),
           );
-          if (reader?.ref === b.dataset.ref) {
+          if (reader === evidence) {
             reader.text = value.text;
-            renderReader();
+            root.querySelector(".source-text").textContent = reader.text;
           }
         } catch (e) {
-          if (reader?.ref === b.dataset.ref) {
+          if (reader === evidence) {
             reader.text = String(e);
-            renderReader();
+            root.querySelector(".source-text").textContent = reader.text;
           }
         }
       }),
@@ -347,7 +358,7 @@ function wireReader() {
           method: "POST",
           body: JSON.stringify(request),
         });
-        drafts.delete(item);
+        if (drafts.get(item)?.trim() === text) drafts.delete(item);
         noteRequests.delete(item);
         message = t("批注已保存。", "Note saved.");
         await refresh(true);
@@ -385,16 +396,15 @@ function wire() {
     .forEach((b) => (b.onclick = () => void setForm(b.dataset.style)));
   document.querySelector("#settings").onclick = () => {
     settingsOpen = !settingsOpen;
+    if (!settingsOpen) formDraft = null;
     render();
-    if (settingsOpen)
-      document
-        .querySelector(".settings-panel")
-        .scrollIntoView({ block: "start" });
+    if (settingsOpen) document.querySelector("#settings-close")?.focus();
   };
   document.querySelector("#settings-close")?.addEventListener("click", () => {
     settingsOpen = false;
+    formDraft = null;
     render();
-    window.scrollTo(0, 0);
+    document.querySelector("#settings")?.focus();
   });
   document.querySelector("#preferences")?.addEventListener("input", (e) => {
     formDraft = { ...live.preferences, ...readPreferences(e.currentTarget) };
@@ -603,6 +613,22 @@ setInterval(() => {
       renderConnectionNotice();
     });
 }, 10000);
+window.addEventListener("keydown", (event) => {
+  if (event.isComposing || event.defaultPrevented || event.keyCode === 229) return;
+  const dismiss = event.key === "Escape";
+  if (dismiss && (settingsOpen || reader)) {
+    event.preventDefault();
+    if (settingsOpen) document.querySelector("#settings-close")?.click();
+    else closeReader();
+    return;
+  }
+  if (params.get("embed") !== "tray" || window.parent === window) return;
+  const search = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k";
+  if (search || dismiss) {
+    event.preventDefault();
+    window.parent.postMessage({ type: "pkc:tray-shortcut", key: search ? "search" : "dismiss" }, "*");
+  }
+});
 window.addEventListener("pagehide", () => {
   stop();
   disposeVisual?.();
