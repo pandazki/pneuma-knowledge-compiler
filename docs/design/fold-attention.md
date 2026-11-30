@@ -88,7 +88,7 @@ exponential retry from five minutes to six hours. Failed provider output is not 
 ## Surfaces
 
 The personal engine serves one implementation at `/home/attention/view`, embedded in the
-920-point tray (650px board viewport) and console. Settings are shared per library.
+tray’s Fold pane and the console. The frame fits the available space in each host. Settings are shared per library.
 The initial view is the theme atlas; the river is an optional perspective, not a prescribed
 default. Controls and dates lead directly into the graphic. Cited reflection appears once below,
 without introductory slogans or repeated design rationale.
@@ -106,7 +106,9 @@ without introductory slogans or repeated design rationale.
   space, on a common scale. No invented causal pairing of a donor and recipient.
 
 Each theme exposes its reason, pinned evidence, supporting details and Owner notes. Reflection
-paragraphs link to their saved evidence. Notes are Fold feedback only and do not execute tasks
+paragraphs link to their saved evidence. Opening evidence and going back returns the reader
+to the same theme or paragraph and its citation control. Escape backs out of local details
+first. Inside the tray, Command/Ctrl+K returns to library search. Notes are Fold feedback only and do not execute tasks
 or implicitly enter canonical. Source samples may be excerpts; recorded evidence stays as supplied.
 
 The fixed time machine steps, scrubs and plays saved frames, pages into earlier records, and

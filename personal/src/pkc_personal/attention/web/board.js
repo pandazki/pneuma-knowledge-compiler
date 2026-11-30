@@ -41,6 +41,7 @@ let live = null,
   settingsOpen = params.get("settings") === "1";
 let pending = false,
   message = "",
+  noteFeedback = null,
   connectionNotice = "",
   playing = null,
   requestVersion = 0,
@@ -160,7 +161,7 @@ function readerHTML() {
       .find((i) => i.id === reader.id);
   if (!item) return "";
   const notes = current().state.annotations.filter((n) => n.item === item.id);
-  return `<section class="reading"><div class="reading-head"><span class="theme-marker" style="--identity:${color(item.id)}"></span><h2>${esc(item.title)}</h2><button data-close-reader>${t("返回", "Back")}</button></div><p class="theme-summary">${esc(item.summary)}</p><p class="quiet-copy">${esc(item.reason)}</p><div class="evidence-links">${refsHTML((item.sources || []).map((s) => s.ref))}</div>${item.children?.items.length ? `<div class="supporting"><div class="reading-head"><h3>${t("相关主题", "Related themes")}</h3><button data-zoom="${esc(item.id)}">${t("下钻布局", "Zoom in")} ↗</button></div>${item.children.items.map((i) => `<button class="supporting-thread" data-pick="${esc(i.id)}"><i style="background:${color(i.id)}"></i><span>${esc(i.title)}</span><b>${i.share}</b></button>`).join("")}</div>` : ""}${notes.map((n) => `<p class="saved-note">${esc(n.text)} <small>${n.status === "saved" ? t("待下次复盘", "For the next review") : t("已纳入复盘", "Acknowledged")}</small></p>`).join("")}${selected === null ? `<form id="theme-note" data-item="${esc(item.id)}"><label for="note-text">${t("批注", "Note")}</label><textarea id="note-text" maxlength="4000" required>${esc(drafts.get(item.id) || "")}</textarea><p class="note-hint">${t("批注会留给下一轮复盘。", "This note is for the next review.")}</p><button type="submit">${t("保存批注", "Save note")}</button></form>` : `<p class="quiet-copy">${t("历史记录，只读。", "Read-only historical record.")}</p>`}</section>`;
+  return `<section class="reading"><div class="reading-head"><span class="theme-marker" style="--identity:${color(item.id)}"></span><h2>${esc(item.title)}</h2><button data-close-reader>${t("返回", "Back")}</button></div><p class="theme-summary">${esc(item.summary)}</p><p class="quiet-copy">${esc(item.reason)}</p><div class="evidence-links">${refsHTML((item.sources || []).map((s) => s.ref))}</div>${item.children?.items.length ? `<div class="supporting"><div class="reading-head"><h3>${t("相关主题", "Related themes")}</h3><button data-zoom="${esc(item.id)}">${t("下钻布局", "Zoom in")} ↗</button></div>${item.children.items.map((i) => `<button class="supporting-thread" data-pick="${esc(i.id)}"><i style="background:${color(i.id)}"></i><span>${esc(i.title)}</span><b>${i.share}</b></button>`).join("")}</div>` : ""}${notes.map((n) => `<p class="saved-note">${esc(n.text)} <small>${n.status === "saved" ? t("待下次复盘", "For the next review") : t("已纳入复盘", "Acknowledged")}</small></p>`).join("")}${selected === null ? `<form id="theme-note" data-item="${esc(item.id)}"><label for="note-text">${t("批注", "Note")}</label><textarea aria-describedby="note-hint" id="note-text" maxlength="4000" required>${esc(drafts.get(item.id) || "")}</textarea><p class="note-hint" id="note-hint">${t("批注会留给下一轮复盘。", "This note is for the next review.")}</p><button type="submit">${t("保存批注", "Save note")}</button><span class="note-feedback" role="status" id="note-feedback">${noteFeedback?.item === item.id ? esc(noteFeedback.text) : ""}</span></form>` : `<p class="quiet-copy">${t("历史记录，只读。", "Read-only historical record.")}</p>`}</section>`;
 }
 function sketch(name) {
   const colors = ["#5a9b8e", "#c88d65", "#a9a05b"];
@@ -178,7 +179,7 @@ function sketch(name) {
 }
 function settingsHTML() {
   const p = formDraft || live.preferences;
-  return `<section class="settings-panel"><div class="reading-head"><h2>${t("视图", "Views")}</h2><button id="settings-close">${t("完成", "Done")}</button></div><div class="form-gallery" role="radiogroup" aria-label="${t("复盘视图", "Review view")}">${forms.map(([id, cn, en, desc, enDesc]) => `<button role="radio" aria-checked="${form() === id}" data-style="${id}">${sketch(id)}<strong>${zh ? cn : en}</strong><span>${zh ? desc : enDesc}</span></button>`).join("")}</div><form id="preferences"><h3>${t("复盘节奏", "Review rhythm")}</h3><label class="setting">${t("自动复盘", "Automatic review")}<input type="checkbox" name="enabled" ${p.enabled ? "checked" : ""}></label><label class="setting">${t("回看范围", "Look back")}<select name="horizon_days">${[7, 14, 30, 60, 90].map((n) => `<option value="${n}" ${n === p.horizon_days ? "selected" : ""}>${n} ${t("天", "days")}</option>`).join("")}</select></label>${[
+  return `<section class="settings-panel"><div class="reading-head"><h2>${t("视图", "Views")}</h2><button id="settings-close">${t("完成", "Done")}</button></div><div class="form-gallery" role="radiogroup" aria-label="${t("复盘视图", "Review view")}">${forms.map(([id, cn, en, desc, enDesc]) => `<button id="style-${id}" role="radio" aria-checked="${form() === id}" tabindex="${form() === id ? 0 : -1}" data-style="${id}">${sketch(id)}<strong>${zh ? cn : en}</strong><span>${zh ? desc : enDesc}</span></button>`).join("")}</div><form id="preferences"><h3>${t("复盘节奏", "Review rhythm")}</h3><label class="setting">${t("自动复盘", "Automatic review")}<input type="checkbox" name="enabled" ${p.enabled ? "checked" : ""}></label><label class="setting">${t("回看范围", "Look back")}<select name="horizon_days">${[7, 14, 30, 60, 90].map((n) => `<option value="${n}" ${n === p.horizon_days ? "selected" : ""}>${n} ${t("天", "days")}</option>`).join("")}</select></label>${[
     [
       "window_seconds",
       t("新知识合并窗口（分钟）", "Batch window (minutes)"),
@@ -336,13 +337,16 @@ function wireReader() {
   );
   const note = root.querySelector("#theme-note");
   if (note) {
-    note.querySelector("textarea").oninput = (e) =>
+    note.querySelector("textarea").oninput = (e) => {
       drafts.set(note.dataset.item, e.target.value);
+      noteFeedback = null;
+      note.querySelector("#note-feedback").textContent = "";
+    };
     note.onsubmit = (e) => {
       e.preventDefault();
       const item = note.dataset.item,
         text = note.querySelector("textarea").value.trim();
-      if (!text) return;
+      if (!text || pending) return;
       let request = noteRequests.get(item);
       if (request?.text !== text) {
         request = {
@@ -353,6 +357,8 @@ function wireReader() {
         };
         noteRequests.set(item, request);
       }
+      note.querySelector("button[type=submit]").disabled = true;
+      note.querySelector("#note-feedback").textContent = t("正在保存…", "Saving…");
       void action(async () => {
         await api("/annotations", {
           method: "POST",
@@ -360,9 +366,9 @@ function wireReader() {
         });
         if (drafts.get(item)?.trim() === text) drafts.delete(item);
         noteRequests.delete(item);
-        message = t("批注已保存。", "Note saved.");
+        noteFeedback = { item, text: t("批注已保存。", "Note saved.") };
         await refresh(true);
-      });
+      }, (error) => { noteFeedback = { item, text: String(error) }; });
     };
   }
 }
@@ -391,9 +397,21 @@ function wire() {
     });
   document.querySelector("#view").onchange = (e) =>
     void setForm(e.target.value);
-  document
-    .querySelectorAll("[data-style]")
-    .forEach((b) => (b.onclick = () => void setForm(b.dataset.style)));
+  const styles = [...document.querySelectorAll("[data-style]")];
+  styles.forEach((button, index) => {
+    button.onclick = () => {
+      if (button.dataset.style !== form()) void setForm(button.dataset.style);
+    };
+    button.onkeydown = (event) => {
+      const offsets = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
+      if (!(event.key in offsets)) return;
+      event.preventDefault();
+      if (pending) return;
+      const next = styles[(index + offsets[event.key] + styles.length) % styles.length];
+      next.focus();
+      next.click();
+    };
+  });
   document.querySelector("#settings").onclick = () => {
     settingsOpen = !settingsOpen;
     if (!settingsOpen) formDraft = null;
@@ -503,13 +521,14 @@ async function choose(id) {
     render();
   }
 }
-async function action(operation) {
+async function action(operation, onError) {
   if (pending) return;
   pending = true;
   try {
     await operation();
   } catch (e) {
-    message = String(e);
+    if (onError) onError(e);
+    else message = String(e);
     if (e.status === 409) {
       noteRequests.clear();
       await refresh(true).catch(() => {});

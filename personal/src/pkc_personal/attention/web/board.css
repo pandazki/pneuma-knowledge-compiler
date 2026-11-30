@@ -1179,6 +1179,7 @@ svg .svg-small {
 .reflection-section p { font: 16px/1.8 var(--serif); }
 .reading { padding-top: 19px; }
 .reading-head h2 { margin: 0; font-family: var(--serif); }
+.note-feedback { margin-inline-start: .75rem; color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
 .note-hint { color: var(--muted); font-size: 12px; }
 #theme-note button, #preferences > button { background: var(--ink); color: var(--paper); padding-inline: 14px; }
 #theme-note button:disabled, #preferences > button:disabled { cursor: default; }
