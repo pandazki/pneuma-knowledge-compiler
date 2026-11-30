@@ -2,8 +2,6 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { createPortal } from 'react-dom';
 import { edgeOption, matchOption, placeMenu, stepOption, type MenuOption, type Placement } from '../lib/menu';
 
-export function Leader() { return <span className="leader" aria-hidden="true" />; }
-
 export type { MenuOption };
 
 /**
@@ -22,7 +20,7 @@ export function LedgerSelect({ id, value, options, disabled, placeholder, onChan
   const list = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
-  const [placement, setPlacement] = useState<Placement | null>(null);
+  const [placement, setPlacement] = useState<(Placement & { right: number; maxWidth: number }) | null>(null);
   const typed = useRef({ prefix: '', at: 0 });
   const selectedIndex = options.findIndex(option => option.value === value);
   const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
@@ -44,16 +42,21 @@ export function LedgerSelect({ id, value, options, disabled, placeholder, onChan
   useLayoutEffect(() => {
     if (!open || !trigger.current || !list.current) return;
     const rect = trigger.current.getBoundingClientRect();
-    setPlacement(placeMenu(rect, list.current.offsetHeight, window.innerHeight));
+    setPlacement({
+      ...placeMenu(rect, list.current.offsetHeight, window.innerHeight),
+      right: Math.max(8, window.innerWidth - rect.right),
+      maxWidth: rect.right - 8,
+    });
   }, [open, options.length]);
 
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
-      const target = event.target as Node;
+      const target = event.target;
+      if (!(target instanceof Node)) return;
       if (!trigger.current?.contains(target) && !list.current?.contains(target)) close();
     };
-    const scrolled = (event: Event) => { if (!list.current?.contains(event.target as Node)) close(); };
+    const scrolled = (event: Event) => { if (!(event.target instanceof Node) || !list.current?.contains(event.target)) close(); };
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('scroll', scrolled, true);
     window.addEventListener('resize', close);
@@ -104,9 +107,9 @@ export function LedgerSelect({ id, value, options, disabled, placeholder, onChan
       <span className="select-label" data-placeholder={!selected}>{selected?.label ?? placeholder ?? ''}</span>
     </button>
     {open && createPortal(<ul id={listId} ref={list} role="listbox" className="menu" aria-labelledby={`${id}-label`} data-side={placement?.side ?? 'below'}
-      style={placement ? { top: placement.top, maxHeight: placement.maxHeight } : { visibility: 'hidden' }}
+      style={placement ? { top: placement.top, maxHeight: placement.maxHeight, right: placement.right, maxWidth: placement.maxWidth } : { visibility: 'hidden' }}
       onPointerMove={event => {
-        const item = (event.target as HTMLElement).closest<HTMLElement>('[data-index]');
+        const item = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-index]') : null;
         if (item) setActive(Number(item.dataset.index));
       }}>
       {options.map((option, index) => <li key={option.value} id={`${listId}-${index}`} role="option" data-index={index} lang={option.lang}
@@ -121,6 +124,6 @@ export function LedgerSelect({ id, value, options, disabled, placeholder, onChan
 
 export function SettingRow({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return <div className="setting-row">
-    <label id={`${id}-label`} className="small-caps" htmlFor={id}>{label}</label><Leader /><div className="setting-control">{children}</div>
+    <label id={`${id}-label`} htmlFor={id}>{label}</label><div className="setting-control">{children}</div>
   </div>;
 }
