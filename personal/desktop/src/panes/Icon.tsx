@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 const paths = {
   book: <><rect x="4" y="3" width="12" height="14" rx="1.5" /><path d="M7.5 3v14M10.5 7h2.5" /></>,
-  fold: <><rect x="3" y="3" width="14" height="14" rx="1.5" /><path d="M9 3v14m0-7h8" /></>,
+  fold: <><path d="m2 6 8-4 8 4v12l-8-4-8 4Z" /><path d="M10 2v12M2 6l8 4 8-4" /></>,
   search: <><circle cx="8.5" cy="8.5" r="5" /><path d="m12 12 4 4" /></>,
   plus: <path d="M10 4v12M4 10h12" />,
   close: <path d="m5.5 5.5 9 9m0-9-9 9" />,

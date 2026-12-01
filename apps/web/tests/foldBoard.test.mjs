@@ -115,7 +115,7 @@ for (const editing of ['note', 'settings']) {
 }
 
 test('new themes reserve colors belonging to identities outside the loaded history', () => {
-  const bindings = { 'old-theme': '#5a9b8e' };
+  const bindings = { 'old-theme': '#5a9b8e', 'old-palette-theme': '#7b79de' };
   const storage = new Map([['fold-colors-v2:synthetic', JSON.stringify(bindings)]]);
   const context = vm.createContext({
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
@@ -125,14 +125,17 @@ test('new themes reserve colors belonging to identities outside the loaded histo
     '\nglobalThis.visuals = { mountVisual, color };', context);
   const host = element();
   const ctx = { tenant: 'synthetic', form: 'yield', state: state(), history: [], path: [], t: (cn, en) => en };
-  // These synthetic IDs hash to the persisted palette slot.
+  // Both saved identities keep their slots even while absent from the current frame.
   ctx.state.root.items = [{ id: 'new-0', title: 'New', share: 1 }];
   context.visuals.mountVisual(host, ctx, {});
   const newColor = context.visuals.color('new-0');
   assert.notEqual(newColor, bindings['old-theme']);
+  const migrated = context.visuals.color('old-palette-theme');
+  assert.notEqual(migrated, bindings['old-palette-theme']);
+  assert.notEqual(migrated, newColor);
   ctx.history = [{ ...frame(1), state: { ...state(), root: { items: [{ id: 'old-theme', share: 1 }] } } }];
   context.visuals.mountVisual(host, ctx, {});
   assert.equal(context.visuals.color('old-theme'), bindings['old-theme']);
   assert.equal(context.visuals.color('new-0'), newColor);
-  assert.deepEqual(JSON.parse(storage.get('fold-colors-v2:synthetic')), { ...bindings, 'new-0': newColor });
+  assert.deepEqual(JSON.parse(storage.get('fold-colors-v2:synthetic')), { ...bindings, 'old-palette-theme': migrated, 'new-0': newColor });
 });

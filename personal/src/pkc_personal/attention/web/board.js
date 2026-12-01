@@ -1,5 +1,5 @@
 import { mountVisual, forms, color } from "./visuals.js";
-import { settingsHTML, viewGlyph, wireSettings } from "./preferences.js";
+import { settingsHTML, wireSettings } from "./preferences.js";
 
 const root = document.querySelector("#board"),
   params = new URLSearchParams(location.search);
@@ -22,6 +22,7 @@ if (["light", "dark"].includes(params.get("theme")))
   document.documentElement.dataset.theme = params.get("theme");
 const date = (value) =>
   new Date(value).toLocaleString(zh ? "zh-CN" : "en", {
+    year: "numeric",
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -60,6 +61,8 @@ const TRANSPORT = {
   play: '<path d="m7 4 9 6-9 6z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M7 5v10m6-10v10" stroke-width="2"/>',
   settings: '<path d="M4 5h12M4 10h12M4 15h12M7 3v4m6 1v4m-5 1v4"/>',
+  review: '<path d="M15.5 6.5a6 6 0 1 0 .3 6.5M16 3.5v4.2h-4.2"/>',
+  history: '<path d="M3.5 8a6.5 6.5 0 1 1 .4 5M3 4v4.5h4.5M10 6v4l2.5 1.5"/>',
   arrow: '<path d="M5 15 15 5M7 5h8v8"/>',
   back: '<path d="M16 10H4m0 0 5-5m-5 5 5 5"/>',
 };
@@ -149,32 +152,48 @@ function cutoffHistory() {
   return history.filter((f) => f.id <= end).sort((a, b) => a.id - b.id);
 }
 
-function refsHTML(refs) {
-  return (refs || [])
-    .map(
-      (ref, i) =>
-        `<button class="evidence-ref" type="button" data-ref="${esc(ref)}">${t("依据", "Evidence")} ${i + 1} ${transportIcon("arrow")}</button>`,
-    )
-    .join("");
+function refsHTML(refs, numbering = Array.from(new Set(refs || []))) {
+  return (refs || []).map((ref) => {
+    const number = numbering.indexOf(ref) + 1;
+    return `<button class="evidence-ref" type="button" data-ref="${esc(ref)}" title="${esc(ref)}">
+      <span>${t("依据", "Evidence")}</span><span class="reference-number">[${number}]</span>${transportIcon("arrow")}
+    </button>`;
+  }).join("");
 }
+
+function summaryHTML(text) {
+  // A long reflection keeps its complete text. Only its opening sentence takes display type.
+  const limit = zh ? 80 : 180;
+  if (text.length <= limit) return `<p class="summary-lead">${esc(text)}</p>`;
+  if (typeof Intl.Segmenter !== "function") return `<p class="summary-prose">${esc(text)}</p>`;
+  const sentences = new Intl.Segmenter(zh ? "zh" : "en", { granularity: "sentence" }).segment(text);
+  const opener = sentences[Symbol.iterator]().next().value?.segment ?? "";
+  if (!opener.trim() || opener.length > limit || opener.length >= text.length) {
+    return `<p class="summary-prose">${esc(text)}</p>`;
+  }
+  return `<p class="summary-prose"><span class="summary-lead">${esc(opener)}</span>${esc(text.slice(opener.length))}</p>`;
+}
+
 function reflectionHTML() {
   const value = current()?.reflection || {};
-  return `<div class="reflection-reading">${
-    Object.entries(names)
-      .filter(([key]) => value[key])
-      .map(
-        ([key, name]) =>
-          `<section class="reflection-section" data-reflection="${key}"><h3>${name}</h3><p>${esc(value[key].text)}</p>${value[key].refs?.length ? `<div class="evidence-links">${refsHTML(value[key].refs)}</div>` : ""}</section>`,
-      )
-      .join("") ||
-    `<p class="empty-copy">${t("本轮没有复盘正文。", "No written reflection in this review.")}</p>`
-  }</div>`;
+  const sections = Object.entries(names).filter(([key]) => value[key]?.text);
+  const numbering = Array.from(new Set(sections.flatMap(([key]) => value[key].refs || [])));
+  const content = sections.map(([key, name]) => {
+    const section = value[key];
+    return `<section class="reflection-section" data-reflection="${key}">
+      <h3${key === "summary" ? ' class="sr-only"' : ""}>${name}</h3>
+      ${key === "summary" ? summaryHTML(section.text) : `<p>${esc(section.text)}</p>`}
+      ${section.refs?.length ? `<div class="evidence-links">${refsHTML(section.refs, numbering)}</div>` : ""}
+    </section>`;
+  }).join("");
+  return `<div class="reflection-reading">${content ||
+    `<p class="empty-copy">${t("本轮没有复盘正文。", "No written reflection in this review.")}</p>`}</div>`;
 }
 function readerHTML() {
   if (!reader) return reflectionHTML();
   const back = `<button type="button" data-close-reader>${transportIcon("back")}${t("返回", "Back")}</button>`;
   if (reader.kind === "evidence")
-    return `<section class="reading"><div class="reading-head"><h2>${t("依据", "Evidence")}</h2>${back}</div><p class="source-address" dir="auto">${esc(reader.ref)}</p><pre class="source-text">${esc(reader.text ?? t("正在读取…", "Loading…"))}</pre></section>`;
+    return `<section class="reading"><div class="reading-head"><h2>${t("依据", "Evidence")}</h2>${back}</div><pre class="source-text" dir="auto">${esc(reader.text ?? t("正在读取…", "Loading…"))}</pre><p class="source-address" dir="auto">${esc(reader.ref)}</p></section>`;
   if (reader.kind === "minor")
     return `<section class="reading"><div class="reading-head"><h2>${t("低份额的支线", "Quieter threads")}</h2>${back}</div>${reader.items.map((i) => `<button class="supporting-thread" data-pick="${esc(i.id)}"><i style="background:${color(i.id)}"></i><span>${esc(i.title)}</span><b>${i.share}</b></button>`).join("")}</section>`;
   if (reader.kind === "project") {
@@ -202,7 +221,7 @@ function readerHTML() {
 }
 function chartTools(view) {
   return `<div id="view" class="chart-options" role="radiogroup" aria-label="${t("复盘视图", "Review view")}">
-    ${forms.map(([id, cn, en]) => `<button type="button" id="chart-${id}" data-chart="${id}" role="radio" aria-checked="${id === view}" tabindex="${id === view ? 0 : -1}" title="${esc(zh ? cn : en)}">${viewGlyph(id)}<span>${t(...chartNames[id])}</span></button>`).join("")}
+    ${forms.map(([id, cn, en]) => `<button type="button" id="chart-${id}" data-chart="${id}" role="radio" aria-checked="${id === view}" tabindex="${id === view ? 0 : -1}" title="${esc(zh ? cn : en)}"><span>${t(...chartNames[id])}</span></button>`).join("")}
   </div>`;
 }
 
@@ -221,8 +240,7 @@ function controlsHTML() {
   const caption = selected === null
     ? t(`最新 · ${total} 轮`, `Latest · ${total} ${total === 1 ? "review" : "reviews"}`)
     : `${Math.max(0, index) + 1}/${total} · ${lastAt}`;
-  return `<footer class="time-machine" aria-label="${t("复盘历史", "Review history")}">
-    <p id="connection-notice" role="status" hidden></p>
+  return `<footer id="review-history" class="time-machine" ${total ? "" : "hidden"} aria-label="${t("复盘历史", "Review history")}">
     <div class="time-label">
       <strong>${t("复盘历史", "Review history")}</strong>
       <span>${caption}</span>
@@ -233,6 +251,7 @@ function controlsHTML() {
       <button type="button" id="next" aria-label="${t("下一轮复盘", "Next review")}" ${selected === null ? "disabled" : ""}>${transportIcon("next")}</button>
     </div>
     <div class="time-slider">
+      ${total > 0 && total <= 48 ? `<div class="time-ticks" aria-hidden="true">${"<i></i>".repeat(total + 1)}</div>` : ""}
       <label class="sr-only" for="timeline">${t("实际复盘的时光机", "Time machine of saved reviews")}</label>
       <input id="timeline" type="range" min="0" max="${total}" value="${index}" style="--history-progress:${total ? Math.max(0, index) / total * 100 : 0}%" aria-valuetext="${selected === null ? t("最新复盘", "Latest review") : esc(lastAt)}" ${total ? "" : "disabled"}>
     </div>
@@ -270,26 +289,51 @@ function render() {
     : !live.worker_alive ? t("复盘进程未连接", "Review worker disconnected")
     : live.preferences.enabled ? t("自动复盘已开启", "Automatic review on")
     : t("自动复盘已关闭", "Automatic review off");
+  const compactStatus = live.status.running ? t("复盘中", "Reviewing")
+    : !live.worker_alive ? t("复盘进程离线", "Worker offline")
+    : live.preferences.enabled ? t("自动复盘", "Auto on") : t("手动复盘", "Auto off");
+  const reviewButton = `<button type="button" id="review" ${pending || live.status.running ? "disabled" : ""}>
+    ${transportIcon("review")} ${firstReview ? t("发起首次复盘", "Request first review") : t("重新复盘", "Review again")}
+  </button>`;
   root.innerHTML = `<header class="board-header">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M5 5h14v14H5zM5 5l14 14M5 19l7-7"/></svg></span><h1>Fold</h1><span class="library-name">${esc(live.library)}</span></div>
-    <button type="button" id="settings" aria-haspopup="dialog" aria-expanded="${settingsOpen}">${transportIcon("settings")} ${t("设置", "Settings")}</button>
+    <div class="brand">
+      <svg class="fold-mark" viewBox="0 0 50 52" aria-hidden="true">
+        <path class="fold-front" d="M2 15 25 3 25 36 2 49Z"/>
+        <path class="fold-back" d="M25 3 48 15 48 48 25 36Z"/>
+        <path class="fold-edge" d="M2 15 25 24 25 36 2 49Z"/>
+        <path class="fold-front" d="m25 24 23-9-12 17-11 4Z"/>
+      </svg>
+      <h1>Fold</h1>
+    </div>
+    <span class="library-name" dir="auto">${esc(live.library)}</span>
+    <button type="button" id="settings" aria-haspopup="dialog" aria-expanded="${settingsOpen}">
+      ${transportIcon("settings")} ${t("设置", "Settings")}
+    </button>
   </header>
   <div class="board-body">
     <div class="review-bar">
-      <div class="review-date"><span class="review-plane ${selected === null ? "" : "is-past"}">${selected === null ? t("最新复盘", "Latest review") : t("历史复盘", "Past review")}</span>${at ? `<time datetime="${esc(at)}">${date(at)}</time>` : `<span>${t("尚无复盘", "No reviews yet")}</span>`}</div>
-      <div class="review-status"><span class="review-state" data-state="${live.status.running ? "running" : live.worker_alive ? "ready" : "unavailable"}">${status}</span><button type="button" id="review" ${pending || live.status.running ? "disabled" : ""}>${firstReview ? t("发起首次复盘", "Request first review") : t("重新复盘", "Review again")}</button></div>
+      <div class="review-date">
+        <span class="review-plane ${selected === null ? "" : "is-past"}">${firstReview ? t("首次复盘", "First review") : selected === null ? t("最新复盘", "Latest review") : t("历史复盘", "Past review")}</span>
+        ${at ? `<time datetime="${esc(at)}">${date(at)}</time>` : ""}
+        ${history.length ? `<button class="history-jump" type="button" id="history-jump" aria-label="${t("查看复盘历史", "Go to review history")}" title="${t("查看复盘历史", "Go to review history")}">${transportIcon("history")}</button>` : ""}
+      </div>
+      <div class="review-status">
+        <span class="review-state" data-state="${live.status.running ? "running" : live.worker_alive ? "ready" : "unavailable"}"><span class="status-full">${status}</span><span class="status-compact">${compactStatus}</span></span>
+        ${firstReview ? "" : reviewButton}
+      </div>
     </div>
+    <p class="notice" id="connection-notice" role="status" hidden></p>
     ${message ? `<p class="notice" role="status">${esc(message)}</p>` : ""}${live.status.error ? `<p class="notice is-error" role="alert">${esc(live.status.error)}</p>` : ""}
-    ${firstReview ? `<section class="visual-empty board-empty"><h2>${t("等待首次复盘", "Waiting for the first review")}</h2><p>${t("首轮复盘保存后，可以在这里查看主题、份额和依据。", "Themes, shares and their evidence appear here once the first review is saved.")}</p></section>` : `<div class="board-workspace">
+    ${firstReview ? `<section class="visual-empty board-empty"><h2>${t("还没有保存的复盘", "Your first reflection")}</h2><p>${t("首轮复盘保存后，可以在这里查看主题、份额和依据。", "Themes, shares and their evidence appear here once the first review is saved.")}</p>${reviewButton}</section>` : `<div class="board-workspace">
       <section class="board-reading" aria-labelledby="reflection-title">
-        <header class="board-section-header"><h2 id="reflection-title">${t("复盘", "Reflection")}</h2></header>
+        <h2 id="reflection-title" class="sr-only">${t("本轮复盘", "Reflection")}</h2>
         <div id="reader" tabindex="-1">${readerHTML()}</div>
       </section>
       <section class="board-visual" aria-labelledby="visual-title">
-        <header class="board-section-header"><h2 id="visual-title">${t("注意力视图", "Attention views")}</h2></header>
+        <header class="chart-heading"><h2 id="visual-title">${esc(activeView?.[zh ? 1 : 2])}</h2></header>
         ${chartTools(f)}
         ${path.length ? `<nav class="zoom-path" aria-label="${t("主题层级", "Theme path")}"><button type="button" id="zoom-out">${transportIcon("back")} ${t("上一级", "Back")}</button><span>${path.map((id) => esc(flatten(current().state.root).find((i) => i.id === id)?.title || id)).join(" / ")}</span></nav>` : ""}
-        <div class="chart-caption"><h3>${esc(activeView?.[zh ? 1 : 2])}</h3><p>${f === "river" && period ? t("来源日期 ", "Source dates ") + esc(period) : esc(activeView?.[zh ? 3 : 4])}</p></div>
+        ${f === "river" && period ? `<p class="chart-period">${t("来源日期", "Source dates")} · ${esc(period)}</p>` : ""}
         <div id="visual" class="visual-surface" data-form="${f}"></div>
       </section>
     </div>`}
@@ -359,7 +403,10 @@ function renderReader(moveFocus = false) {
   markSelection();
   if (moveFocus) {
     panel.focus({ preventScroll: true });
-    panel.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    const top = panel.getBoundingClientRect().top;
+    if (top < 0 || top > document.documentElement.clientHeight - 80) {
+      panel.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    }
   }
 }
 function wireReader() {
@@ -494,6 +541,11 @@ function wire() {
       closeSettings();
     }),
     t,
+  });
+  document.querySelector("#history-jump")?.addEventListener("click", () => {
+    const control = document.querySelector("#timeline");
+    control?.focus({ preventScroll: true });
+    control?.scrollIntoView({ block: "center" });
   });
   document.querySelector("#zoom-out")?.addEventListener("click", zoomOut);
   document.querySelector("#review").onclick = () =>

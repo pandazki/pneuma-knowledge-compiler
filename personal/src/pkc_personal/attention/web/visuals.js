@@ -1,8 +1,12 @@
 import { createRenderer, solveLayout } from "./drop-field.js";
 
-const PALETTE = [
+const LEGACY_PALETTE = [
   "#7b79de", "#649bcf", "#54aa98", "#e4a579", "#aa85c8",
   "#659eba", "#cf8399", "#7fa85e", "#cbaa60", "#778dcc",
+];
+const PALETTE = [
+  "#857783", "#5d7490", "#667961", "#b68b63", "#896c6c",
+  "#516e70", "#a9805f", "#7b8057", "#a39664", "#837e6c",
 ];
 const rgb = (hex) =>
   [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -23,8 +27,11 @@ function prepareColors(ctx) {
   try {
     for (const [id, value] of Object.entries(
       JSON.parse(localStorage.getItem(key) || "{}"),
-    ))
-      if (/^#[0-9a-f]{6}$/i.test(value)) identityColors.set(id, value);
+    )) {
+      if (typeof value !== "string" || !/^#[0-9a-f]{6}$/i.test(value)) continue;
+      const slot = LEGACY_PALETTE.indexOf(value.toLowerCase());
+      identityColors.set(id, slot === -1 ? value : PALETTE[slot]);
+    }
   } catch {}
   const ids = new Set((ctx.landscape?.projects || []).map((p) => p.id));
   const visit = (layer) => {
@@ -87,8 +94,7 @@ function prepareColors(ctx) {
     );
   } catch {}
 }
-const fieldHeight = (max = 480) =>
-  Math.max(235, Math.min(max, innerHeight - 350));
+const fieldHeight = () => Math.max(235, Math.min(336, innerHeight - 350));
 
 const esc = (s) =>
   String(s ?? "").replace(
@@ -193,15 +199,15 @@ function legend(items, t) {
   return `<div class="identity-legend">${items.map((i) => `<button data-item="${esc(i.id)}" style="--identity:${color(i.id)}"><i></i>${esc(short(i.title, 22))}</button>`).join("")}<span><i class="free-key"></i>${t("留白", "Unallocated")}</span></div>`;
 }
 
-function chartItem({ id, label, value, hint, fill, kind = "item" }) {
+function chartItem({ id, label, value, hint, fill, index = "", kind = "item" }) {
   const attrs = kind === "free"
     ? ""
     : kind === "minor"
       ? "data-minor"
       : `data-${kind}="${esc(id)}"`;
   const tag = kind === "free" ? "div" : "button";
-  return `<${tag} ${tag === "button" ? 'type="button"' : ""} class="chart-item ${kind === "item" || kind === "minor" ? "atlas-region" : ""} ${kind === "free" ? "is-free" : ""}" ${attrs} data-chart-key="${esc(id)}" style="--identity:${fill}">
-    <i class="chart-swatch" aria-hidden="true"></i>
+  return `<${tag} ${tag === "button" ? 'type="button"' : ""} class="chart-item ${kind === "free" ? "is-free" : ""}" ${attrs} data-chart-key="${esc(id)}" style="--identity:${fill}${index ? `;--index-ink:${indexInk(fill)}` : ""}">
+    <i class="chart-swatch" aria-hidden="true">${index}</i>
     <span class="chart-item-name"><strong>${esc(label)}</strong>${hint ? `<small>${esc(hint)}</small>` : ""}</span>
     <b class="chart-item-value">${esc(value)}</b>
   </${tag}>`;
@@ -244,13 +250,12 @@ function connectMarks(host) {
   return () => observer.disconnect();
 }
 
-function ringPoint(radius, turn, budget) {
-  const angle = (turn / budget) * Math.PI * 2 - Math.PI / 2;
-  return `${(140 + Math.cos(angle) * radius).toFixed(3)},${(140 + Math.sin(angle) * radius).toFixed(3)}`;
-}
-
-function ringArc(radius, start, end, budget) {
-  return `M${ringPoint(radius, start, budget)} A${radius},${radius} 0 ${end - start > budget / 2 ? 1 : 0} 1 ${ringPoint(radius, end, budget)}`;
+function indexInk(fill, shade = 1) {
+  const [r, g, b] = rgb(fill).map((channel) => {
+    const value = channel * shade;
+    return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+  });
+  return r * .2126 + g * .7152 + b * .0722 > .179 ? "#000" : "#fff";
 }
 
 function atlas(host, ctx, cb) {
@@ -282,32 +287,41 @@ function atlas(host, ctx, cb) {
     kind: "free",
     fill: "var(--chart-free)",
   });
+  const panelWidth = 384, panelHeight = 320, side = Math.ceil(Math.sqrt(budget));
+  const width = panelWidth / side, height = panelHeight / side, gutter = 2.3;
   let cursor = 0;
-  const groups = nodes.map((node) => {
+  const groups = nodes.map((node, index) => {
+    const free = node.kind === "free";
     const start = cursor;
     cursor += node.share;
-    const pieces = Array.from({ length: node.share }, (_, offset) =>
-      ringArc(104, start + offset + 0.115, start + offset + 0.885, budget),
-    ).join(" ");
-    const hitPath = node.share === budget
-      ? '<circle cx="140" cy="140" r="104" class="atlas-hit"/>'
-      : `<path d="${ringArc(104, start, cursor, budget)}" class="atlas-hit"/>`;
-    return `<g class="atlas-arc ${node.kind === "free" ? "is-free" : ""}" data-chart-key="${esc(node.id)}" style="--identity:${node.fill}">
-      <title>${esc(node.label)} · ${node.share}/${budget}</title>
-      <path d="${pieces}" class="atlas-units" data-units="${node.share}"/>${hitPath}
-    </g>`;
+    const cells = Array.from({ length: node.share }, (_, offset) => {
+      const slot = start + offset;
+      const column = slot % side;
+      const x = column * width + gutter / 2;
+      const y = Math.floor(slot / side) * height + gutter / 2;
+      const folded = column >= Math.floor(side / 2);
+      const key = offset === 0 && !free
+        ? svgText(x + (width - gutter) / 2, y + (height - gutter) / 2, index + 1,
+          `class="atlas-index" text-anchor="middle" dominant-baseline="central" style="--index-ink:${indexInk(node.fill, folded ? .9 : 1)}"`)
+        : "";
+      return `<rect class="atlas-cell${folded ? " on-fold" : ""}" x="${x}" y="${y}" width="${width - gutter}" height="${height - gutter}"/>${key}`;
+    }).join("");
+    return `<g class="atlas-block ${free ? "is-free" : ""}" data-chart-key="${esc(node.id)}" data-units="${node.share}" style="--identity:${node.fill}"><title>${esc(node.label)} · ${node.share}/${budget}</title>${cells}</g>`;
   }).join("");
-  const rows = nodes.map((node) => chartItem({ ...node, value: String(node.share) })).join("");
+  const rows = nodes.map((node, index) => chartItem({
+    ...node,
+    value: String(node.share),
+    index: node.kind === "free" ? "" : String(index + 1),
+  })).join("");
   host.innerHTML = `<div class="atlas">
-    <div class="atlas-dial">
-      <svg viewBox="0 0 280 280" aria-hidden="true">
-        <circle cx="140" cy="140" r="129" class="atlas-guide"/>
-        <circle cx="140" cy="140" r="79" class="atlas-guide"/>
-        ${[0, 1, 2, 3].map((n) => `<path class="atlas-notch" d="M${ringPoint(123, n, 4)}L${ringPoint(129, n, 4)}"/>`).join("")}
+    <figure class="atlas-plate">
+      <div class="atlas-total"><div><strong>${layer.used}</strong><span> / ${budget}</span></div><span>${t("已分配", "Shares allocated")}</span></div>
+      <svg class="atlas-field" viewBox="0 0 ${panelWidth} ${panelHeight}" aria-hidden="true">
+        <defs><pattern id="atlas-free" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M-1 1L1 -1 M0 7L7 0 M6 8L8 6" class="gap-stroke"/></pattern></defs>
         ${groups}
       </svg>
-      <div class="atlas-center"><div><strong>${layer.used}</strong><span> / ${budget}</span></div><small>${t("已分配", "Shares allocated")}</small></div>
-    </div>
+      <figcaption>${t("每格一份", "One cell per share")}</figcaption>
+    </figure>
     <div class="chart-ledger">
       <div class="chart-ledger-head"><span>${t("主题", "Themes")}</span><span>${t("份额", "Shares")}</span></div>
       <div class="chart-ledger-rows">${rows}</div>
@@ -344,13 +358,14 @@ function river(host, ctx, cb) {
     ? other.reduce((sum, p) => sum + (day.counts[p.id] || 0), 0)
     : day.counts[id] || 0;
   const w = Math.max(240, host.clientWidth);
-  const left = 34, topY = 9, plotW = w - 47, h = 176;
-  const tickW = plotW / Math.max(1, days.length - 1);
+  const left = 36, topY = 10, plotW = w - 47, h = 176;
+  const tickW = plotW / days.length;
+  const baseline = topY + h;
   const columns = days.map((day, index) => {
-    let y = topY + h;
+    let y = baseline;
+    const start = left + index * tickW;
     return {
-      day,
-      x: days.length === 1 ? left + plotW / 2 : left + index * tickW,
+      day, start, end: start + tickW, x: start + tickW / 2,
       bands: top.map((p) => {
         const low = y;
         y -= day.total ? (count(day, p.id) / day.total) * h : 0;
@@ -358,48 +373,27 @@ function river(host, ctx, cb) {
       }),
     };
   });
-  const sliced = [];
-  let block = [];
-  for (const column of columns) {
-    if (column.day.total) block.push(column);
-    else if (block.length) { sliced.push(block); block = []; }
-  }
-  if (block.length) sliced.push(block);
-  const edge = (points) => points.map(([x, y], i) => {
-    if (i === 0) return `M${x},${y}`;
-    const [xp, yp] = points[i - 1];
-    const mid = (xp + x) / 2;
-    return `C${mid},${yp} ${mid},${y} ${x},${y}`;
-  }).join(" ");
   const bands = top.map((project, i) => {
-    const path = sliced.map((observed) => {
-      const upper = observed.map((c) => [c.x, c.bands[i].high]);
-      const lower = observed.map((c) => [c.x, c.bands[i].low]);
-      if (upper.length === 1) {
-        for (const points of [upper, lower]) {
-          const [x, y] = points[0];
-          const half = Math.min(5, tickW / 3);
-          points.splice(0, 1, [x - half, y], [x + half, y]);
-        }
-      }
-      return `${edge(upper)} ${edge(lower.reverse()).replace(/^M/, "L")} Z`;
-    }).join(" ");
-    return `<path class="river-band" d="${path}" fill="${color(project.id)}" data-chart-key="${esc(project.id)}"><title>${esc(project.name)} · ${totals.get(project.id)}</title></path>`;
-  }).join("");
-  const dates = columns.map((c, i) => {
-    if (i !== 0 && i !== days.length - 1 && i !== Math.floor(days.length / 2)) return "";
-    const align = days.length === 1 ? "middle" : i === 0 ? "start" : i === days.length - 1 ? "end" : "middle";
-    return svgText(c.x, topY + h + 20, c.day.date.slice(5), `text-anchor="${align}" class="svg-small svg-muted"`);
+    const path = columns.filter(({ bands }) => bands[i].high < bands[i].low)
+      .map(({ start, end, bands }) => {
+        const { high, low } = bands[i];
+        return `M${start},${high}H${end}V${low}H${start}Z`;
+      }).join(" ");
+    return `<path class="river-band" d="${path}" style="--identity:${color(project.id)}" data-chart-key="${esc(project.id)}"><title>${esc(project.name)} · ${totals.get(project.id)}</title></path>`;
   }).join("");
   const guides = [0, 50, 100].map((percent) => {
     const y = topY + h * (1 - percent / 100);
-    return `<line x1="${left}" y1="${y}" x2="${left + plotW}" y2="${y}" class="chart-guide"/>${svgText(left - 5, y + 4, `${percent}%`, 'text-anchor="end" class="svg-small svg-muted"')}`;
+    return `<line x1="${left}" y1="${y}" x2="${left + plotW}" y2="${y}" class="chart-guide"/>${svgText(left - 7, y + 4, `${percent}%`, 'text-anchor="end" class="svg-small svg-muted"')}`;
   }).join("");
-  const gaps = columns.filter((c) => !c.day.total).map(({ x, day }) => {
-    const start = Math.max(left, x - tickW * 0.31);
-    const end = Math.min(left + plotW, x + tickW * 0.31);
-    return `<rect x="${start}" width="${end - start}" y="${topY}" height="${h}" fill="url(#river-gap)"><title>${day.date} · ${t("无匹配记录", "No matching records")}</title></rect>`;
+  const dates = columns.map((column, i) => {
+    const tick = `<line x1="${column.x}" y1="${baseline}" x2="${column.x}" y2="${baseline + 4}" class="chart-guide"/>`;
+    if (i !== 0 && i !== days.length - 1 && i !== Math.floor(days.length / 2)) return tick;
+    const align = days.length === 1 ? "middle" : i === 0 ? "start" : i === days.length - 1 ? "end" : "middle";
+    return tick + svgText(column.x, baseline + 20, column.day.date.slice(5), `text-anchor="${align}" class="svg-small svg-muted"`);
   }).join("");
+  const gaps = columns.filter((c) => !c.day.total).map(({ start, day }) =>
+    `<rect x="${start}" width="${tickW}" y="${topY}" height="${h}" fill="url(#river-gap)"><title>${day.date} · ${t("无匹配记录", "No matching records")}</title></rect>`,
+  ).join("");
   const weekly = [];
   for (let a = 0; a < days.length; a += 7) {
     const period = days.slice(a, a + 7);
@@ -414,7 +408,7 @@ function river(host, ctx, cb) {
     <svg class="river-chart" viewBox="0 0 ${w} ${h + 35}" tabindex="0" role="group" aria-label="${t("根据来源日期绘制的项目参与河流，使用方向键查看每日记录", "Project involvement by source date. Use arrow keys to inspect daily records.")}">
       <defs><pattern id="river-gap" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 6L6 0" class="gap-stroke"/></pattern></defs>
       <rect x="${left}" y="${topY}" width="${plotW}" height="${h}" class="river-plot"/>
-      ${guides}${bands}${gaps}
+      ${bands}${gaps}${guides}
       <line class="river-cursor" y1="${topY}" y2="${topY + h}" hidden/>
       ${dates}
     </svg>
@@ -443,7 +437,7 @@ function river(host, ctx, cb) {
   plot.addEventListener("pointermove", (event) => {
     const rect = plot.getBoundingClientRect();
     const x = ((event.clientX - rect.left) / rect.width) * w;
-    inspect(Math.round((x - left) / tickW));
+    inspect(Math.floor((x - left) / tickW));
   });
   plot.addEventListener("keydown", (event) => {
     const target = { ArrowLeft: dayIndex - 1, ArrowRight: dayIndex + 1, Home: 0, End: columns.length - 1 }[event.key];
@@ -458,7 +452,7 @@ function river(host, ctx, cb) {
 function drops(host, ctx, cb) {
   const { layer, t } = ctx;
   const w = host.clientWidth,
-    h = Math.min(fieldHeight(430), Math.max(218, Math.round(w * 0.67)));
+    h = Math.min(fieldHeight(), Math.max(218, Math.round(w * .57)));
   const large = layer.items.filter((i) => i.share >= 3).slice(0, 24),
     small = layer.items.filter((i) => i.share < 3);
   const beads = small.map((item) => `<button type="button" class="small-drop" data-item="${esc(item.id)}" style="--identity:${color(item.id)}" aria-label="${esc(item.title)} · ${item.share}/64" title="${esc(item.title)}"></button>`).join("");
@@ -468,14 +462,17 @@ function drops(host, ctx, cb) {
   const canvas = host.querySelector("canvas"),
     render = createRenderer(canvas);
   render.resize(w, h, Math.min(devicePixelRatio, 2));
+  const margin = 22;
+  const availableRadius = Math.max(0, Math.min(w, h) / 2 - margin);
+  const radius = Math.min(availableRadius, Math.sqrt(w * h * .44 / Math.PI));
   const nodes = large.map((item) => ({
     id: item.id,
     share: item.share,
-    r: Math.sqrt(((item.share / 64) * w * h * 0.34) / Math.PI),
+    r: radius * Math.sqrt(item.share / 64),
     label: { w: 0, h: 0, inside: true },
     prev: priorGeometry.get("drop:" + item.id),
   }));
-  const placed = solveLayout(nodes, { w, h }, { gap: 14, margin: 22 });
+  const placed = solveLayout(nodes, { w, h }, { gap: 14, margin });
   const target = nodes.map((n) => ({
     ...n,
     ...placed.positions.get(n.id),
@@ -496,7 +493,7 @@ function drops(host, ctx, cb) {
   overlay.innerHTML = target
     .map((n) => {
       const item = large.find((i) => i.id === n.id);
-      return `<button class="drop-hit" data-item="${esc(n.id)}" aria-label="${esc(item.title)} · ${n.share}/64" style="width:${n.r * 1.6}px;height:${n.r * 1.6}px"><b>${n.share}</b><span>${esc(short(item.title, n.r > 70 ? 20 : 12))}</span></button>`;
+      return `<button class="drop-hit" data-item="${esc(n.id)}" title="${esc(item.title)} · ${n.share}/64" style="width:${n.r * 1.78}px;height:${n.r * 1.78}px"><b>${n.share}</b><span>${esc(item.title)}</span></button>`;
     })
     .join("");
   const buttons = [...overlay.children];
@@ -518,7 +515,7 @@ function drops(host, ctx, cb) {
     render.render(bodies);
     bodies.forEach((b, i) => {
       buttons[i].style.transform =
-        `translate(${b.x - target[i].r * 0.8}px,${b.y - target[i].r * 0.8}px)`;
+        `translate(${b.x - target[i].r * .89}px,${b.y - target[i].r * .89}px)`;
       buttons[i].style.opacity = String(b.alpha);
     });
     if (f < 1) animation = requestAnimationFrame(paint);
@@ -538,11 +535,11 @@ function budgetCells(layer, grid = false) {
   for (const i of layer.items)
     for (let n = 0; n < i.share; n++)
       cells.push(
-        `<i style="background:${color(i.id)}" title="${esc(i.title)}"></i>`,
+        `<i style="--identity:${color(i.id)}" title="${esc(i.title)}"></i>`,
       );
   while (cells.length < 64) cells.push('<i class="blank-cell"></i>');
   const tag = grid ? "span" : "div";
-  return `<${tag} class="${grid ? "mosaic-grid" : "budget-cells"}" role="img" aria-label="${layer.used}/64">${cells.join("")}</${tag}>`;
+  return `<${tag} class="${grid ? "mosaic-grid" : "budget-cells"}" ${grid ? 'aria-hidden="true"' : `role="img" aria-label="${layer.used}/64"`}>${cells.join("")}</${tag}>`;
 }
 
 function frameDate(frame, t, options) {
@@ -555,7 +552,7 @@ function mosaic(host, ctx, cb) {
   const frames = history.map((frame) => {
     const layer = layerOf(frame.state, ctx.path);
     const active = frame.id === ctx.selected;
-    return `<button type="button" class="mosaic-frame ${active ? "is-selected" : ""}" data-frame="${frame.id}" aria-current="${active ? "true" : "false"}" aria-label="${esc(`${frame.at} · ${layer.used}/64`)}">
+    return `<button type="button" class="mosaic-frame ${active ? "is-selected" : ""}" data-frame="${frame.id}" aria-current="${active ? "true" : "false"}" title="${esc(frame.at)}">
       <span class="mosaic-frame-date"><time datetime="${esc(frame.at)}">${esc(frameDate(frame, t, { month: "short", day: "numeric" }))}</time>
       <small>${new Date(frame.at).toLocaleTimeString(t("zh-CN", "en"), { hour: "2-digit", minute: "2-digit" })}</small></span>
       ${budgetCells(layer, true)}
@@ -579,10 +576,10 @@ function lineage(host, ctx, cb) {
   }
   const items = [...subjects.values()].sort((a, b) => b.total - a.total).slice(0, 8);
   if (!items.length) return blank(host, t("暂无主题", "No themes yet"), t("此层的已保存复盘尚无主题。", "The saved reviews have no themes in this layer."));
-  const labelW = host.clientWidth < 420 ? 93 : 138;
-  const width = Math.max(host.clientWidth, labelW + 24 + (history.length - 1) * 46);
+  const labelW = host.clientWidth < 420 ? 99 : 166;
+  const width = Math.max(host.clientWidth, labelW + 34 + (history.length - 1) * 46);
   const top = 42;
-  const rowH = 46;
+  const rowH = 49;
   const height = top + items.length * rowH + 15;
   const xAt = (r) => labelW + ((width - labelW - 34) * r) / (history.length - 1);
   const yAt = (series) => top + series * rowH;
@@ -609,23 +606,29 @@ function lineage(host, ctx, cb) {
       .filter(({ item }) => item);
     let previous = null;
     const values = [];
+    const labelIds = [`thread-title-${index}`];
     const mark = points.map(({ frame, item }) => {
       const x = xAt(frame);
       const date = frameDate(history[frame], t, { month: "short", day: "numeric" });
       values.push(`${date}: ${item.title}, ${item.share}/64`);
       const renamed = previous && previous.item.title !== item.title;
-      const segment = previous ? `<line x1="${xAt(previous.frame)}" x2="${x}" y1="${y}" y2="${y}" class="thread-trace" stroke="${fill}" stroke-width="${Math.max(1.5, Math.sqrt(item.share) * 1.05)}" ${frame - previous.frame > 1 ? 'stroke-dasharray="3 4"' : ""}/>` : "";
+      const segment = previous ? `<line x1="${xAt(previous.frame)}" x2="${x}" y1="${y}" y2="${y}" class="thread-trace" stroke="${fill}" stroke-width="${Math.max(1.35, Math.sqrt(item.share) * .58)}" ${frame - previous.frame > 1 ? 'stroke-dasharray="3 4"' : ""}/>` : "";
       const showShare = !previous || previous.item.share !== item.share || history[frame].id === ctx.selected;
+      const shareId = `thread-share-${index}-${frame}`;
+      const renameId = `thread-rename-${index}-${frame}`;
+      if (showShare) labelIds.push(shareId);
+      if (renamed) labelIds.push(renameId);
       previous = { frame, item };
-      return `${segment}<circle cx="${x}" cy="${y}" r="${2.5 + Math.sqrt(item.share) * .45}" class="thread-dot" fill="${fill}"><title>${esc(values.at(-1))}</title></circle>
-        ${showShare ? svgText(x, y + 19, item.share, 'text-anchor="middle" class="svg-small svg-muted"') : ""}
-        ${renamed ? svgText(x + 6, y - 9, short(item.title, 14), 'class="svg-small"') : ""}`;
+      return `${segment}<circle cx="${x}" cy="${y}" r="${2.5 + Math.sqrt(item.share) * .38}" class="thread-dot ${history[frame].id === ctx.selected ? "is-current" : ""}" style="--identity:${fill}"><title>${esc(values.at(-1))}</title></circle>
+        ${showShare ? svgText(x, y + 19, item.share, `id="${shareId}" text-anchor="middle" class="svg-small svg-muted"`) : ""}
+        ${renamed ? svgText(x + 6, y - 9, short(item.title, 14), `id="${renameId}" class="svg-small"`) : ""}`;
     }).join("");
-    const title = short(subject.title, labelW < 100 ? 10 : 16);
-    return `<g class="thread-row" tabindex="0" role="button" data-item="${esc(subject.id)}" aria-label="${esc(`${subject.title} · ${values.join(" · ")}`)}">
-      <rect x="0" y="${y - 14}" width="${width}" height="${rowH - 2}" rx="7" class="thread-hit"/>
-      <circle cx="7" cy="${y}" r="3.5" fill="${fill}"/>
-      ${svgText(17, y + 4, title, 'class="thread-title"')}${mark}</g>`;
+    const title = short(subject.title, labelW < 100 ? 11 : 23);
+    return `<g class="thread-row" tabindex="0" role="button" data-item="${esc(subject.id)}" aria-labelledby="${labelIds.join(" ")}" aria-describedby="thread-description-${index}">
+      <rect x="0" y="${y - 14}" width="${width}" height="${rowH - 2}" class="thread-hit"/>
+      <rect x="0" y="${y - 1}" width="10" height="2" fill="${fill}"/>
+      ${svgText(17, y + 4, title, `id="${labelIds[0]}" class="thread-title"`)}${mark}
+      <desc id="thread-description-${index}">${esc(`${subject.title} · ${values.join(" · ")}`)}</desc></g>`;
   }).join("");
   host.innerHTML = `<div class="chart-scroll"><svg viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="group" aria-label="${t("持续主题的身份与份额变化", "Theme identity and share over reviews")}">${axis}${merges}${tracks}</svg></div>
     <p class="visual-caption">${t("数值为份额。虚线表示期间缺席，斜线表示记录中的合并。", "Numbers are shares. Dashed lines mark absences, and joins show recorded merges.")}</p>`;
@@ -668,12 +671,12 @@ function yieldMap(host, ctx, cb) {
     const day = frameDate(row.frame, t, { month: "short", day: "numeric" });
     const clock = new Date(row.frame.at).toLocaleTimeString(t("zh-CN", "en"), { hour: "2-digit", minute: "2-digit" });
     const free = t(`${row.free} 份未分配`, `${row.free} unallocated`);
-    return `<button type="button" class="yield-round ${active ? "is-selected" : ""}" data-frame="${row.frame.id}" aria-current="${active ? "true" : "false"}" aria-label="${esc([`${day} ${clock}`, free, details].filter(Boolean).join(" · "))}">
+    return `<button type="button" class="yield-round ${active ? "is-selected" : ""}" data-frame="${row.frame.id}" aria-current="${active ? "true" : "false"}" aria-describedby="yield-detail-${row.frame.id}">
       <time datetime="${esc(row.frame.at)}">${esc(day)}<small>${esc(clock)}</small></time>
       <span class="yield-wing out"><b>${total(row.out) ? `−${total(row.out)}` : "0"}</b><span class="yield-track">${row.out.map(segment).join("")}</span></span>
       <span class="yield-wing"><span class="yield-track">${row.in.map(segment).join("")}</span><b>${total(row.in) ? `+${total(row.in)}` : "0"}</b></span>
       <span class="yield-free"><i aria-hidden="true"></i>${row.free}</span>
-    </button>`;
+    </button><span id="yield-detail-${row.frame.id}" class="sr-only">${esc([free, details].filter(Boolean).join(" · "))}</span>`;
   }).join("");
   host.innerHTML = `<div class="yield-map"><div class="yield-labels"><span>${t("复盘", "Review")}</span><span>${t("让出", "Released")}</span><span>${t("获得", "Gained")}</span><span>${t("留白", "Free")}</span></div>
     ${rounds}</div>${legend(ctx.layer.items, t)}

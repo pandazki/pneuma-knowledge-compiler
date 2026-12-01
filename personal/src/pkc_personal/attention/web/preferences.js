@@ -27,11 +27,12 @@ const ICONS = {
   close: '<path d="m5 5 10 10M15 5 5 15"/>',
   minus: '<path d="M5 10h10"/>',
   plus: '<path d="M5 10h10M10 5v10"/>',
+  check: '<path d="m4 10 4 4 8-8"/>',
   space: '<rect x="2.5" y="3" width="15" height="14" rx="2"/><path d="M10 3v14m0-6h7.5"/>',
   river: '<path d="M2.5 6c4.5-6 9.5 6 15 0M2.5 10c4.5-6 9.5 6 15 0m-15 4c4.5-6 9.5 6 15 0"/>',
   drops: '<circle cx="7" cy="10" r="4.5"/><circle cx="14.5" cy="5" r="2.5"/><circle cx="15" cy="14" r="2"/>',
   mosaic: '<rect x="3" y="3" width="4" height="4" rx=".5"/><rect x="10" y="3" width="7" height="4" rx=".5"/><rect x="3" y="10" width="4" height="7" rx=".5"/><rect x="10" y="10" width="3" height="3" rx=".5"/><rect x="14.5" y="10" width="2.5" height="7" rx=".5"/>',
-  lineage: '<path d="M4 2.5v15m6-15v15m6-15v15"/><circle fill="var(--settings-option-surface)" cx="4" cy="8" r="2"/><circle fill="var(--settings-option-surface)" cx="10" cy="13" r="2"/><circle fill="var(--settings-option-surface)" cx="16" cy="6" r="2"/>',
+  lineage: '<path d="M4 2.5v15m6-15v15m6-15v15"/><circle fill="var(--surface)" cx="4" cy="8" r="2"/><circle fill="var(--surface)" cx="10" cy="13" r="2"/><circle fill="var(--surface)" cx="16" cy="6" r="2"/>',
   yield: '<path d="M2.5 5h5m5 0h5m-15 5H9m3.5 0h3m-13 5h3m4 0h8"/>',
 };
 
@@ -123,7 +124,7 @@ export function settingsHTML({ preferences, draft, view, forms, t, zh, esc, pend
           ${forms.map(([id, cn, en, desc, enDesc]) => `<button id="style-${esc(id)}" type="button" role="radio" aria-labelledby="style-${esc(id)}-label" aria-describedby="style-${esc(id)}-description" aria-checked="${view === id}" tabindex="${view === id ? 0 : -1}" data-style="${esc(id)}"${off(pending)}>
             <span class="fold-settings-view-icon">${viewGlyph(id)}</span>
             <span class="fold-settings-view-copy"><strong id="style-${esc(id)}-label">${esc(zh ? cn : en)}</strong><span id="style-${esc(id)}-description">${esc(zh ? desc : enDesc)}</span></span>
-            <span class="fold-settings-radio-dot" aria-hidden="true"></span>
+            <span class="fold-settings-view-check" aria-hidden="true">${viewGlyph("check")}</span>
           </button>`).join("")}
         </div>
       </section>
