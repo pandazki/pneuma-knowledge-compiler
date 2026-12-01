@@ -49,6 +49,10 @@ import { SegmentedControl } from "@/ui/SegmentedControl";
 import { Skeleton, SkeletonText } from "@/ui/Skeleton";
 import { TextArea } from "@/ui/TextArea";
 import { EffectBadge, OriginBadge } from "./badges";
+import { Select } from "@/ui/Select";
+
+// Mirrors the compact layout in engineConsole.css.
+const COMPACT_STUDIO_QUERY = "(width < 80rem)";
 
 export interface PromptStudioProps {
   stage: EngineStage;
@@ -114,8 +118,12 @@ export function PromptStudio({
   const [reload, setReload] = useState(0);
   const [selectedSurfaceId, setSelectedSurfaceId] = useState<string | null>(null);
   const [selectedSegmentKey, setSelectedSegmentKey] = useState<string | null>(null);
+  const [mobilePane, setMobilePane] = useState<"preview" | "editor">("preview");
   const [previewMode, setPreviewMode] = useState<PromptPreviewMode>("effective");
   const [expandedGroups, setExpandedGroups] = useState<Set<string> | null>(null);
+  const backButtonRef = useRef<HTMLButtonElement>(null);
+  const editorPaneRef = useRef<HTMLElement>(null);
+  const editorFocusPending = useRef(false);
   const selectedSurfaceRowRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -201,6 +209,24 @@ export function PromptStudio({
     row.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
   }, [selectedSurfaceId]);
 
+  function inspectSegment(key: string) {
+    setSelectedSegmentKey(key);
+    if (window.matchMedia(COMPACT_STUDIO_QUERY).matches) {
+      editorFocusPending.current = true;
+      setMobilePane("editor");
+    }
+  }
+
+  useEffect(() => {
+    if (window.matchMedia(COMPACT_STUDIO_QUERY).matches) backButtonRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!editorFocusPending.current || mobilePane !== "editor") return;
+    editorFocusPending.current = false;
+    editorPaneRef.current?.focus();
+  }, [mobilePane]);
+
   const toggleGroup = (group: string) => {
     setExpandedGroups((current) => {
       const next = new Set(current ?? defaultExpandedGroups);
@@ -211,10 +237,10 @@ export function PromptStudio({
   };
 
   return (
-    <section className="prompt-studio" aria-label={t("engineConsole.studio.title")}>
+    <section className="prompt-studio" data-pane={mobilePane} aria-label={t("engineConsole.studio.title")}>
       <header className="prompt-studio__header">
         <div className="prompt-studio__identity">
-          <Button size="sm" variant="ghost" onClick={onBack}>
+          <Button ref={backButtonRef} size="sm" variant="ghost" onClick={onBack}>
             <ArrowLeft size={14} aria-hidden />
             {t("engineConsole.studio.back")}
           </Button>
@@ -266,6 +292,34 @@ export function PromptStudio({
         </div>
       ) : (
         <div className="prompt-studio__grid">
+          <div className="prompt-studio__compact-navigation">
+            <Select
+              wrapperClassName="engine-surface-picker"
+              label={t("engineConsole.studio.surfaces")}
+              value={selectedSurface?.id ?? null}
+              onChange={(value) => {
+                const surface = surfaceById.get(value);
+                if (surface) selectSurface(surface);
+                setMobilePane("preview");
+              }}
+              options={groups.map((group) => ({
+                group: group.group,
+                label: tOr(`engineConsole.studio.group.${group.group}`, group.group),
+                options: group.surfaces.map((surface) => ({
+                  value: surface.id, label: pickLocalized(surface.title, locale),
+                })),
+              }))}
+            />
+            <SegmentedControl
+              aria-label={t("engineConsole.studio.pane")}
+              value={mobilePane}
+              onChange={(pane) => setMobilePane(pane === "editor" ? "editor" : "preview")}
+              options={[
+                { value: "preview", label: t("engineConsole.studio.pane.read") },
+                { value: "editor", label: t("engineConsole.studio.pane.edit"), disabled: selectedSegment == null },
+              ]}
+            />
+          </div>
           <nav className="prompt-studio__surfaces" aria-label={t("engineConsole.studio.surfaces") }>
             <div className="prompt-studio__pane-heading prompt-studio__surfaces-heading">
               <div>
@@ -423,7 +477,7 @@ export function PromptStudio({
                     overlays={overlays}
                     pendingOverlayKeys={pendingOverlayKeys}
                     selectedKey={selectedSegment?.key ?? null}
-                    onSelect={setSelectedSegmentKey}
+                    onSelect={inspectSegment}
                   />
                 ) : (
                 <ScrollRegion className="min-h-0 flex-1" as="div">
@@ -476,7 +530,7 @@ export function PromptStudio({
                                 aria-label={t("engineConsole.studio.editSegment", {
                                   label: promptSegmentLabel(segment, locale, t),
                                 })}
-                                onClick={() => setSelectedSegmentKey(segment.key)}
+                                onClick={() => inspectSegment(segment.key)}
                               >
                                 <span className="prompt-studio__source-key">{segment.key}</span>
                                 <PromptText text={part.value} placeholders={segment.placeholders} />
@@ -501,7 +555,7 @@ export function PromptStudio({
                                 data-selected={segment.key === selectedSegment?.key || undefined}
                                 data-overridden={overridden || undefined}
                                 data-pending={pending || undefined}
-                                onClick={() => setSelectedSegmentKey(segment.key)}
+                                onClick={() => inspectSegment(segment.key)}
                               >
                                 <span>
                                   <strong>{promptSegmentLabel(segment, locale, t)}</strong>
@@ -521,7 +575,24 @@ export function PromptStudio({
             )}
           </section>
 
-          <aside className="prompt-studio__editor" aria-label={t("engineConsole.studio.editor") }>
+          <aside
+            ref={editorPaneRef}
+            tabIndex={-1}
+            className="prompt-studio__editor focus-visible:shadow-none focus-visible:outline-none"
+            aria-label={t("engineConsole.studio.editor")}
+          >
+            {selectedSurface && selectedSurface.segments.length > 1 && (
+              <div className="prompt-studio__compact-clause">
+                <Select
+                  label={t("engineConsole.studio.clausePicker")}
+                  value={selectedSegment?.key ?? null}
+                  onChange={setSelectedSegmentKey}
+                  options={selectedSurface.segments.map((segment) => ({
+                    value: segment.key, label: promptSegmentLabel(segment, locale, t),
+                  }))}
+                />
+              </div>
+            )}
             {selectedSurface && selectedSegment && (
               <SegmentEditor
                 key={`${selectedSurface.id}:${selectedSegment.key}`}
@@ -653,6 +724,9 @@ function SegmentEditor({
   const draft = useEngineDraft();
   const currentOverride = segmentOverride(segment, overlays);
   const [editing, setEditing] = useState(false);
+  const overrideEditorRef = useRef<HTMLTextAreaElement>(null);
+  const modifyRef = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
   const [editorValue, setEditorValue] = useState(currentOverride ?? segment.framework_text);
   const [intent, setIntent] = useState("");
   const [rewrite, setRewrite] = useState<PromptRewriteResult | null>(null);
@@ -669,6 +743,12 @@ function SegmentEditor({
       : missing.length > 0
         ? t("engineConsole.studio.missingSlots", { slots: missing.map(slotLabel).join(", ") })
         : undefined;
+
+  useEffect(() => {
+    if (editing) overrideEditorRef.current?.focus();
+    else if (wasEditing.current) modifyRef.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
 
   const startEditing = (value = currentOverride ?? segment.framework_text) => {
     setEditorValue(value);
@@ -715,6 +795,15 @@ function SegmentEditor({
         {currentOverride !== null && (
           <Badge tone="accent">{t("engineConsole.overlays.overridden")}</Badge>
         )}
+        <div className="prompt-studio__jump-override">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => (editing ? overrideEditorRef.current : modifyRef.current)?.focus()}
+          >
+            {t("engineConsole.studio.jumpToOverride")}
+          </Button>
+        </div>
       </div>
       <ScrollRegion className="min-h-0 flex-1" as="div">
         <div className="prompt-studio__editor-body">
@@ -770,7 +859,7 @@ function SegmentEditor({
             <div className="prompt-studio__section-heading">
               <h3>{t("engineConsole.studio.override")}</h3>
               {!editing && (
-                <Button size="sm" variant="ghost" onClick={() => startEditing()}>
+                <Button ref={modifyRef} size="sm" variant="ghost" onClick={() => startEditing()}>
                   {t("engineConsole.editor.modify")}
                 </Button>
               )}
@@ -778,12 +867,13 @@ function SegmentEditor({
             {editing ? (
               <>
                 <TextArea
+                  ref={overrideEditorRef}
                   value={editorValue}
                   onChange={(event) => setEditorValue(event.target.value)}
                   aria-label={t("engineConsole.studio.override")}
                   error={editorError}
                   rows={9}
-                  className="font-mono text-12 leading-5"
+                  className="font-mono text-12 leading-5 max-lg:text-16 max-lg:leading-6"
                 />
                 <div className="prompt-studio__editor-actions">
                   <Button size="sm" variant="primary" disabled={Boolean(editorError)} onClick={save}>

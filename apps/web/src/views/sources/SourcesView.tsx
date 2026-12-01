@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Database, Layers, PackageOpen } from "lucide-react";
+import { ArrowUpRight, Database, Layers, PackageOpen } from "lucide-react";
 import {
   crawlSources,
   fetchLocator,
@@ -7,6 +7,7 @@ import {
   type SourceDetail,
   type SourceSummary,
 } from "@/lib/api";
+import { citationRangeLabel } from "@/lib/citations";
 import { fmtCount, fmtDateTime, fmtDay } from "@/lib/format";
 import {
   EMPTY_SOURCE_FILTER,
@@ -25,7 +26,7 @@ import { useApp } from "@/lib/store";
 import { useT, useTOr, type TOrFunction } from "@/lib/useT";
 import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
-import { Callout } from "@/ui/Callout";
+import { Dialog } from "@/ui/Dialog";
 import { DefinitionList } from "@/ui/DefinitionList";
 import { Drawer } from "@/ui/Drawer";
 import { EmptyState } from "@/ui/EmptyState";
@@ -70,6 +71,7 @@ export default function SourcesView() {
   const libraryRevision = useApp((s) => s.libraryRevision);
 
   const sourceSel = selection?.kind === "source" ? selection : null;
+  const selectedId = sourceSel?.id ?? null;
 
   const [catalogue, setCatalogue] = useState<SourceSummary[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -78,7 +80,6 @@ export default function SourcesView() {
   const [reloadKey, setReloadKey] = useState(0);
   const [filter, setFilter] = useState<SourceFilter>(EMPTY_SOURCE_FILTER);
   const [revealed, setRevealed] = useState(REVEAL_STEP);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const includeArchived = filter.includeArchived;
   /** Which library the rows on screen belong to — see the crawl effect below. */
   const crawledFor = useRef<string | null>(null);
@@ -98,7 +99,6 @@ export default function SourcesView() {
     if (!currentUser) {
       setCatalogue(null);
       setTotal(0);
-      setSelectedId(null);
       setListError(null);
       return;
     }
@@ -140,7 +140,6 @@ export default function SourcesView() {
   // A user switch is a different catalogue, so it is also a different question.
   useEffect(() => {
     setFilter(EMPTY_SOURCE_FILTER);
-    setSelectedId(null);
   }, [currentUser]);
 
   // Narrowing hands the reader a new list; it must start at its own top.
@@ -148,26 +147,8 @@ export default function SourcesView() {
     setRevealed(REVEAL_STEP);
   }, [filter]);
 
-  // deep link `#/sources/source/<id>/<block?>`: arriving by hash opens that galley.
-  // (Citation jumps no longer land here — they open the global source sheet in place.)
-  useEffect(() => {
-    if (sourceSel) setSelectedId(sourceSel.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceSel?.id, sourceSel?.block]);
-
-  /** Closing gives the address bar back too, so the deep link does not outlive the sheet. */
-  const closeGalley = useCallback(() => {
-    setSelectedId(null);
-    if (useApp.getState().selection?.kind === "source") select(null);
-  }, [select]);
-
-  const openGalley = useCallback(
-    (sourceId: string) => {
-      setSelectedId(sourceId);
-      select({ kind: "source", id: sourceId });
-    },
-    [select],
-  );
+  const closeGalley = () => select(null);
+  const openGalley = (sourceId: string) => select({ kind: "source", id: sourceId });
 
   const sources = catalogue ?? [];
   const hits = useMemo(() => filterSources(sources, filter), [sources, filter]);
@@ -190,12 +171,11 @@ export default function SourcesView() {
     return labels;
   }, [sources, tOr]);
 
-  // Highlight range: a block carried by the selection (deep link) drives the galley;
-  // citation jumps open the global source sheet and never pass through this view.
-  const highlight: BlockRange | null =
-    sourceSel && sourceSel.id === selectedId && sourceSel.block != null
-      ? { start: sourceSel.block, end: sourceSel.block }
-      : null;
+  // A citation's inclusive span remains selected when the owner opens the full source.
+  const highlight = useMemo<BlockRange | null>(() => {
+    if (sourceSel?.block == null) return null;
+    return { start: sourceSel.block, end: sourceSel.blockEnd ?? sourceSel.block };
+  }, [sourceSel]);
 
   if (!currentUser) {
     return (
@@ -206,84 +186,97 @@ export default function SourcesView() {
       />
     );
   }
-  if (listError) {
-    return <ErrorState title={t("sources.error.list")} error={listError} onRetry={load} />;
-  }
-  if (catalogue == null) {
-    return (
-      <div className="flex flex-col gap-4">
-        <PageHeader
-          title={t("nav.view.sources")}
-          description={t("sources.descriptionShort")}
+  function renderCatalogue() {
+    if (listError) {
+      return <ErrorState title={t("sources.error.list")} error={listError} onRetry={load} />;
+    }
+    if (catalogue == null) {
+      return (
+        <div className="flex flex-col gap-4">
+          <PageHeader
+            title={t("nav.view.sources")}
+            description={t("sources.descriptionShort")}
+          />
+          <SkeletonText lines={6} />
+        </div>
+      );
+    }
+    if (catalogue.length === 0) {
+      return (
+        <EmptyState
+          icon={PackageOpen}
+          title={t("sources.empty.none.title")}
+          description={t("sources.empty.none.description")}
+          action={
+            <Button size="sm" onClick={() => setView("ingest")}>
+              {t("sources.empty.none.action")}
+            </Button>
+          }
         />
-        <SkeletonText lines={6} />
-      </div>
-    );
-  }
-  if (catalogue.length === 0) {
+      );
+    }
+
     return (
-      <EmptyState
-        icon={PackageOpen}
-        title={t("sources.empty.none.title")}
-        description={t("sources.empty.none.description")}
-        action={
-          <Button size="sm" onClick={() => setView("ingest")}>
-            {t("sources.empty.none.action")}
-          </Button>
-        }
-      />
+      <>
+        <PageHeader
+          className="shrink-0"
+          title={t("nav.view.sources")}
+          description={t("sources.description")}
+        />
+        <SourceFilterBar
+          filter={filter}
+          onChange={setFilter}
+          facets={facets}
+          total={total || sources.length}
+          hits={hits.length}
+          bounds={bounds}
+          loading={loading}
+          loaded={sources.length}
+        />
+
+        <details className="my-2 shrink-0 border-b border-line px-2 pb-2">
+          <summary className="min-h-8 cursor-pointer py-1.5 text-13 text-ink-2">
+            {t("sources.heatmap.open")}
+          </summary>
+        <ActivityHeatmap
+          className="mt-2"
+          days={density}
+          maxWeeks={CALENDAR_WEEKS}
+          title={`${t("sources.heatmap.title")} · ${t("sources.heatmap.hint")}`}
+          kindLabels={kindLabels}
+          selectedDate={selectedDay(filter)}
+          onSelectDay={(date) => setFilter((current) => toggleDay(current, date))}
+        />
+        </details>
+
+        {hits.length === 0 ? (
+          <EmptyState
+            icon={PackageOpen}
+            title={t("sources.filter.noHits.title")}
+            description={t("sources.filter.noHits.description")}
+            action={
+              <Button size="sm" variant="ghost" onClick={() => setFilter(EMPTY_SOURCE_FILTER)}>
+                {t("sources.filter.clear")}
+              </Button>
+            }
+          />
+        ) : (
+          <SourceCatalogue
+            hits={hits}
+            revealed={revealed}
+            onReveal={reveal}
+            selectedId={selectedId}
+            onSelect={openGalley}
+            tOr={tOr}
+          />
+        )}
+      </>
     );
   }
 
   return (
     <>
-      <PageHeader
-        className="shrink-0"
-        title={t("nav.view.sources")}
-        description={t("sources.description")}
-      />
-      <ActivityHeatmap
-        className="mb-4 shrink-0"
-        days={density}
-        maxWeeks={CALENDAR_WEEKS}
-        title={`${t("sources.heatmap.title")} · ${t("sources.heatmap.hint")}`}
-        kindLabels={kindLabels}
-        selectedDate={selectedDay(filter)}
-        onSelectDay={(date) => setFilter((current) => toggleDay(current, date))}
-      />
-      <SourceFilterBar
-        filter={filter}
-        onChange={setFilter}
-        facets={facets}
-        total={total || sources.length}
-        hits={hits.length}
-        bounds={bounds}
-        loading={loading}
-        loaded={sources.length}
-      />
-
-      {hits.length === 0 ? (
-        <EmptyState
-          icon={PackageOpen}
-          title={t("sources.filter.noHits.title")}
-          description={t("sources.filter.noHits.description")}
-          action={
-            <Button size="sm" variant="ghost" onClick={() => setFilter(EMPTY_SOURCE_FILTER)}>
-              {t("sources.filter.clear")}
-            </Button>
-          }
-        />
-      ) : (
-        <SourceCatalogue
-          hits={hits}
-          revealed={revealed}
-          onReveal={reveal}
-          selectedId={selectedId}
-          onSelect={openGalley}
-          tOr={tOr}
-        />
-      )}
-
+      {renderCatalogue()}
       <Drawer
         open={selectedId != null}
         onOpenChange={(open) => {
@@ -294,7 +287,7 @@ export default function SourcesView() {
         contentClassName="w-[min(48rem,100vw)]"
       >
         {selectedId && (
-          <div className="p-5">
+          <div className="px-4 pb-6 sm:px-7">
             <SourceGalley
               key={`${currentUser}\0${selectedId}`}
               userId={currentUser}
@@ -400,70 +393,44 @@ function CatalogueRow({
       <button
         type="button"
         aria-current={selected ? "true" : undefined}
-        aria-label={t("sources.list.openAria", { title: source.title })}
+        title={t("sources.list.openAria", { title: source.title })}
         onClick={() => onSelect(source.source_id)}
         className={cn(
-          // The right padding keeps the digest dot clear of the region's hairline rail.
-          "relative flex w-full items-baseline gap-3 py-2 pl-2 pr-3 text-left",
-          "transition-colors duration-120 ease-out",
+          "group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 py-3 text-left transition-colors duration-120",
           selected ? "bg-accent-soft" : "hover:bg-hover",
         )}
       >
-        {selected && (
-          <span aria-hidden className="absolute inset-y-0 left-0 w-px bg-accent" />
-        )}
-        {/* The day the material happened — and, when that is unknown, a visible admission
-            that the row is placed by its import instead. */}
-        <span
-          className="flex w-[7.5rem] shrink-0 items-baseline gap-1"
-          title={
-            timeline.basis === "occurred"
-              ? t("sources.timeline.occurred")
-              : t("sources.timeline.ingestedHint")
-          }
-        >
-          <Mono
-            className={cn("text-12", timeline.basis === "occurred" ? "text-ink-2" : "text-ink-3")}
-          >
-            {fmtDay(timeline.date)}
-          </Mono>
-          {timeline.basis === "ingested" && (
-            <span className="text-11 text-ink-3" aria-label={t("sources.timeline.ingested")}>
-              ≈
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="break-words text-14 font-medium text-ink">{source.title}</span>
+          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-12 text-ink-3">
+            <span title={t(timeline.basis === "occurred" ? "sources.timeline.occurred" : "sources.timeline.ingestedHint")}>
+              <Mono>{fmtDay(timeline.date)}</Mono>
+              {timeline.basis === "ingested" && (
+                <span aria-label={t("sources.timeline.ingested")}> ≈</span>
+              )}
             </span>
-          )}
-        </span>
-
-        <span className="min-w-0 flex-1 truncate text-14 text-ink">{source.title}</span>
-
-        <span className="hidden shrink-0 items-baseline gap-1.5 sm:flex">
-          {/* An archived row is only ever here because the reader asked for it, so it says
-              which one it is rather than sitting silently among the live ones. */}
-          {isArchivedSource(source) && (
-            <span
-              title={t("archive.sources.archivedAt", {
-                date: fmtDateTime(source.archived_at ?? ""),
-              })}
-            >
-              <Badge tone="warn">{t("archive.badge")}</Badge>
-            </span>
-          )}
-          <Badge>
+            <span aria-hidden>·</span>
             <SourceKindName kind={source.kind} />
-          </Badge>
-          <Badge>{tOr(`enum.sourceClass.${source.source_class}`, source.source_class)}</Badge>
+            {isArchivedSource(source) && (
+              <span title={fmtDateTime(source.archived_at ?? "")}><Badge tone="warn">{t("archive.badge")}</Badge></span>
+            )}
+            <span className="hidden sm:inline">
+              {tOr(`enum.sourceClass.${source.source_class}`, source.source_class)}
+            </span>
+          </span>
         </span>
-        <Mono className="w-[4.5rem] shrink-0 text-right text-12 whitespace-nowrap text-ink-3">
-          {fmtCount(source.block_count)} blk
-        </Mono>
-        <span
-          aria-label={t(digested ? "sources.directory.digested" : "sources.directory.undigested")}
-          title={t(digested ? "sources.directory.digested" : "sources.directory.undigested")}
-          className={cn(
-            "size-1.5 shrink-0 self-center rounded-full border",
-            digested ? "border-accent bg-accent" : "border-line-2",
-          )}
-        />
+        <span className="flex shrink-0 items-center gap-3 text-ink-3">
+          <Mono className="hidden whitespace-nowrap text-12 sm:inline">{t("sources.blockCount", { count: source.block_count })}</Mono>
+          <span
+            aria-label={t(digested ? "sources.directory.digested" : "sources.directory.undigested")}
+            title={t(digested ? "sources.directory.digested" : "sources.directory.undigested")}
+            className={cn(
+              "hidden size-1.5 shrink-0 rounded-full border sm:inline-block",
+              digested ? "border-accent bg-accent" : "border-line-2",
+            )}
+          />
+          <ArrowUpRight size={14} aria-hidden className="transition-colors group-hover:text-accent" />
+        </span>
       </button>
     </li>
   );
@@ -483,14 +450,20 @@ function SourceGalley({
   const tOr = useTOr();
   const [detail, setDetail] = useState<SourceDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [exact, setExact] = useState<{ block: number; text: string } | null>(null);
-  const [fetching, setFetching] = useState(false);
+  const [exact, setExact] = useState<
+    | { range: BlockRange; status: "loading" }
+    | { range: BlockRange; status: "ready" | "error"; text: string }
+    | null
+  >(null);
   const [activeTab, setActiveTab] = useState("source");
   const [archiveOpen, setArchiveOpen] = useState(false);
   const blockRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const entered = useRef("");
   const detailRequest = useRef<AbortController | null>(null);
   const spanRequest = useRef<AbortController | null>(null);
   const lens = useApp((s) => s.lens);
+  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
+  const canArchive = lens === "owner" && !readOnly;
   const archived = (detail?.archived_at ?? null) != null;
   const archiveSeeds = useMemo(
     () => ({ documents: [] as string[], sources: [sourceId] }),
@@ -505,7 +478,6 @@ function SourceGalley({
     setError(null);
     setDetail(null);
     setExact(null);
-    setFetching(false);
     try {
       const next = await getSource(userId, sourceId, controller.signal);
       if (!controller.signal.aborted) setDetail(next);
@@ -522,41 +494,45 @@ function SourceGalley({
     };
   }, [load]);
 
-  // Span landing: once the detail is in, scroll the target block range into view.
+  // The range comes from the citation address; focus the first cited block once the reader mounts.
   useEffect(() => {
-    if (!detail || !highlight) return;
-    blockRefs.current.get(highlight.start)?.scrollIntoView({
-      block: "center",
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "auto"
-        : "smooth",
+    if (!detail || !highlight || activeTab !== "source") return;
+    const key = `${highlight.start}-${highlight.end}`;
+    const frame = requestAnimationFrame(() => {
+      const element = blockRefs.current.get(highlight.start);
+      if (!element) return;
+      element.scrollIntoView({ block: "center" });
+      if (entered.current !== key) {
+        element.focus({ preventScroll: true });
+        entered.current = key;
+      }
     });
+    return () => cancelAnimationFrame(frame);
   }, [activeTab, detail, highlight]);
 
   const inRange = (index: number) =>
     highlight != null && index >= highlight.start && index <= highlight.end;
 
   const blockRef = (index: number) => (element: HTMLElement | null) => {
-    if (element) blockRefs.current.set(index, element);
-    else blockRefs.current.delete(index);
+    if (element) {
+      element.tabIndex = -1;
+      blockRefs.current.set(index, element);
+    } else blockRefs.current.delete(index);
   };
 
-  // Clicking a block: fetchLocator returns that block's exact span (shown in a Callout).
-  async function onFetchBlock(index: number) {
+  async function onFetchRange(range: BlockRange) {
     spanRequest.current?.abort();
     const controller = new AbortController();
     spanRequest.current = controller;
-    setFetching(true);
+    setExact({ range, status: "loading" });
     try {
-      const res = await fetchLocator(userId, sourceId, { blocks: [index, index] }, controller.signal);
-      if (!controller.signal.aborted) setExact({ block: index, text: res.text });
+      const res = await fetchLocator(userId, sourceId, { blocks: [range.start, range.end] }, controller.signal);
+      if (!controller.signal.aborted) setExact({ range, status: "ready", text: res.text });
     } catch (e) {
       if (!controller.signal.aborted) setExact({
-        block: index,
+        range, status: "error",
         text: t("common.sourceSpan.fetchFailed", { detail: (e as Error).message }),
       });
-    } finally {
-      if (!controller.signal.aborted) setFetching(false);
     }
   }
 
@@ -570,75 +546,85 @@ function SourceGalley({
   }
 
   return (
-    <article className="flex flex-col gap-6">
-      {/* header: title + metadata */}
-      <header className="flex flex-col gap-3 border-b border-line pb-5">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-          <div className="min-w-0">
-            <p className="mb-1 flex flex-wrap items-center gap-1.5">
-              <Badge tone="accent">
-                <SourceKindName kind={detail.kind} />
-              </Badge>
-              <Badge>{tOr(`enum.sourceOrigin.${detail.origin}`, detail.origin)}</Badge>
-              <Badge>{tOr(`enum.sourceClass.${detail.source_class}`, detail.source_class)}</Badge>
-              {archived && <Badge tone="warn">{t("archive.badge")}</Badge>}
-            </p>
-            <h2 className="font-serif text-24 text-balance text-ink">{detail.title}</h2>
-            <p className="mt-1 text-13 text-ink-2">
-              <SourceKindSummary detail={detail} />
-            </p>
-          </div>
-          {/* The normalised source timestamp can be the original session's first turn.
-              Name the source's time without presenting it as an ingest receipt. */}
-          <p className="flex shrink-0 flex-col items-start gap-0.5 text-12 text-ink-3 sm:items-end">
-            <span>{t("sources.detail.sourceTime")}</span>
-            <Mono title={detail.created_at}>{fmtDateTime(detail.created_at)}</Mono>
-            <span>{detail.mime}</span>
-            {archived && (
-              <span>
-                {t("archive.sources.archivedAt", {
-                  date: fmtDateTime(detail.archived_at ?? ""),
-                })}
-              </span>
-            )}
+    <article className="flex flex-col gap-4">
+      {highlight && (
+        <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-raised py-2">
+          <p className="flex items-baseline gap-2 text-13 text-ink-2">
+            {t("common.sourceSpan.citedRange")}
+            <Mono className="text-accent">{citationRangeLabel(highlight.start, highlight.end)}</Mono>
           </p>
+          <Button size="sm" className="min-h-9" onClick={() => void onFetchRange(highlight)}>
+            {t("sources.readCitedPassage")}
+          </Button>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Mono className="min-w-0 flex-1 break-all text-12 text-ink-3">
-            {detail.source_id}
-          </Mono>
-          {/* Archiving is the owner's judgement about attention; the reading room has no
-              door to it. L0 stays reachable either way (I3) — this page keeps answering. */}
-          {lens === "owner" && (
-            <Button size="sm" variant="ghost" onClick={() => setArchiveOpen(true)}>
+      )}
+      <header className="pt-4">
+        <h2 className="max-w-measure font-serif text-24 text-balance text-ink">{detail.title}</h2>
+        <p className="mt-2 flex flex-wrap items-baseline gap-2 text-13 text-ink-2">
+          <span><SourceKindName kind={detail.kind} /></span>
+          <span aria-hidden>·</span>
+          <time dateTime={detail.created_at}>{fmtDateTime(detail.created_at)}</time>
+          {archived && <Badge tone="warn">{t("archive.badge")}</Badge>}
+        </p>
+        {canArchive && (
+          <ArchiveProposalDialog
+            key={userId}
+            open={archiveOpen}
+            onOpenChange={setArchiveOpen}
+            userId={userId}
+            action={archived ? "unarchive" : "archive"}
+            seeds={archiveSeeds}
+          />
+        )}
+      </header>
+
+      <details className="border-y border-line py-2">
+        <summary className="min-h-9 cursor-pointer py-2 font-medium text-13 text-ink">
+          {t("sources.detail.metadata")}
+        </summary>
+        <div className="flex flex-col gap-3 pb-3">
+          <p className="flex flex-wrap items-center gap-2 text-12 text-ink-3">
+            <Mono className="break-all">{detail.source_id}</Mono>
+            <span>{detail.mime}</span>
+            <Badge>{tOr(`enum.sourceOrigin.${detail.origin}`, detail.origin)}</Badge>
+            <Badge>{tOr(`enum.sourceClass.${detail.source_class}`, detail.source_class)}</Badge>
+          </p>
+          <p className="text-13 text-ink-2"><SourceKindSummary detail={detail} /></p>
+          {archived && (
+            <p className="text-12 text-ink-3">{t("archive.sources.archivedAt", { date: fmtDateTime(detail.archived_at ?? "") })}</p>
+          )}
+          <SourceCollectionProvenance userId={userId} sourceId={detail.source_id} />
+          {canArchive && (
+            <Button size="sm" variant="ghost" className="self-start" onClick={() => setArchiveOpen(true)}>
               {t(archived ? "archive.action.restore" : "archive.action.archive")}
             </Button>
           )}
         </div>
-        {/* Keyed by the owner: a switch of library remounts the dialog, so no proposal,
-            note or in-flight confirm crosses from one owner's library into the next
-            one's (I1 at the UI). */}
-        <ArchiveProposalDialog
-          key={userId}
-          open={archiveOpen}
-          onOpenChange={setArchiveOpen}
-          userId={userId}
-          action={archived ? "unarchive" : "archive"}
-          seeds={archiveSeeds}
-        />
-      </header>
+      </details>
 
-      <SourceCollectionProvenance userId={userId} sourceId={detail.source_id} />
-
-      {exact && (
-        <Callout
-          tone="notice"
-          title={<Mono>{t("sources.exactSpan.title", { block: exact.block })}</Mono>}
-          onDismiss={() => setExact(null)}
-        >
-          <p className="prose whitespace-pre-wrap">{exact.text}</p>
-        </Callout>
-      )}
+      <Dialog
+        open={exact !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            spanRequest.current?.abort();
+            setExact(null);
+          }
+        }}
+        title={exact && t("sources.exactSpan.rangeTitle", {
+          range: citationRangeLabel(exact.range.start, exact.range.end),
+        })}
+        description={detail.title}
+        contentClassName="max-w-xl"
+      >
+        {exact?.status === "loading" && <p role="status">{t("common.loading")}</p>}
+        {exact?.status === "ready" && <p className="prose whitespace-pre-wrap break-words">{exact.text}</p>}
+        {exact?.status === "error" && (
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-13 text-danger" role="alert">{exact.text}</p>
+            <Button size="sm" onClick={() => void onFetchRange(exact.range)}>{t("common.retry")}</Button>
+          </div>
+        )}
+      </Dialog>
 
       <Tabs
         value={activeTab}
@@ -652,9 +638,8 @@ function SourceGalley({
               <SourceReader
                 detail={detail}
                 inRange={inRange}
-                onFetchBlock={(index) => void onFetchBlock(index)}
+                onFetchBlock={(index) => void onFetchRange({ start: index, end: index })}
                 blockRef={blockRef}
-                fetching={fetching}
               />
             ),
           },
@@ -665,9 +650,8 @@ function SourceGalley({
               <CompilerGalley
                 detail={detail}
                 inRange={inRange}
-                onFetchBlock={(index) => void onFetchBlock(index)}
+                onFetchBlock={(index) => void onFetchRange({ start: index, end: index })}
                 blockRef={blockRef}
-                fetching={fetching}
               />
             ),
           },
@@ -682,13 +666,11 @@ function CompilerGalley({
   inRange,
   onFetchBlock,
   blockRef,
-  fetching,
 }: {
   detail: SourceDetail;
   inRange: (index: number) => boolean;
   onFetchBlock: (index: number) => void;
   blockRef: (index: number) => (element: HTMLElement | null) => void;
-  fetching: boolean;
 }) {
   const t = useT();
   return (
@@ -773,7 +755,6 @@ function CompilerGalley({
             >
               <button
                 type="button"
-                disabled={fetching}
                 onClick={() => onFetchBlock(block.index)}
                 aria-label={t("sources.block.fetchAria", { index: block.index })}
                 title={t("sources.block.fetchTitle")}

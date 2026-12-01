@@ -72,7 +72,13 @@ export class CallSession {
     if (this.pc || this.finished) return;
     this.handlers.onEvent({ type: "start" });
 
-    const pc = new RTCPeerConnection();
+    let pc: RTCPeerConnection;
+    try {
+      pc = new RTCPeerConnection();
+    } catch (error) {
+      this.fail("connect_failed", error instanceof Error ? error.message : String(error));
+      return;
+    }
     this.pc = pc;
     pc.ontrack = (event) => {
       if (event.track.kind !== "audio") return;

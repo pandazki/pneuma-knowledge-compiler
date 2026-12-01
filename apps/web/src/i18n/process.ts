@@ -10,9 +10,25 @@ import { defineMessages } from "./define";
  */
 export const process = defineMessages({
   zh: {
-    "process.description": "compile job 账页：每次编译一行——状态、来源、耗时与落版 ref。",
+    "process.description": "查看知识库写入与派生处理的任务，了解失败原因和重试状态。",
 
     "process.status.compiled": "已编译",
+    "process.status.completed": "已完成",
+    "process.ledger": "任务记录",
+    "process.lane.canonical": "知识库写入队列",
+    "process.lane.derived": "派生处理队列",
+    "process.row.steward": "等待 Steward",
+    "process.job.sources": "来源",
+    "process.job.retry": "重试详情",
+    "process.job.detail": "运行详情",
+    "process.job.ref": "提交版本",
+    "process.job.executor": "执行器",
+    "process.job.technical": "执行元数据",
+    "process.attentionOnPage": "此页有 {count} 个暂停或失败的任务，已列在前面。",
+    "process.job.usage": "用量",
+    "process.job.openEdition": "查看版次",
+    "process.paused.resumed": "{count} 个任务已重新入队。",
+    "process.paused.alreadyResumed": "没有匹配的任务仍处于暂停状态。",
     "process.status.failed": "失败",
     "process.status.running": "运行中",
     "process.status.queued": "排队中",
@@ -26,7 +42,7 @@ export const process = defineMessages({
     "process.compile.readOnlyHint": "历史快照为只读",
     "process.compile.failed": "触发编译失败",
 
-    "process.readOnly.body": "正在查看历史快照，触发编译已禁用；切回 HEAD 后才能操作。",
+    "process.readOnly.body": "当前为历史快照。切回 HEAD 后可触发编译或恢复暂停的任务。",
 
     "process.locate.searching": "正在向后翻页定位 job {job}…",
     "process.locate.notFound":
@@ -59,7 +75,7 @@ export const process = defineMessages({
     "process.waiting.line": "{count} 个作业在等待",
     "process.waiting.reason": "{reason} ×{count}",
     "process.waiting.reasonNext": "{reason} ×{count}（下次 {time}）",
-    "process.row.waiting": "等待中",
+    "process.row.waiting": "等待重试",
 
     // Retries exhausted: the job stopped trying and is waiting for a person. Its own line
     // and its own act — nothing failed, and putting it back is reversible, so no confirm.
@@ -72,9 +88,25 @@ export const process = defineMessages({
   },
   en: {
     "process.description":
-      "The compile-job ledger: one line per compile — status, sources, duration and the ref it landed on.",
+      "Track canonical and derived jobs, inspect failures, and resume paused work.",
 
     "process.status.compiled": "Compiled",
+    "process.status.completed": "Completed",
+    "process.ledger": "Job ledger",
+    "process.lane.canonical": "Canonical lane",
+    "process.lane.derived": "Derived lane",
+    "process.row.steward": "Waiting for Steward",
+    "process.job.sources": "Sources",
+    "process.job.retry": "Retry details",
+    "process.job.detail": "Run details",
+    "process.job.ref": "Commit ref",
+    "process.job.executor": "Executor",
+    "process.job.technical": "Execution metadata",
+    "process.attentionOnPage": "{count} paused or failed job{count||s} on this page, shown first.",
+    "process.job.usage": "Usage",
+    "process.job.openEdition": "View edition",
+    "process.paused.resumed": "Requeued {count} job{count||s}.",
+    "process.paused.alreadyResumed": "No matching jobs were still paused.",
     "process.status.failed": "Failed",
     "process.status.running": "Running",
     "process.status.queued": "Queued",
@@ -90,7 +122,7 @@ export const process = defineMessages({
     "process.compile.failed": "Could not start the compile",
 
     "process.readOnly.body":
-      "You are viewing a historical snapshot, so running a compile is disabled; switch back to HEAD first.",
+      "Switch to HEAD to run a compile or resume paused jobs.",
 
     "process.locate.searching": "Paging forward to find job {job}…",
     "process.locate.notFound":
@@ -122,7 +154,7 @@ export const process = defineMessages({
     "process.waiting.line": "{count} job{count||s} waiting",
     "process.waiting.reason": "{reason} ×{count}",
     "process.waiting.reasonNext": "{reason} ×{count} (next {time})",
-    "process.row.waiting": "waiting",
+    "process.row.waiting": "Waiting to retry",
 
     "process.paused.line": "{count} job{count||s} paused",
     "process.paused.reason": "{reason} ×{count}",

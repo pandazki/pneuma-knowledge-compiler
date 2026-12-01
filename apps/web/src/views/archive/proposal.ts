@@ -120,6 +120,20 @@ export function toggleItem(
   return { kind: "override", overrides: out };
 }
 
+/** Carry only explicit exclusions of refs the new plan still knows about. */
+export function carryExclusions(
+  items: readonly ArchiveProposalItem[],
+  previous: ItemOverrides,
+  reinclude?: string,
+): ItemOverrides {
+  const exclusions: ItemOverrides = {};
+  for (const item of items) {
+    const key = itemKey(item.kind, item.ref);
+    if (key !== reinclude && previous[key] === false) exclusions[key] = false;
+  }
+  return exclusions;
+}
+
 /** The seeds of the next plan: the ones this proposal already had, plus this item. */
 export function withSeed(
   seeds: ArchiveProposalSeeds,

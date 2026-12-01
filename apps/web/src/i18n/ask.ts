@@ -11,9 +11,9 @@ import { defineMessages } from "./define";
  */
 export const ask = defineMessages({
   zh: {
-    "ask.title": "问答 Ask",
+    "ask.title": "专题简报",
     "ask.description":
-      "把一批断言（claim）冻结成 briefing 知识包，再对它连续提问——每轮答案都带引用脚注与 token 账。",
+      "围绕一个主题或一组来源建立简报，随时回来对同一份资料追问。",
     "ask.descriptionShort": "构建 briefing，然后连续提问。",
 
     "ask.noUser.title": "未选择用户",
@@ -21,11 +21,12 @@ export const ask = defineMessages({
 
     "ask.blank": "（空）",
 
-    "ask.build.title": "构建 briefing",
-    "ask.build.queryLabel": "scope.query（检索范围）",
-    "ask.build.queryPlaceholder": "可选：一句检索意图",
-    "ask.build.queryHint": "query 与来源多选至少填一项。",
-    "ask.build.sourcesLabel": "scope.source_ids（锚定原始来源）",
+    "ask.build.missingCommit": "此冻结快照没有正本版本。选择其他快照或 HEAD 后即可构建。",
+    "ask.build.title": "新建简报",
+    "ask.build.queryLabel": "你想研究什么？",
+    "ask.build.queryPlaceholder": "例如：第二轮试点的交付条件",
+    "ask.build.queryHint": "填写主题或选择一组来源。",
+    "ask.build.sourcesLabel": "选择来源",
     "ask.build.selectedLabel": "已选",
     "ask.build.matchLabel": "当前结果",
     "ask.build.searchAria": "搜索来源",
@@ -42,16 +43,16 @@ export const ask = defineMessages({
     "ask.build.noMatch": "当前筛选没有匹配来源；可清空搜索或切换来源类型。",
     "ask.build.noSources": "（无来源——可只靠 query 构建；或先去「导入 Ingest」入库来源）",
     "ask.build.sourceNoun": "条 source",
-    "ask.build.budgetLabel": "budget_chars（字符预算）",
+    "ask.build.budgetLabel": "字符上限",
     "ask.build.snapshotLabel": "快照：",
     "ask.build.snapshotReadOnly": "（历史只读）",
     "ask.build.snapshotHead": "当前 HEAD",
     "ask.build.error": "构建失败",
-    "ask.build.action": "构建 briefing",
+    "ask.build.action": "生成简报",
 
-    "ask.history.title": "历史 briefing",
+    "ask.history.title": "我的简报",
     "ask.history.error": "历史拉取失败",
-    "ask.history.empty": "还没有构建过 briefing。",
+    "ask.history.empty": "还没有简报。新建一份，用主题或已有资料确定范围。",
     "ask.history.noTime": "（无时间）",
     "ask.history.chars": "{count} 字",
     "ask.history.hint": "选中一条即可在它的知识包上继续提问。",
@@ -75,20 +76,25 @@ export const ask = defineMessages({
     "ask.current.chars": "字符",
 
     "ask.thread.title": "连续问答",
-    "ask.thread.emptyTitle": "还没有提问",
-    "ask.thread.emptyDescription":
-      "在下方输入问题——briefing 问法复用冻结的知识包，每轮答案都带引用脚注。",
+    "ask.thread.answering": "正在查阅 briefing…",
+    "ask.thread.keyboard": "Enter 提问，Shift+Enter 换行",
+    "ask.thread.runDetails": "运行详情",
     "ask.thread.noCitations": "本轮没有返回 source 引用；答案可阅读，但尚未完成证据绑定。",
     "ask.thread.verbatim": "verbatim_fetches（{count}）",
     "ask.thread.error": "提问失败",
     "ask.thread.placeholder": "对当前 briefing 提问",
     "ask.thread.aria": "提问",
     "ask.thread.action": "提问",
+    "ask.shelf.untitled": "简报 · {id}",
+    "ask.shelf.back": "返回我的简报",
+    "ask.shelf.size": "简报长度",
+    "ask.shelf.record": "简报编号",
+    "ask.shelf.claims": "断言",
   },
   en: {
-    "ask.title": "Ask",
+    "ask.title": "Briefings",
     "ask.description":
-      "Freeze a set of claims into a briefing, then keep questioning it — every answer carries citation footnotes and a token ledger.",
+      "Gather a topic or a set of sources into a briefing, then return to ask questions of those sources.",
     "ask.descriptionShort": "Build a briefing, then keep asking.",
 
     "ask.noUser.title": "No user selected",
@@ -97,11 +103,12 @@ export const ask = defineMessages({
 
     "ask.blank": "(empty)",
 
-    "ask.build.title": "Build a briefing",
-    "ask.build.queryLabel": "scope.query (retrieval scope)",
-    "ask.build.queryPlaceholder": "Optional: one line of search intent",
-    "ask.build.queryHint": "Give a query, pick sources, or both — at least one.",
-    "ask.build.sourcesLabel": "scope.source_ids (anchored to raw sources)",
+    "ask.build.missingCommit": "This snapshot has no canonical revision. Select another snapshot or HEAD to build a briefing.",
+    "ask.build.title": "New briefing",
+    "ask.build.queryLabel": "What are you researching?",
+    "ask.build.queryPlaceholder": "For example, delivery criteria for the second pilot",
+    "ask.build.queryHint": "Enter a topic or select sources.",
+    "ask.build.sourcesLabel": "Choose sources",
     "ask.build.selectedLabel": "Selected",
     "ask.build.matchLabel": "found",
     "ask.build.searchAria": "Search sources",
@@ -120,16 +127,16 @@ export const ask = defineMessages({
     "ask.build.noSources":
       "(no sources — a query alone is enough to build, or file a source through Ingest first)",
     "ask.build.sourceNoun": "sources",
-    "ask.build.budgetLabel": "budget_chars (character budget)",
+    "ask.build.budgetLabel": "Character limit",
     "ask.build.snapshotLabel": "Snapshot: ",
     "ask.build.snapshotReadOnly": " (historical, read-only)",
     "ask.build.snapshotHead": "current HEAD",
     "ask.build.error": "Build failed",
     "ask.build.action": "Build briefing",
 
-    "ask.history.title": "Past briefings",
+    "ask.history.title": "Your briefings",
     "ask.history.error": "Could not load the history",
-    "ask.history.empty": "No briefing built yet.",
+    "ask.history.empty": "No briefings yet. Create one from a topic or selected sources.",
     "ask.history.noTime": "(no timestamp)",
     "ask.history.chars": "{count} char{count||s}",
     "ask.history.hint": "Pick one to carry on asking against its knowledge pack.",
@@ -154,9 +161,9 @@ export const ask = defineMessages({
     "ask.current.chars": "characters",
 
     "ask.thread.title": "Ongoing questions",
-    "ask.thread.emptyTitle": "No questions yet",
-    "ask.thread.emptyDescription":
-      "Type a question below — the briefing lane reuses the frozen knowledge pack, and every answer carries citation footnotes.",
+    "ask.thread.answering": "Reading the briefing…",
+    "ask.thread.keyboard": "Enter to ask · Shift+Enter for a new line",
+    "ask.thread.runDetails": "Run details",
     "ask.thread.noCitations":
       "This round returned no source citations; the answer is readable, but its evidence is not yet bound.",
     "ask.thread.verbatim": "verbatim_fetches ({count})",
@@ -164,5 +171,10 @@ export const ask = defineMessages({
     "ask.thread.placeholder": "Ask the current briefing",
     "ask.thread.aria": "Question",
     "ask.thread.action": "Ask",
+    "ask.shelf.untitled": "Briefing · {id}",
+    "ask.shelf.back": "Back to briefings",
+    "ask.shelf.size": "Briefing length",
+    "ask.shelf.record": "Briefing ID",
+    "ask.shelf.claims": "Claims",
   },
 });

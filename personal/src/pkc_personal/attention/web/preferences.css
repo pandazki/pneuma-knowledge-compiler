@@ -1,0 +1,552 @@
+.fold-settings {
+  --settings-gutter: 28px;
+  --settings-wash: color-mix(in srgb, var(--accent-soft) 64%, var(--surface));
+  --settings-error: light-dark(#9c3227, #f2a390);
+  position: fixed;
+  width: min(840px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 65px light-dark(#39291f42, #0b0806b3);
+  text-align: start;
+  line-height: 1.4;
+}
+
+.fold-settings[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  animation: fold-settings-in 150ms ease-out both;
+}
+
+.fold-settings::backdrop {
+  background: light-dark(#35271c66, #0c0908a8);
+}
+
+body:has(.fold-settings[open]) {
+  overflow: hidden;
+}
+
+@keyframes fold-settings-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.fold-settings [hidden] {
+  display: none !important;
+}
+
+.fold-settings :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.fold-settings button {
+  appearance: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+}
+
+.fold-settings-header,
+.fold-settings-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-inline: var(--settings-gutter);
+}
+
+.fold-settings-header {
+  align-items: flex-start;
+  padding-block: 24px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.fold-settings-header h2,
+.fold-settings-content h3 {
+  margin: 0;
+  font-family: var(--display-font, Georgia, serif);
+  font-weight: 400;
+  line-height: 1.08;
+}
+
+.fold-settings-header h2 {
+  font-size: 42px;
+  letter-spacing: -.03em;
+}
+
+.fold-settings-header p,
+.fold-settings-intro,
+.fold-settings-copy p,
+.fold-settings-footer p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.fold-settings-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-inline-end: -8px;
+  padding: 0;
+}
+
+.fold-settings-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.fold-settings button:hover:not(:disabled) {
+  background: var(--settings-wash);
+  color: var(--ink);
+}
+
+.fold-settings-content {
+  display: grid;
+  grid-template-columns: minmax(242px, .68fr) minmax(0, 1.32fr);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+}
+
+.fold-settings-content h3 {
+  font-size: 25px;
+  letter-spacing: -.02em;
+}
+
+.fold-settings-gallery,
+.fold-settings-form {
+  min-width: 0;
+  padding: 24px var(--settings-gutter) 20px;
+}
+
+.fold-settings-gallery {
+  border-inline-end: 1px solid var(--line);
+}
+
+.fold-settings-options {
+  display: grid;
+  margin-top: 15px;
+}
+
+.fold-settings-options button {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 15px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.fold-settings-options button:first-child {
+  border-top: 1px solid var(--line);
+}
+
+.fold-settings-options button[aria-checked="true"] {
+  background: var(--settings-wash);
+}
+
+.fold-settings-view-icon,
+.fold-settings-view-check {
+  display: grid;
+  place-items: center;
+}
+
+.fold-settings-view-icon {
+  color: var(--muted);
+}
+
+.fold-settings-view-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.fold-settings-view-check {
+  visibility: hidden;
+}
+
+.fold-settings-view-check svg {
+  width: 16px;
+  height: 16px;
+}
+
+[aria-checked="true"] > :is(.fold-settings-view-icon, .fold-settings-view-check) {
+  color: var(--accent);
+  visibility: visible;
+}
+
+.fold-settings-view-copy {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.fold-settings-view-copy strong,
+.fold-settings-copy label,
+.fold-settings-copy > span,
+.fold-settings-custom > label {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.fold-settings-view-copy > span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.fold-settings-rules {
+  margin-top: 9px;
+}
+
+.fold-settings-row,
+.fold-settings-custom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(178px, 40%);
+  align-items: center;
+  gap: 16px;
+  padding-block: 11px;
+}
+
+.fold-settings-row + .fold-settings-row,
+.fold-settings-lookback,
+.fold-settings-lookback + .fold-settings-row {
+  border-top: 1px solid var(--line);
+}
+
+.fold-settings-custom {
+  padding-block: 8px 0;
+}
+
+.fold-settings-lookback {
+  padding-block: 12px;
+}
+
+.fold-settings .fold-settings-switch {
+  position: relative;
+  display: grid;
+  justify-self: end;
+  place-items: center;
+  width: 48px;
+  height: 44px;
+  padding: 0;
+}
+
+.fold-settings-switch > span {
+  position: relative;
+  display: block;
+  width: 38px;
+  height: 21px;
+  border: 1px solid var(--muted);
+  border-radius: 20px;
+  background: var(--surface);
+}
+
+.fold-settings-switch > span::after {
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 13px;
+  height: 13px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: var(--muted);
+  color: var(--muted);
+  content: "";
+  transition: transform 140ms ease-out;
+}
+
+.fold-settings-switch[aria-checked="true"] > span {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.fold-settings-switch[aria-checked="true"] > span::after {
+  transform: translateX(15px);
+  background: var(--on-accent);
+  color: var(--on-accent);
+}
+
+.fold-settings-segments {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(54px, 1.5fr);
+  border-bottom: 1px solid var(--line);
+  margin-top: 7px;
+}
+
+.fold-settings-segments button {
+  min-width: 0;
+  min-height: 38px;
+  padding: 4px 2px 1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 13px;
+  text-align: center;
+}
+
+.fold-settings-segments [data-horizon="custom"] {
+  font-family: inherit;
+}
+
+.fold-settings-segments button[aria-checked="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.fold-settings-number {
+  min-width: 0;
+}
+
+.fold-settings-stepper {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 30px;
+  min-height: 38px;
+  border-bottom: 1px solid var(--line);
+}
+
+.fold-settings-stepper:focus-within {
+  border-bottom-color: var(--accent);
+}
+
+.fold-settings-stepper:has([aria-invalid="true"]) {
+  border-bottom-color: var(--settings-error);
+}
+
+.fold-settings-stepper button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--muted);
+}
+
+.fold-settings-stepper button svg {
+  width: 17px;
+  height: 17px;
+}
+
+.fold-settings-unit {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 3px;
+}
+
+.fold-settings-unit > span {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.fold-settings-unit input {
+  appearance: none;
+  min-width: 0;
+  width: 100%;
+  align-self: stretch;
+  padding: 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  caret-color: var(--accent);
+  color: var(--ink);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.fold-settings-error {
+  margin: 4px 0 0;
+  color: var(--settings-error);
+  font-size: 12px;
+}
+
+.fold-settings-footer {
+  align-items: center;
+  padding-block: 11px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.fold-settings-footer p {
+  margin: 0;
+}
+
+.fold-settings-actions {
+  display: flex;
+  flex: none;
+  gap: 7px;
+}
+
+.fold-settings-actions button {
+  min-height: 42px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.fold-settings-actions .fold-settings-save {
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.fold-settings .fold-settings-save:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 92%, var(--ink));
+  color: var(--on-accent);
+}
+
+.fold-settings .fold-settings-save:focus-visible {
+  outline-color: var(--on-accent);
+  outline-offset: -4px;
+}
+
+.fold-settings button:disabled,
+.fold-settings input:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+@media (max-width: 720px) {
+  .fold-settings {
+    --settings-gutter: 16px;
+    width: calc(100% - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+
+  .fold-settings-header {
+    padding-block: 16px 13px;
+  }
+
+  .fold-settings-header h2 {
+    font-size: 34px;
+  }
+
+  .fold-settings-content {
+    display: block;
+  }
+
+  .fold-settings-content h3 {
+    font-size: 23px;
+  }
+
+  .fold-settings-gallery,
+  .fold-settings-form {
+    padding-block: 16px;
+  }
+
+  .fold-settings-gallery {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .fold-settings-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 10px;
+    margin-top: 10px;
+  }
+
+  .fold-settings-options button {
+    grid-template-columns: 19px minmax(0, 1fr) 12px;
+    gap: 6px;
+    min-height: 43px;
+    padding: 4px;
+  }
+
+  .fold-settings-options button:nth-child(2) {
+    border-top: 1px solid var(--line);
+  }
+
+  .fold-settings-view-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .fold-settings-view-check svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .fold-settings-view-copy > span {
+    display: none;
+  }
+
+  .fold-settings-row,
+  .fold-settings-custom {
+    grid-template-columns: minmax(0, 1fr) clamp(152px, 44%, 200px);
+    gap: 10px;
+  }
+
+  .fold-settings-row:has(.fold-settings-switch) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .fold-settings-segments button,
+  .fold-settings-stepper {
+    min-height: 44px;
+  }
+
+  .fold-settings-unit {
+    display: grid;
+    align-content: center;
+    gap: 0;
+    text-align: center;
+  }
+
+  .fold-settings-unit input {
+    padding: 0;
+    font-family: inherit;
+    font-size: 16px;
+    line-height: 1.3;
+  }
+
+  .fold-settings-footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px 12px;
+    padding-block: 8px;
+  }
+
+  .fold-settings-footer p {
+    flex: 1 1 95px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .fold-settings-row:has(.fold-settings-number),
+  .fold-settings-custom {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  .fold-settings-number {
+    justify-self: end;
+    width: min(100%, 185px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold-settings[open] {
+    animation: none;
+  }
+
+  .fold-settings-switch > span::after {
+    transition: none;
+  }
+}

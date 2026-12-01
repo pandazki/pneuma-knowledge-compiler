@@ -1,10 +1,6 @@
-// Fold C prototype: the drop field. A WebGL2 fragment shader shades up to 24
-// bodies on one canvas (drops of 3 shares or more, deferred bodies resting at the
-// bottom, and bodies on their way to or from the bead string); drops in the same
-// group are joined with a smooth union whose blend radius the caller animates
-// (only explicit merges ever get one), every other drop is composited on its own,
-// so unrelated drops never fuse. A Canvas2D fallback draws the same drops as shaded
-// circles and bridges. The layout solver below places drops once per state change.
+// The drop field renders up to 24 bodies on one canvas. A caller can animate
+// a smooth union for groups that are explicitly merging. Unrelated drops stay
+// separate. The Canvas2D fallback uses circles and bridges for the same layout.
 export const MAX_DROPS = 24;
 const ACCENT = [0.81, 0.29, 0.17];
 
@@ -28,7 +24,7 @@ uniform vec3 uAccent;
 out vec4 frag;
 
 // Circle, optionally stretched along its motion (area preserving).
-float sdDrop(vec2 p, vec4 a, vec4 c, out vec2 g) {
+float sdDrop(vec2 p, vec4 a, vec4 c) {
   vec2 q = p - a.xy;
   float sp = length(c.zw);
   float f = 1.0;
@@ -40,75 +36,35 @@ float sdDrop(vec2 p, vec4 a, vec4 c, out vec2 g) {
     float along = l0 > 1e-4 ? abs(dot(q / l0, dir)) : 0.0;
     f = mix(1.0 / sqrt(s), s, along);
   }
-  float l = length(q);
-  g = l > 1e-4 ? q / l : vec2(0.0, -1.0);
-  return (l - a.z) * f;
+  return (length(q) - a.z) * f;
 }
 
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uSize.y * uDpr - gl_FragCoord.y) / uDpr;
   vec4 acc = vec4(0.0);
-  vec3 L = normalize(vec3(-0.48, -0.72, 0.95));
-  vec2 Lxy = normalize(L.xy);
-  vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
   for (int gi = 0; gi < MAXD; gi++) {
     if (gi >= uGroups) break;
     int st = uGStart[gi]; int n = uGCount[gi]; float k = max(uGK[gi], 1e-3);
-    float d = 1e5; vec2 gr = vec2(0.0, -1.0); vec3 col = vec3(0.0);
-    float light = 0.0, al = 0.0, rad = 0.0;
+    float d = 1e5; vec3 col = vec3(0.0);
+    float light = 0.0, al = 0.0;
     for (int j = 0; j < MAXD; j++) {
       if (j >= n) break;
-      int i = st + j; vec2 gj;
-      float dj = sdDrop(p, uA[i], uC[i], gj);
-      if (j == 0) { d = dj; gr = gj; col = uB[i].rgb; light = uB[i].a; al = uA[i].w; rad = uA[i].z; }
+      int i = st + j;
+      float dj = sdDrop(p, uA[i], uC[i]);
+      if (j == 0) { d = dj; col = uB[i].rgb; light = uB[i].a; al = uA[i].w; }
       else {
         float h = clamp(0.5 + 0.5 * (dj - d) / k, 0.0, 1.0);
         d = mix(dj, d, h) - k * h * (1.0 - h);
-        gr = mix(gj, gr, h); col = mix(uB[i].rgb, col, h);
-        light = mix(uB[i].a, light, h); al = mix(uA[i].w, al, h); rad = mix(uA[i].z, rad, h);
+        col = mix(uB[i].rgb, col, h);
+        light = mix(uB[i].a, light, h); al = mix(uA[i].w, al, h);
       }
     }
-    if (d > 46.0 || al < 0.002) continue;
-    float lg = length(gr); gr = lg > 1e-4 ? gr / lg : vec2(0.0, -1.0);
-    float outside = smoothstep(-1.0, 1.0, d);
-    // Contact shadow on the paper, leaning away from the light.
-    float sh = exp(-max(d, 0.0) / 9.0) * (0.45 + 0.55 * max(0.0, dot(gr, -Lxy))) * 0.085 * al * outside;
-    acc = vec4(0.0, 0.0, 0.0, sh) + acc * (1.0 - sh);
-    // Selection: the drop's own light spills a little onto the paper.
-    float halo = light * exp(-max(d, 0.0) / 16.0) * 0.42 * al * outside;
-    vec3 haloC = clamp(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.5) * 1.05, 0.0, 1.0);
-    acc = vec4(haloC * halo, halo) + acc * (1.0 - halo);
-    float cov = smoothstep(0.75, -0.75, d) * al;
-    if (cov > 0.001) {
-      float t = max(-d, 0.0);
-      float w = clamp(rad * 0.42, 6.0, 26.0);
-      float u = clamp(t / w, 0.0, 1.0);
-      float one = 1.0 - u;
-      float slope = min(one / sqrt(max(1.0 - one * one, 0.015)), 6.0);
-      vec3 N = normalize(vec3(gr * slope, 1.0));
-      float diff = dot(N, L);
-      float fres = pow(1.0 - N.z, 1.4);
-      vec3 c = col;
-      // Thickness: the rim reads deeper and a touch more saturated.
-      c = mix(c, c * c * 0.9, 0.5 * fres);
-      c *= 0.97 + 0.06 * diff;
-      // The body is thick in the middle, light passes through it softly.
-      c = mix(c, vec3(1.0), 0.09 * smoothstep(0.0, 1.0, u));
-      // Transmitted light gathers on the inner edge away from the light.
-      float far = max(0.0, dot(gr, -Lxy));
-      float caus = exp(-t / 5.5) * far * smoothstep(0.0, 2.5, t);
-      c = mix(c, vec3(1.0), (0.42 + 0.25 * light) * caus);
-      // Selected: lit from inside, not outlined. The core glows brighter and
-      // a little more saturated, the way light seen through gel does.
-      float inner = smoothstep(0.0, 1.0, u);
-      float luma = dot(c, vec3(0.3, 0.59, 0.11));
-      vec3 lit = clamp(mix(vec3(luma), c, 1.28) * 1.11 + 0.035, 0.0, 1.0);
-      c = mix(c, lit, light * (0.3 + 0.7 * inner));
-      float nh = max(dot(N, H), 0.0);
-      c += pow(nh, 90.0) * 0.42 + pow(nh, 16.0) * 0.035;
-      float a = cov * 0.96;
-      acc = vec4(c * a, a) + acc * (1.0 - a);
-    }
+    float coverage = (1.0 - smoothstep(-0.75, 0.75, d)) * al;
+    float edge = 1.0 - smoothstep(0.45, 1.25, abs(d + 0.7));
+    float inset = 1.0 - smoothstep(0.15, 0.85, abs(d + 4.5));
+    float ink = mix(0.14 + 0.16 * light, 0.91, max(edge, inset * 0.42));
+    float a = coverage * ink;
+    acc = vec4(col * a, a) + acc * (1.0 - a);
     // Registered-ask rings sit just outside each member drop.
     for (int j = 0; j < MAXD; j++) {
       if (j >= n) break;
@@ -117,11 +73,11 @@ void main() {
       if (ring < 0.002) continue;
       vec2 q = p - uA[i].xy; float R = uA[i].z + 6.0;
       float dr = abs(length(q) - R) - 0.8;
-      float ra = smoothstep(0.75, -0.75, dr) * ring;
+      float ra = (1.0 - smoothstep(-0.75, 0.75, dr)) * ring;
       if (uC[i].y > 0.5) {
         float seg = max(8.0, floor(6.2831853 * R / 7.0));
         float ph = fract((atan(q.y, q.x) / 6.2831853) * seg);
-        ra *= smoothstep(0.02, 0.1, ph) * smoothstep(0.62, 0.54, ph);
+        ra *= smoothstep(0.02, 0.1, ph) * (1.0 - smoothstep(0.54, 0.62, ph));
       }
       acc = vec4(uAccent * ra, ra) + acc * (1.0 - ra);
     }
@@ -186,9 +142,9 @@ export function createRenderer(canvas) {
       };
     }
   }
-  // ---------- Canvas2D fallback: same drops, simpler light ----------
+  // ---------- Canvas2D fallback ----------
   const ctx = canvas.getContext('2d');
-  const rgb = (c, a = 1, lift = 0) => `rgba(${c.map(v => Math.round(255 * Math.min(1, v + (1 - v) * lift))).join(',')},${a})`;
+  const rgb = (c, a = 1) => `rgba(${c.map(v => Math.round(255 * v)).join(',')},${a})`;
   return {
     kind: '2d',
     resize(w, h, dpr) { Object.assign(size, { w, h, dpr }); canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); },
@@ -205,10 +161,14 @@ export function createRenderer(canvas) {
         }
         for (const d of ms) {
           const a = d.alpha ?? 1;
-          ctx.save(); ctx.shadowColor = 'rgba(20,30,30,.12)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
-          const grad = ctx.createRadialGradient(d.x - d.r * .3, d.y - d.r * .35, d.r * .1, d.x, d.y, d.r);
-          grad.addColorStop(0, rgb(d.color, a, .25 + (d.light || 0) * .3)); grad.addColorStop(.75, rgb(d.color, a, (d.light || 0) * .2)); grad.addColorStop(1, rgb(d.color.map(v => v * v * .95), a));
-          ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+          ctx.fillStyle = rgb(d.color, a * (.14 + .16 * (d.light || 0)));
+          ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = rgb(d.color, a * .91); ctx.lineWidth = 1.3;
+          ctx.stroke();
+          if (d.r > 5) {
+            ctx.strokeStyle = rgb(d.color, a * .42); ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.arc(d.x, d.y, d.r - 4.5, 0, Math.PI * 2); ctx.stroke();
+          }
           if (d.ring > .01) {
             ctx.strokeStyle = rgb(ACCENT, d.ring * a); ctx.lineWidth = 1.6; ctx.setLineDash(d.dashed ? [4, 3] : []);
             ctx.beginPath(); ctx.arc(d.x, d.y, d.r + 6, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);

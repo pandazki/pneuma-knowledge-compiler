@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Database, FileText } from "lucide-react";
+import { ChevronRight, Database, FileText, TriangleAlert } from "lucide-react";
 import {
   ApiError,
   confirmArchiveProposal,
@@ -15,7 +15,6 @@ import { useApp } from "@/lib/store";
 import { useT } from "@/lib/useT";
 import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
-import { Callout } from "@/ui/Callout";
 import { Checkbox } from "@/ui/Checkbox";
 import { Dialog } from "@/ui/Dialog";
 import { ErrorState } from "@/ui/ErrorState";
@@ -23,6 +22,7 @@ import { Mono } from "@/ui/Mono";
 import { SkeletonText } from "@/ui/Skeleton";
 import { TextArea } from "@/ui/TextArea";
 import {
+  carryExclusions,
   confirmErrorMessage,
   confirmSelection,
   groupItems,
@@ -43,52 +43,13 @@ import {
   type ItemOverrides,
 } from "./proposal";
 
-/**
- * The archive's one interactive surface: propose, read what follows, confirm.
- *
- * It opens by ASKING — a `POST /archive/proposals` that moves nothing and answers with the
- * whole closure — because knowledge hangs together and the owner's seed is never the whole
- * set. The three groups below (`views/archive/proposal.ts` computes them) are the point of
- * the dialog: what you named, what goes with it, and what stays and why. That last group is
- * usually the useful one.
- *
- * Two behaviours are mechanical rather than cosmetic:
- *
- * - Ticking a row the plan left unselected RE-PLANS with that row as another seed, so every
- *   item on screen is a computation the reason column can explain. Unticking narrows the
- *   confirm instead, which is exactly what the `items` override is for.
- * - A confirm whose canonical HEAD has moved is refused `stale`, and the answer offered here
- *   is "re-plan", never "force": the set on screen was computed against a library that no
- *   longer exists, so overriding it would move something the owner never saw.
- *
- * Beside each selected document is a preview of the RECORD the archive will leave standing
- * at its live path — the definition, the facts, and the reason it will quote: the note as it
- * is being typed. It is shown before the confirm rather than after because "what will be
- * here afterwards" is the half of this decision the item list alone never states, and
- * because the record is live knowledge: the owner is writing a page, not only moving one.
- *
- * THE REASON IS ALWAYS THE OWNER'S OWN WORDS, SENT WITH THE CONFIRM, and this dialog is
- * where that rule is paid for. The archive keeps the reason as an `owner-dialogue/v1` source
- * — L0 labelled as the owner SPEAKING — so the framework composes none on their behalf and
- * the service refuses a confirm carrying neither a note nor a `statement_ref` (`422
- * note_required`). The friction that would otherwise create is answered by a SUGGESTION, not
- * by a default: the moment the plan returns, the note box is prefilled with a sentence built
- * here from the selected titles, which the owner reads, edits or replaces, and sends.
- *
- * That suggestion goes into the TEXTAREA ONLY. The plan request carries no note at all —
- * `planArchive` is called without one — because a sentence this dialog composed and handed
- * to the service would be kept on the proposal row, and a row's note one step from being
- * quoted back is exactly the default the rule forbids. Confirm stays disabled while the box
- * is empty, the record preview quotes the box and nothing else, and a re-plan leaves the box
- * exactly as it stands.
- *
- * Both requests it makes — the plan and the confirm — are per user, so both go out under the
- * guard (`lib/requestGuard.ts`) and both carry an abort signal. The parents mount this keyed
- * by `userId`, which is the other half of the same rule: a switch of library REMOUNTS the
- * dialog, so no proposal, override, note or error survives from one owner's library into the
- * next one's, and the `userId` a cancel drops against is always the one the proposal was
- * computed for.
- */
+interface PlanRequest {
+  seeds: ArchiveProposalSeeds;
+  replaces?: string;
+  reinclude?: string;
+}
+
+/** Review the computed closure before the Owner sends a reason and queues the change. */
 export function ArchiveProposalDialog({
   open,
   onOpenChange,
@@ -114,6 +75,8 @@ export function ArchiveProposalDialog({
   const [proposal, setProposal] = useState<ArchiveProposal | null>(null);
   const [planning, setPlanning] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
+  const retryPlanRef = useRef<PlanRequest | null>(null);
+  const resultNoticeRef = useRef<HTMLDivElement>(null);
   const [overrides, setOverrides] = useState<ItemOverrides>({});
   const [note, setNote] = useState("");
   // Whether the box has been filled once — by this dialog's suggestion, when the first plan
@@ -141,7 +104,7 @@ export function ArchiveProposalDialog({
   const confirmAbortRef = useRef<AbortController | null>(null);
 
   const i18n = useMemo(() => ({ t }), [t]);
-  // Same reason as `noteEditedRef`: `plan` writes the suggested note, so it needs the
+  // `plan` writes the suggested note, so it needs the
   // dictionary without taking it as a dependency — a locale switch must repaint the dialog,
   // never re-compute the proposal the owner is reading.
   const i18nRef = useRef(i18n);
@@ -154,10 +117,11 @@ export function ArchiveProposalDialog({
    */
   const plan = useCallback(
     async (
-      next: ArchiveProposalSeeds,
-      previousId?: string,
+      request: PlanRequest,
       signal?: AbortSignal,
     ) => {
+      retryPlanRef.current = request;
+      const { seeds: next, replaces, reinclude } = request;
       const token = guard.next();
       setPlanning(true);
       setPlanError(null);
@@ -171,10 +135,10 @@ export function ArchiveProposalDialog({
           { action, documents: next.documents, sources: next.sources, directories: directory ? [directory] : [] },
           signal,
         );
-        if (previousId && previousId !== computed.proposal_id) {
+        if (replaces && replaces !== computed.proposal_id) {
           // Best effort: a proposal nobody confirms is a kept record either way, and failing
           // to close it must not fail the plan the owner is looking at.
-          void dropArchiveProposal(userId, previousId).catch(() => undefined);
+          void dropArchiveProposal(userId, replaces).catch(() => undefined);
         }
         if (!guard.isCurrent(token)) {
           // The question moved on while this one was computing. Nothing of it reaches the
@@ -183,7 +147,7 @@ export function ArchiveProposalDialog({
           return null;
         }
         setProposal(computed);
-        setOverrides({});
+        setOverrides(previous => carryExclusions(computed.items, previous, reinclude));
         // PREFILL, ONCE, the moment the first plan returns. The suggestion is built here
         // rather than asked for, from the titles this plan actually selected — so the owner
         // reads a sentence about what is really moving, edits it if they want to, and sends
@@ -215,6 +179,7 @@ export function ArchiveProposalDialog({
   useEffect(() => {
     if (!open) {
       setProposal(null);
+      retryPlanRef.current = null;
       setOverrides({});
       setNote("");
       notePrefilledRef.current = false;
@@ -227,7 +192,7 @@ export function ArchiveProposalDialog({
     // Just the seeds. The note box is filled from the ANSWER — the titles the closure
     // actually selected — and never from this request, which carries no reason because it
     // decides nothing.
-    void plan(seeds, undefined, controller.signal);
+    void plan({ seeds }, controller.signal);
     // Closing, unmounting or switching library retires the plan as well as aborting it: an
     // abort comes back as a rejection, and a rejection that can still write state is not a
     // guard.
@@ -252,35 +217,43 @@ export function ArchiveProposalDialog({
   // words, and the service refuses anything else (`note_required`). Disabled rather than
   // refused on the wire, so the rule is visible where it is broken.
   const missingNote = noteRequired(note);
+  const selectionLocked = planning || confirming || outOfDate || Boolean(planError);
+  const canConfirm = proposal?.status === "proposed" && !selectionLocked && counts.total > 0 && !missingNote;
+  const records = items.flatMap((item) =>
+    isSelected(item, overrides) && item.kind === "document" && item.record
+      ? [{ ref: item.ref, record: item.record }] : [],
+  );
+
+  useEffect(() => {
+    if (!outOfDate && !planError && !confirmError) return;
+    const notice = resultNoticeRef.current;
+    notice?.scrollIntoView({ block: "nearest" });
+    notice?.focus({ preventScroll: true });
+  }, [outOfDate, planError, confirmError]);
 
   const onToggle = (item: ArchiveProposalItem, next: boolean) => {
-    if (!proposal) return;
+    if (!proposal || selectionLocked || confirmAbortRef.current) return;
     const outcome = toggleItem(proposal, overrides, item, next);
     if (outcome.kind === "override") setOverrides(outcome.overrides);
-    else void plan(outcome.seeds, proposal.proposal_id);
+    else void plan({
+      seeds: outcome.seeds,
+      replaces: proposal.proposal_id,
+      reinclude: itemKey(item.kind, item.ref),
+    });
   };
 
-  /**
-   * Cancel closes the plan as well as the dialog: an unconfirmed proposal is `dropped`.
-   *
-   * The drop names `userId` and `proposal.proposal_id` together, and those two always agree:
-   * the dialog is keyed by `userId` at the parents, so a proposal computed for a previous
-   * owner is unmounted with the component rather than left in state for this line to drop
-   * against the current owner's library. A confirm still on the wire is retired here too —
-   * cancelling means the answer to it must not reopen or repaint what it just closed.
-   */
   const close = () => {
-    confirmAbortRef.current?.abort();
-    confirmAbortRef.current = null;
+    // A submitted decision may already be queued. Dismissal is available after it settles.
+    if (confirmAbortRef.current) return;
     guard.invalidate();
-    if (proposal && proposal.status === "proposed") {
+    if (proposal && (proposal.status === "proposed" || proposal.status === "stale")) {
       void dropArchiveProposal(userId, proposal.proposal_id).catch(() => undefined);
     }
     onOpenChange(false);
   };
 
   async function onConfirm() {
-    if (!proposal) return;
+    if (!proposal || !canConfirm || confirmAbortRef.current) return;
     // The confirm takes a token like every other per-user request here: what comes back is
     // allowed to write only while it is still the answer to the question on screen.
     const token = guard.next();
@@ -349,21 +322,24 @@ export function ArchiveProposalDialog({
           ? "archive.dialog.unarchive.description"
           : "archive.dialog.archive.description",
       )}
-      contentClassName="max-w-2xl"
+      dismissible={!confirming}
+      contentClassName="max-w-4xl max-md:max-h-[92dvh] max-sm:w-[calc(100vw-16px)]"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
-          <p className="text-12 text-ink-2">{summaryMessage(action, counts, i18n)}</p>
+          <p aria-live="polite" className="min-w-0 text-13 text-ink-2">
+            {confirming ? t("archive.confirm.pending")
+              : planning ? t("archive.dialog.planning")
+              : summaryMessage(action, counts, i18n)}
+          </p>
           <div className="flex shrink-0 items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={close}>
+            <Button variant="ghost" size="sm" disabled={confirming} onClick={close}>
               {t("archive.cancel")}
             </Button>
             <Button
               variant="primary"
               size="sm"
               loading={confirming}
-              disabled={
-                !proposal || planning || outOfDate || counts.total === 0 || missingNote
-              }
+              disabled={!canConfirm}
               onClick={() => void onConfirm()}
             >
               {t(
@@ -374,132 +350,149 @@ export function ArchiveProposalDialog({
         </div>
       }
     >
-      <div className="flex flex-col gap-4">
-        {planning && <SkeletonText lines={6} />}
+      <div className="space-y-4">
+        {planning && !proposal && <SkeletonText lines={6} />}
         {!planning && planError && (
-          <ErrorState
-            title={t("archive.dialog.planFailed")}
-            error={planError}
-            onRetry={() => void plan(seeds)}
-          />
+          <div ref={resultNoticeRef} tabIndex={-1}>
+            <ErrorState
+              title={t("archive.dialog.planFailed")}
+              error={planError}
+              onRetry={() => {
+                if (retryPlanRef.current) void plan(retryPlanRef.current);
+              }}
+            />
+          </div>
         )}
-
-        {!planning && proposal && !planError && (
-          <>
-            <ItemGroup
-              title={t("archive.group.seeds")}
-              items={groups.seeds}
-              overrides={overrides}
-              onToggle={onToggle}
-              note={note}
-            />
-            <ItemGroup
-              title={t(
-                action === "unarchive"
-                  ? "archive.group.cascade.unarchive"
-                  : "archive.group.cascade.archive",
-              )}
-              items={groups.cascade}
-              overrides={overrides}
-              onToggle={onToggle}
-              note={note}
-              emptyText={t("archive.group.empty")}
-            />
-            {groups.related.length > 0 && (
-              <ItemGroup
-                title={t("archive.group.related")}
-                caption={t("archive.group.related.note")}
-                items={groups.related}
-                overrides={overrides}
-                onToggle={onToggle}
-                note={note}
-              />
-            )}
-
+        {outOfDate && !planning && !planError && (
+          <div ref={resultNoticeRef} tabIndex={-1} role="alert"
+            className="grid items-start gap-x-4 gap-y-3 rounded-2 border border-warn bg-warn-soft p-3 sm:grid-cols-[minmax(0,1fr)_auto]">
             <div>
-              <TextArea
-                label={t("archive.note.label")}
-                placeholder={t(
-                  action === "unarchive"
-                    ? "archive.note.placeholder.unarchive"
-                    : "archive.note.placeholder.archive",
-                )}
-                value={note}
-                rows={2}
-                onChange={(e) => setNote(e.target.value)}
-              />
-              {missingNote && (
-                <p className="mt-1 text-12 text-ink-3">{t("archive.note.required")}</p>
-              )}
+              <p className="flex items-center gap-2 text-14 font-medium text-ink">
+                <TriangleAlert size={15} aria-hidden className="shrink-0 text-warn" />
+                {t("archive.stale.title")}
+              </p>
+              <p className="mt-1 max-w-prose text-13 text-ink-2">{t("archive.stale.body")}</p>
             </div>
-
-            <p className="flex flex-wrap items-baseline gap-x-2 text-12 text-ink-3">
-              <span>{t("archive.plan.libraryRef")}</span>
-              <Mono className="break-all text-12">{proposal.library_ref}</Mono>
-            </p>
-          </>
-        )}
-
-        {outOfDate && !planning && (
-          <Callout tone="warn" title={t("archive.stale.title")}>
-            <p className="text-13 text-ink-2">{t("archive.stale.body")}</p>
-            <p className="mt-2">
-              <Button
-                size="sm"
-                onClick={() => void plan(proposal?.seeds ?? seeds, proposal?.proposal_id)}
-              >
-                {t("archive.stale.replan")}
-              </Button>
-            </p>
-          </Callout>
+            <Button size="sm" className="justify-self-start"
+              onClick={() => void plan({ seeds: proposal?.seeds ?? seeds, replaces: proposal?.proposal_id })}>
+              {t("archive.stale.replan")}
+            </Button>
+          </div>
         )}
         {confirmError && (
-          <Callout tone="danger" title={t("archive.confirmFailed")}>
-            <Mono className="text-12 break-all">{confirmError}</Mono>
-          </Callout>
+          <div ref={resultNoticeRef} tabIndex={-1} role="alert"
+            className="rounded-2 border border-danger bg-surface p-3">
+            <p className="text-14 font-medium text-danger">{t("archive.confirmFailed")}</p>
+            <p className="mt-1 break-words text-13 text-ink-2">{confirmError}</p>
+          </div>
+        )}
+
+        {proposal && (
+          <>
+            <div className="grid gap-5 md:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
+              <div className="min-w-0 space-y-4" aria-busy={planning || undefined}>
+                <ItemGroup
+                  title={t("archive.group.seeds")}
+                  items={groups.seeds}
+                  overrides={overrides}
+                  disabled={selectionLocked}
+                  onToggle={onToggle}
+                />
+                <ItemGroup
+                  title={t(
+                    action === "unarchive"
+                      ? "archive.group.cascade.unarchive"
+                      : "archive.group.cascade.archive",
+                  )}
+                  items={groups.cascade}
+                  overrides={overrides}
+                  disabled={selectionLocked}
+                  onToggle={onToggle}
+                  emptyText={t("archive.group.empty")}
+                />
+                <ItemGroup
+                  title={t("archive.group.related")}
+                  caption={t("archive.group.related.note")}
+                  items={groups.related}
+                  overrides={overrides}
+                  disabled={selectionLocked}
+                  onToggle={onToggle}
+                />
+              </div>
+              <div className="min-w-0 space-y-4 border-t border-line pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-5">
+                <TextArea
+                  label={t(action === "unarchive" ? "archive.note.unarchive" : "archive.note.archive")}
+                  hint={missingNote ? t("archive.note.required")
+                    : action === "archive" && records.length > 0 ? t("archive.note.quote") : undefined}
+                  placeholder={t(
+                    action === "unarchive"
+                      ? "archive.note.placeholder.unarchive"
+                      : "archive.note.placeholder.archive",
+                  )}
+                  value={note}
+                  rows={3}
+                  disabled={confirming}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+                {records.length > 0 && (
+                  <section>
+                    <h3 className="border-b border-line pb-2 text-14 font-medium text-ink">
+                      {t("archive.records")}
+                    </h3>
+                    {records.map(({ ref, record }, index) => (
+                      <RecordPreview key={ref} record={record} note={note} initiallyOpen={index === 0} />
+                    ))}
+                  </section>
+                )}
+              </div>
+            </div>
+            {proposal.library_ref && (
+              <p className="flex flex-wrap items-baseline gap-x-2 border-t border-line pt-3 text-12 text-ink-2">
+                <span>{t("archive.plan.libraryRef")}</span>
+                <Mono className="break-all text-12">{proposal.library_ref}</Mono>
+              </p>
+            )}
+          </>
         )}
       </div>
     </Dialog>
   );
 }
 
-/* ------------------------------------------------------------------------ one group */
-
 function ItemGroup({
   title,
   caption,
   items,
   overrides,
+  disabled,
   onToggle,
-  note,
   emptyText,
 }: {
   title: string;
-  /** The group's own explanatory line, when it has one. */
   caption?: string;
   items: ArchiveProposalItem[];
   overrides: ItemOverrides;
+  disabled: boolean;
   onToggle: (item: ArchiveProposalItem, next: boolean) => void;
-  /** The owner's note, as typed — the record preview quotes it live. */
-  note: string;
   emptyText?: string;
 }) {
   if (items.length === 0 && !emptyText) return null;
   return (
     <section>
-      <p className="text-12 uppercase tracking-wide text-ink-3">{title}</p>
-      {caption && <p className="mt-1 text-12 text-ink-3">{caption}</p>}
+      <h3 className="text-14 font-medium text-ink">{title}</h3>
+      {caption && <p className="mt-1 text-12 text-ink-2">{caption}</p>}
       {items.length === 0 ? (
-        <p className="mt-1 text-13 text-ink-3">{emptyText}</p>
+        <p className="mt-1 text-13 text-ink-2">{emptyText}</p>
       ) : (
-        <ul className="mt-1 divide-y divide-line border-t border-line">
+        <ul className="mt-2 divide-y divide-line border-t border-line">
           {items.map((item) => (
             <ItemRow
               key={itemKey(item.kind, item.ref)}
               item={item}
               checked={isSelected(item, overrides)}
+              excluded={overrides[itemKey(item.kind, item.ref)] === false}
+              disabled={disabled}
               onToggle={onToggle}
-              note={note}
             />
           ))}
         </ul>
@@ -511,79 +504,68 @@ function ItemGroup({
 function ItemRow({
   item,
   checked,
+  excluded,
+  disabled,
   onToggle,
-  note,
 }: {
   item: ArchiveProposalItem;
   checked: boolean;
+  excluded: boolean;
+  disabled: boolean;
   onToggle: (item: ArchiveProposalItem, next: boolean) => void;
-  note: string;
 }) {
   const t = useT();
   const i18n = useMemo(() => ({ t }), [t]);
   const Icon = item.kind === "document" ? FileText : Database;
   const reason = reasonMessage(item, i18n);
-  const volumes = item.volumes ?? [];
-  /**
-   * Archiving a page does not empty its path: it leaves a short record standing there, and
-   * that record is live knowledge the glance and recall will read. So the dialog shows it
-   * before the owner confirms it — the definition, the facts, and the reason it will quote —
-   * because "what will be here afterwards" is the half of this decision the item list alone
-   * never states.
-   *
-   * Only for a SELECTED document: an unticked row leaves nothing behind, and neither does a
-   * source (its mark is a timestamp on L0, not a page).
-   */
-  const record = checked && item.kind === "document" ? item.record ?? null : null;
+  const title = item.title || item.ref;
+  const volumes = item.volumes?.length ?? 0;
   return (
-    <li className="flex items-start gap-2.5 py-2">
-      <span className="pt-0.5">
-        <Checkbox
-          checked={checked}
-          onCheckedChange={(next) => onToggle(item, next === true)}
-          aria-label={t("archive.item.aria", { title: item.title || item.ref })}
-        />
-      </span>
-      <Icon size={14} aria-hidden className="mt-1 shrink-0 text-ink-3" />
-      <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="text-14 text-ink">{item.title || item.ref}</span>
-          {volumes.length > 0 && (
-            <Badge>{t("archive.item.volumes", { count: volumes.length })}</Badge>
-          )}
-        </p>
-        <Mono className="mt-0.5 block break-all text-12 text-ink-3">{item.ref}</Mono>
-        {reason && <p className="mt-0.5 text-12 text-ink-2">{reason}</p>}
-        {record && <RecordPreview record={record} note={note} />}
-      </div>
+    <li className="py-1.5">
+      <Checkbox
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(next) => onToggle(item, next === true)}
+        aria-label={t("archive.item.aria", { title })}
+        label={<span className="inline-flex min-h-8 flex-wrap items-center gap-x-2 gap-y-0.5 break-words py-1">
+          <Icon size={14} aria-hidden className="shrink-0 text-ink-2" />
+          <span className="min-w-0 break-words">{title}</span>
+          {volumes > 0 && <Badge>{t("archive.item.volumes", { count: volumes })}</Badge>}
+        </span>}
+        hint={<>
+          {item.title && <Mono className="block break-all text-12 text-ink-2">{item.ref}</Mono>}
+          {reason && <span className="mt-0.5 block break-words text-ink-2">{reason}</span>}
+          {excluded && <span className="mt-0.5 block text-ink">{t("archive.item.excluded")}</span>}
+        </>}
+      />
     </li>
   );
 }
 
-/** The record that will stand at the live path, as it will read. */
 function RecordPreview({
   record,
   note,
+  initiallyOpen,
 }: {
   record: NonNullable<ArchiveProposalItem["record"]>;
   note: string;
+  initiallyOpen: boolean;
 }) {
   const t = useT();
   const i18n = useMemo(() => ({ t }), [t]);
   const facts = recordFactsLine(record, i18n);
-  // The note as it is being typed, and nothing else: that string is what the confirm sends
-  // and what the record will quote, so the owner confirms exactly what they were shown.
   const reason = recordReasonPreview(note, i18n);
   return (
-    <div className="mt-1.5 rounded-1 border border-line bg-surface px-2.5 py-2">
-      <p className="text-12 uppercase tracking-wide text-ink-3">
-        {t("archive.record.preview")}
-      </p>
-      {record.definition && (
-        <p className="mt-1 text-13 leading-relaxed text-ink-2">{record.definition}</p>
-      )}
-      {facts && <p className="mt-1 text-12 text-ink-3">{facts}</p>}
-      {reason && <p className="mt-1 text-12 text-ink-3">{reason}</p>}
-    </div>
+    <details open={initiallyOpen || undefined} className="group border-b border-line">
+      <summary className="flex cursor-pointer list-none items-start gap-1.5 break-words rounded-1 py-2 text-14 font-medium text-ink [&::-webkit-details-marker]:hidden">
+        <ChevronRight size={15} aria-hidden className="mt-0.5 shrink-0 text-ink-2 group-open:rotate-90" />
+        <span className="min-w-0">{record.title}</span>
+      </summary>
+      <div className="space-y-1.5 pb-3 pl-5">
+        {record.definition && <p className="break-words font-serif text-14 leading-relaxed text-ink">{record.definition}</p>}
+        {facts && <p className="text-12 text-ink-2">{facts}</p>}
+        {reason && <p className="break-words text-13 text-ink-2">{reason}</p>}
+      </div>
+    </details>
   );
 }

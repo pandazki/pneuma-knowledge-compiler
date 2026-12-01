@@ -24,7 +24,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Plug, RadioTower, Trash2 } from "lucide-react";
+import { Plug, RadioTower, Settings2, Trash2 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import {
   LiveContextSocket,
@@ -76,6 +76,7 @@ import { type CitationEntry } from "@/components/CitationList";
 import { Button } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
 import { EmptyState } from "@/ui/EmptyState";
+import { Drawer } from "@/ui/Drawer";
 import { Mono } from "@/ui/Mono";
 import { SegmentedControl } from "@/ui/SegmentedControl";
 import { Select } from "@/ui/Select";
@@ -682,59 +683,24 @@ export default function LiveContextView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      {/* ---------------------------------------------------------------- config */}
-      <section className="shrink-0 rounded-2 border border-line bg-surface">
-        <button
-          type="button"
-          onClick={() => setConfigOpen((o) => !o)}
-          aria-expanded={configOpen}
-          data-testid="live-context-config-toggle"
-          className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-hover"
-        >
-          <ChevronDown
-            size={14}
-            aria-hidden
-            className={cn("shrink-0 text-ink-3 transition-transform", configOpen && "rotate-180")}
-          />
-          <span className="text-13 font-medium text-ink">{t("liveContext.config.title")}</span>
-          {/* The collapsed summary: everything that changes what the server will do, in one
-              line, so the panel does not have to be open to be trusted. */}
-          <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-12 text-ink-3">
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                aria-hidden
-                className={cn(
-                  "inline-block size-1.5 rounded-full",
-                  mode === "stream"
-                    ? status === "open"
-                      ? "bg-ok"
-                      : status === "connecting"
-                        ? "bg-accent"
-                        : "bg-ink-3"
-                    : "bg-ink-3",
-                )}
-              />
-              {transportLabel}
-            </span>
-            <Mono>focus {focus ?? "…"}</Mono>
-            <span>
-              {density
-                ? t(`liveContext.density.${density}.label` as const)
-                : t("liveContext.density.custom.label")}
-            </span>
-            <Mono>
-              {t("liveContext.density.summary", {
-                confidence: knobs.min_confidence,
-                quiet: knobs.quiet_period,
-                turns: knobs.max_pending_turns,
-              })}
-            </Mono>
-            <span>{ready ? t("liveContext.summary.acked") : t("liveContext.summary.notAcked")}</span>
-          </span>
-        </button>
-
-        {configOpen && (
-          <div className="grid gap-4 border-t border-line px-3 py-3 sm:grid-cols-2">
+      <PageHeader
+        title={t("nav.view.live_context")}
+        description={t("liveContext.workspace.intro")}
+        actions={<Button size="sm" variant="ghost" aria-expanded={configOpen}
+          data-testid="live-context-config-toggle" onClick={() => setConfigOpen(true)}>
+          <Settings2 size={15} aria-hidden />{t("liveContext.config.title")}
+        </Button>}
+      />
+      <Drawer open={configOpen} onOpenChange={setConfigOpen} side="right" title={t("liveContext.config.title")}
+        contentClassName="w-[min(680px,100vw)]">
+        <div className="flex flex-wrap gap-x-3 gap-y-1 border-b border-line px-3 py-3 text-12 text-ink-2">
+          <span>{transportLabel}</span>
+          <Mono>{t("liveContext.density.summary", {
+            confidence: knobs.min_confidence, quiet: knobs.quiet_period, turns: knobs.max_pending_turns,
+          })}</Mono>
+          <span>{ready ? t("liveContext.summary.acked") : t("liveContext.summary.notAcked")}</span>
+        </div>
+          <div className="grid gap-4 px-3 py-3 sm:grid-cols-2">
             <div className="flex flex-col gap-3">
               <div>
                 <p className="mb-1.5 text-12 text-ink-2">{t("liveContext.config.mode")}</p>
@@ -861,8 +827,7 @@ export default function LiveContextView() {
               </div>
             </div>
           </div>
-        )}
-      </section>
+      </Drawer>
 
       {vocabError && (
         <Callout tone="warn" className="shrink-0">
@@ -876,7 +841,7 @@ export default function LiveContextView() {
       )}
 
       {/* ------------------------------------------------------- the two live panes */}
-      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-2">
         <ChatPanel
           mode={mode}
           roles={roles}

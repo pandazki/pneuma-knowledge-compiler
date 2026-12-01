@@ -56,14 +56,23 @@ function Demo({
   className?: string;
 }) {
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-3 rounded-3 border border-line bg-surface p-3 sm:p-4", className)}>
       <p className="font-mono text-12 text-ink-3">{label}</p>
       <div className="flex flex-wrap items-start gap-2">{children}</div>
     </div>
   );
 }
 
-const GRID = "grid grid-cols-1 gap-x-8 gap-y-6 sm:grid-cols-2";
+const GRID = "grid grid-cols-1 gap-3 sm:grid-cols-2";
+const sections = [
+  "buttons", "text", "choice", "numbers", "toggles", "overlays", "feedback", "typography",
+] as const;
+
+function focusSpecimen(id: (typeof sections)[number]) {
+  const target = document.getElementById(`specimen-${id}`);
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "start" });
+}
 
 /**
  * DESIGN.md §5, "the components state page": every primitive in its
@@ -94,9 +103,17 @@ export default function ComponentsGallery() {
     <>
       <PageHeader title={t("gallery.title")} description={t("gallery.description")} />
 
-      <div className="flex flex-col gap-10">
+      <nav aria-label={t("gallery.index.title")} className="mb-7 flex flex-wrap gap-2 border-y border-line py-3">
+        {sections.map((id) => (
+          <Button key={id} size="sm" variant="ghost" onClick={() => focusSpecimen(id)}>
+            {t(`gallery.index.${id}`)}
+          </Button>
+        ))}
+      </nav>
+
+      <div className="flex flex-col gap-9">
         {/* §01 buttons */}
-        <section className="flex flex-col gap-5">
+        <section id="specimen-buttons" tabIndex={-1} aria-label={t("gallery.index.buttons")} className="flex scroll-mt-4 flex-col gap-4">
           <SectionRule no={1} title={t("gallery.section.buttons")} />
           <div className={GRID}>
             <Demo label="variant">
@@ -131,7 +148,7 @@ export default function ComponentsGallery() {
         </section>
 
         {/* §02 text input */}
-        <section className="flex flex-col gap-5">
+        <section id="specimen-text" tabIndex={-1} aria-label={t("gallery.index.text")} className="flex scroll-mt-4 flex-col gap-4">
           <SectionRule no={2} title={t("gallery.section.text")} />
           <div className={GRID}>
             <Demo label={t("gallery.demo.textDefault")}>
@@ -167,12 +184,14 @@ export default function ComponentsGallery() {
               <SearchField
                 value={search ?? t("gallery.search.value")}
                 onChange={setSearch}
+                aria-label={t("gallery.search.placeholder")}
                 placeholder={t("gallery.search.placeholder")}
                 wrapperClassName="w-full"
               />
               <SearchField
                 value=""
                 onChange={() => {}}
+                aria-label={t("gallery.search.emptyPlaceholder")}
                 placeholder={t("gallery.search.emptyPlaceholder")}
                 wrapperClassName="w-full"
               />
@@ -198,7 +217,7 @@ export default function ComponentsGallery() {
         </section>
 
         {/* §03 choice */}
-        <section className="flex flex-col gap-5">
+        <section id="specimen-choice" tabIndex={-1} aria-label={t("gallery.index.choice")} className="flex scroll-mt-4 flex-col gap-4">
           <SectionRule no={3} title={t("gallery.section.choice")} />
           <div className={GRID}>
             <Demo label={t("gallery.demo.select")}>
@@ -214,6 +233,7 @@ export default function ComponentsGallery() {
                 wrapperClassName="w-full"
               />
               <Select
+                aria-label={t("gallery.select.requiredPlaceholder")}
                 value={null}
                 onChange={() => {}}
                 options={[]}
@@ -225,6 +245,7 @@ export default function ComponentsGallery() {
                 value="a"
                 onChange={() => {}}
                 options={[{ value: "a", label: t("gallery.state.disabledLabel") }]}
+                aria-label={t("gallery.state.disabledLabel")}
                 disabled
                 wrapperClassName="w-full"
               />
@@ -287,7 +308,7 @@ export default function ComponentsGallery() {
         </section>
 
         {/* §04 numbers and sliding */}
-        <section className="flex flex-col gap-5">
+        <section id="specimen-numbers" tabIndex={-1} aria-label={t("gallery.index.numbers")} className="flex scroll-mt-4 flex-col gap-4">
           <SectionRule no={4} title={t("gallery.section.numbers")} />
           <div className={GRID}>
             <Demo label={t("gallery.demo.numberField")}>
@@ -302,12 +323,13 @@ export default function ComponentsGallery() {
                 wrapperClassName="w-full"
               />
               <NumberField
+                aria-label={t("gallery.number.label")}
                 value={0}
                 onChange={() => {}}
                 error={t("gallery.number.error")}
                 wrapperClassName="w-full"
               />
-              <NumberField value={42} onChange={() => {}} disabled wrapperClassName="w-full" />
+              <NumberField aria-label={t("gallery.number.label")} value={42} onChange={() => {}} disabled wrapperClassName="w-full" />
             </Demo>
             <Demo label={t("gallery.demo.slider")}>
               <Slider
@@ -330,7 +352,7 @@ export default function ComponentsGallery() {
         </section>
 
         {/* §05 toggles and checks */}
-        <section className="flex flex-col gap-5">
+        <section id="specimen-toggles" tabIndex={-1} aria-label={t("gallery.index.toggles")} className="flex scroll-mt-4 flex-col gap-4">
           <SectionRule no={5} title={t("gallery.section.toggles")} />
           <div className={GRID}>
             <Demo label="Switch on / off / disabled">
@@ -378,6 +400,7 @@ export default function ComponentsGallery() {
               <RadioGroup
                 value={null}
                 onChange={() => {}}
+                aria-label={t("gallery.demo.radioGroup")}
                 options={[{ value: "x", label: t("gallery.radio.unselected") }]}
                 error={t("gallery.radio.error")}
               />
@@ -400,7 +423,7 @@ export default function ComponentsGallery() {
         </section>
 
         {/* §06 overlays */}
-        <section className="flex flex-col gap-5">
+        <section id="specimen-overlays" tabIndex={-1} aria-label={t("gallery.index.overlays")} className="flex scroll-mt-4 flex-col gap-4">
           <SectionRule no={6} title={t("gallery.section.overlays")} />
           <div className={GRID}>
             <Demo label="Dialog / Drawer">
@@ -457,7 +480,7 @@ export default function ComponentsGallery() {
         </section>
 
         {/* §07 feedback and status */}
-        <section className="flex flex-col gap-5">
+        <section id="specimen-feedback" tabIndex={-1} aria-label={t("gallery.index.feedback")} className="flex scroll-mt-4 flex-col gap-4">
           <SectionRule no={7} title={t("gallery.section.feedback")} />
           <div className={GRID}>
             <Demo label={t("gallery.demo.callout")} className="sm:col-span-2">
@@ -509,7 +532,7 @@ export default function ComponentsGallery() {
         </section>
 
         {/* §08 typography and citations */}
-        <section className="flex flex-col gap-5">
+        <section id="specimen-typography" tabIndex={-1} aria-label={t("gallery.index.typography")} className="flex scroll-mt-4 flex-col gap-4">
           <SectionRule no={8} title={t("gallery.section.typography")} />
           <div className={GRID}>
             <Demo label={t("gallery.demo.footnote")} className="sm:col-span-2">

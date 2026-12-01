@@ -1,5 +1,5 @@
 import * as RadixSlider from "@radix-ui/react-slider";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { cn } from "./cn";
 
 export interface SliderProps {
@@ -33,11 +33,12 @@ export function Slider({
   wrapperClassName,
   ...rest
 }: SliderProps) {
+  const labelId = useId();
   return (
     <div className={cn("flex flex-col gap-1.5", wrapperClassName)}>
       {(label != null || showValue) && (
         <div className="flex items-baseline justify-between gap-3">
-          {label != null && <span className="text-13 font-medium text-ink-2">{label}</span>}
+          {label != null && <span id={labelId} className="text-13 font-medium text-ink-2">{label}</span>}
           {showValue && (
             <span className="font-mono text-13 text-ink tabular-nums">{formatValue(value)}</span>
           )}
@@ -62,6 +63,7 @@ export function Slider({
             "transition-colors duration-120 hover:border-accent",
             "disabled:opacity-45",
           )}
+          aria-labelledby={label != null && !rest["aria-label"] ? labelId : undefined}
           aria-label={rest["aria-label"]}
         />
       </RadixSlider.Root>

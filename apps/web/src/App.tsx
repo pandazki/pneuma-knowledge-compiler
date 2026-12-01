@@ -58,12 +58,12 @@ const VIEWS: Record<ViewName, ComponentType> = {
 function BootSkeleton() {
   return (
     <div aria-busy className="flex min-h-screen flex-col bg-bg">
-      <div className="flex h-12 items-center justify-between border-b border-line bg-surface px-4">
+      <div className="flex h-[var(--masthead-height)] items-center justify-between border-b border-line bg-surface px-4">
         <Skeleton className="h-4 w-44" />
         <Skeleton className="h-7 w-40" />
       </div>
       <div className="flex flex-1">
-        <div className="hidden w-[232px] shrink-0 flex-col gap-2 border-r border-line p-4 lg:flex">
+        <div className="hidden w-[232px] shrink-0 flex-col gap-2 border-r border-line bg-surface p-4 lg:flex">
           {Array.from({ length: 8 }, (_, i) => (
             <Skeleton key={i} className="h-6 w-full" />
           ))}
@@ -71,7 +71,7 @@ function BootSkeleton() {
         <div className="min-w-0 flex-1 px-4 py-6 sm:px-8">
           <div className="mx-auto w-full max-w-content">
             <Skeleton className="mb-2 h-7 w-56" />
-            <Skeleton className="mb-8 h-4 w-80" />
+            <Skeleton className="mb-8 h-4 w-80 max-w-full" />
             <SkeletonText lines={6} />
           </div>
         </div>

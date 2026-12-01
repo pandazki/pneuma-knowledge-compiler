@@ -40,6 +40,10 @@ export const lens = defineMessages({
     "lens.againstNone": "没有可对照的上一次读数：以下是第一次读数。",
 
     "lens.previous.label": "对照读数",
+    "lens.comparisonPicker": "对照其他版本",
+    "lens.readingDetails": "读数范围和版本",
+    "lens.measurements": "测量明细",
+    "lens.noFrozenEdition": "该冻结快照没有可供分析的正本版本。",
     "lens.previous.auto": "上一次提交（默认）",
     "lens.previous.note": "默认由服务端取 HEAD 的父提交；也可以指定任一提交或冻结快照。",
 
@@ -85,6 +89,7 @@ export const lens = defineMessages({
     "lens.metric.name": "指标",
     "lens.metric.value": "本次",
     "lens.metric.previous": "上次",
+    "lens.columns.change": "变化",
     "lens.metric.noPrevious": "没有上一次读数，这一列留空。",
 
     "lens.metric.edges_per_subject": "每主体内链数",
@@ -140,6 +145,10 @@ export const lens = defineMessages({
     "lens.againstNone": "No previous reading to stand against: this is the first one.",
 
     "lens.previous.label": "Previous reading",
+    "lens.comparisonPicker": "Compare editions",
+    "lens.readingDetails": "Reading scope and edition",
+    "lens.measurements": "Measurements",
+    "lens.noFrozenEdition": "This frozen snapshot has no canonical edition to analyse.",
     "lens.previous.auto": "The previous commit (default)",
     "lens.previous.note":
       "By default the service reads HEAD's parent; any commit or frozen snapshot can be named instead.",
@@ -189,6 +198,7 @@ export const lens = defineMessages({
     "lens.metric.name": "Metric",
     "lens.metric.value": "Now",
     "lens.metric.previous": "Before",
+    "lens.columns.change": "Change",
     "lens.metric.noPrevious": "No previous reading, so the movement columns stay empty.",
 
     "lens.metric.edges_per_subject": "Links per subject",

@@ -28,7 +28,12 @@ export const history = defineMessages({
     "history.empty.action": "去导入",
 
     "history.updateNoun": "个版次",
-    "history.selectHint": "在左侧选择一次知识更新查看内容差异。",
+    "history.backToEditions": "返回版次列表",
+    "history.editions": "版次列表",
+    "history.details": "版次详情",
+    "history.locate.searching": "正在定位版次…",
+    "history.locate.notFound": "未在最近的版次中找到 {edition}。",
+    "history.openJob": "查看编译任务",
     "history.row.counts": "{documents} 篇 · {claims} 条",
 
     "history.summary.empty": "本次更新没有留下可读的内容摘要",
@@ -97,7 +102,12 @@ export const history = defineMessages({
     "history.empty.action": "Go to Ingest",
 
     "history.updateNoun": "editions",
-    "history.selectHint": "Choose an update on the left to read its diff.",
+    "history.backToEditions": "Back to editions",
+    "history.editions": "Editions",
+    "history.details": "Edition details",
+    "history.locate.searching": "Finding edition…",
+    "history.locate.notFound": "Edition {edition} is unavailable in recent history.",
+    "history.openJob": "View compile job",
     "history.row.counts": "{documents} doc{documents||s} · {claims} claim{claims||s}",
 
     "history.summary.empty": "This update left no readable summary",

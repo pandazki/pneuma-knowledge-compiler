@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Sprout, UserRoundX } from "lucide-react";
+import { ArrowLeft, Sprout, UserRoundX } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { useT } from "@/lib/useT";
 import * as api from "@/lib/api";
@@ -14,6 +14,7 @@ import {
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
+import { cn } from "@/ui/cn";
 import { EmptyState } from "@/ui/EmptyState";
 import { ErrorState } from "@/ui/ErrorState";
 import { SkeletonText } from "@/ui/Skeleton";
@@ -41,12 +42,15 @@ import { SchemaAxisPanel } from "./SchemaAxisPanel";
 type TabValue = "timeline" | "schema";
 
 export default function EvolveView() {
-  const t = useT();
   const currentUser = useApp((s) => s.currentUser);
-  const currentSnapshot = useApp((s) => s.currentSnapshot);
+  return <EvolveLedger key={currentUser} currentUser={currentUser} />;
+}
+
+function EvolveLedger({ currentUser }: { currentUser: string | null }) {
+  const t = useT();
+  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
   const selection = useApp((s) => s.selection);
   const select = useApp((s) => s.select);
-  const readOnly = currentSnapshot != null;
 
   const [skill, setSkill] = useState<api.SkillInfo | null>(null);
   const [skillState, setSkillState] = useState<"loading" | "ready" | "error">("loading");
@@ -64,6 +68,8 @@ export default function EvolveView() {
   const [reloadKey, setReloadKey] = useState(0);
   const [tab, setTab] = useState<TabValue>("timeline");
   const detailRef = useRef<HTMLDivElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  const previousSelection = useRef<string | null>(null);
 
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
 
@@ -130,21 +136,29 @@ export default function EvolveView() {
     if (selectedId) setTab("timeline");
   }, [selectedId]);
 
-  const openTask = useCallback(
-    (taskId: string) => {
-      select({ kind: "evolve-task", id: taskId });
-      setTab("timeline");
-      if (window.matchMedia("(max-width: 1023px)").matches) {
-        window.requestAnimationFrame(() => {
-          detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-        });
-      }
-    },
-    [select],
-  );
+  useEffect(() => {
+    if (tab !== "timeline" || listState !== "ready") return;
+    const previous = previousSelection.current;
+    previousSelection.current = selectedId;
+    if (selectedId) {
+      detailRef.current?.focus({ preventScroll: true });
+      detailRef.current?.scrollIntoView({ block: "start" });
+    } else if (previous) {
+      timelineRef.current?.querySelector<HTMLButtonElement>(
+        `[data-evolve-task="${CSS.escape(previous)}"]`,
+      )?.focus();
+    }
+  }, [selectedId, tab, listState]);
+
+  function openTask(taskId: string) {
+    select({ kind: "evolve-task", id: taskId });
+    setTab("timeline");
+  }
 
   async function onTrigger() {
-    if (!currentUser) return;
+    const state = useApp.getState();
+    if (!currentUser || state.currentUser !== currentUser || state.lens !== "owner" ||
+      state.currentSnapshot != null || state.currentKbSnapshot != null || triggering) return;
     setTriggering(true);
     setNotice(null);
     try {
@@ -198,7 +212,10 @@ export default function EvolveView() {
       )}
       {listState === "ready" && timeline.length > 0 && (
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-          <div className="w-full shrink-0 lg:w-80">
+          <div
+            ref={timelineRef}
+            className={cn("w-full shrink-0 lg:w-80", selectedId && "hidden lg:block")}
+          >
             <p className="mb-2 text-12 text-ink-3">
               {t("evolve.timeline.counts", {
                 total: counts.total,
@@ -217,8 +234,18 @@ export default function EvolveView() {
           </div>
           <div
             ref={detailRef}
-            className="min-w-0 flex-1 scroll-mt-16 lg:border-l lg:border-line lg:pl-6"
+            tabIndex={-1}
+            className={cn(
+              "min-w-0 flex-1 focus-visible:shadow-none focus-visible:outline-none lg:border-l lg:border-line lg:pl-6",
+              !selectedId && "hidden lg:block",
+            )}
           >
+            {selectedId && (
+              <Button size="sm" variant="ghost" className="-ml-2 mb-3 h-10 lg:hidden" onClick={() => select(null)}>
+                <ArrowLeft size={16} aria-hidden />
+                {t("evolve.detail.back")}
+              </Button>
+            )}
             {selectedEntry ? (
               <EvolveTaskDetail
                 key={selectedEntry.taskId}
@@ -264,7 +291,7 @@ export default function EvolveView() {
         description={t("evolve.description")}
         actions={
           <Button
-            variant="primary"
+            variant="default"
             size="sm"
             loading={triggering}
             disabled={readOnly}

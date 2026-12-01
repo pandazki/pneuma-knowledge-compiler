@@ -17,8 +17,7 @@ export default function AttentionView() {
     );
   return (
     <iframe
-      className="block w-full border-0"
-      style={{ height: "calc(100dvh - 110px)", minHeight: 560 }}
+      className="block h-[calc(100dvh-var(--masthead-height)-2rem)] min-h-72 w-full border-0"
       title={
         locale === "zh"
           ? "注意力看板与时光机"

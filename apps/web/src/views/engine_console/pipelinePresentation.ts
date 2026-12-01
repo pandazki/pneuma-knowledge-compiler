@@ -1,3 +1,4 @@
+import type { MessageKey } from "@/lib/i18n";
 import type {
   EngineAccessRoute,
   EngineEdge,
@@ -211,6 +212,13 @@ function accessRouteBandTop(stages: readonly StagePlacement[]): number {
  * Intake-plan conditions are per-source rather than deployment knobs. When no concrete plan
  * is in the values map, keep the lane visibly conditional instead of claiming it is off.
  */
+export function accessRouteStatusKey(state: AccessRouteState, conditional: boolean): MessageKey {
+  if (!conditional) return "engineConsole.route.unconditional";
+  if (state === "active") return "engineConsole.route.planActive";
+  if (state === "inactive") return "engineConsole.route.planInactive";
+  return "engineConsole.route.planDependent";
+}
+
 export function accessRouteState(
   route: EngineAccessRoute,
   values: Record<string, EngineValue>,

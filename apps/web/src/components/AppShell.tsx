@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { PanelLeft } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { showsShellChrome } from "@/lib/lenses";
+import { LENS_HOME, showsShellChrome } from "@/lib/lenses";
 import type { ViewName } from "@/lib/types";
 import { useT } from "@/lib/useT";
 import { Button } from "@/ui/Button";
@@ -78,42 +78,61 @@ export function AppShell({ children }: { children: ReactNode }) {
   const loadUsers = useApp((s) => s.loadUsers);
   const currentSnapshot = useApp((s) => s.currentSnapshot);
   const currentKbSnapshot = useApp((s) => s.currentKbSnapshot);
-  const setKbSnapshot = useApp((s) => s.setKbSnapshot);
   const setSnapshot = useApp((s) => s.setSnapshot);
   const [tocOpen, setTocOpen] = useState(false);
+  const activeChapter = useRef<HTMLButtonElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const t = useT();
+  const snapshotLabel = currentKbSnapshot?.label ?? currentSnapshot;
 
   return (
     <div className="min-h-screen bg-bg text-ink">
-      <header className="sticky top-0 z-40 flex h-12 items-center justify-between gap-2 border-b border-line bg-surface px-2 sm:px-4">
-        <div className="flex min-w-8 items-center gap-1">
-          <IconButton
-            aria-label={t("nav.toc.open")}
-            className="lg:hidden"
-            onClick={() => setTocOpen(true)}
+      <button
+        type="button"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-2 focus:bg-raised focus:px-3 focus:py-2"
+        onClick={() => mainRef.current?.focus()}
+      >
+        {t("nav.skipToContent")}
+      </button>
+      <header className="sticky top-0 z-40 grid h-[var(--masthead-height)] grid-cols-[minmax(0,1fr)_auto] grid-rows-2 items-center border-b border-line bg-surface sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-rows-1 sm:gap-2 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2 px-2 sm:px-0">
+          <Drawer
+            open={tocOpen}
+            onOpenChange={setTocOpen}
+            side="left"
+            title={t("nav.toc.aria")}
+            initialFocusRef={activeChapter}
+            contentClassName="w-80 max-w-[calc(100%-2rem)]"
+            trigger={
+              <IconButton aria-label={t("nav.toc.open")} className="size-10 sm:size-8 lg:hidden">
+                <PanelLeft size={17} aria-hidden />
+              </IconButton>
+            }
           >
-            <PanelLeft size={16} aria-hidden />
-          </IconButton>
+            <TocNav activeItemRef={activeChapter} onNavigate={() => setTocOpen(false)} />
+          </Drawer>
           <button
             type="button"
-            onClick={() => useApp.getState().setView("overview")}
-            className="truncate rounded-1 font-serif text-14 font-medium text-ink"
+            onClick={() => useApp.getState().setView(LENS_HOME[lens])}
+            className="min-w-0 truncate rounded-1 font-serif text-16 font-medium text-ink"
           >
             Pneuma
-            <span className="hidden sm:inline">
+            <span className="hidden min-[420px]:max-sm:inline min-[900px]:inline">
               {" "}
               <span className="text-ink-3">·</span> Knowledge Compiler
             </span>
           </button>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {/* Left of which library is on the bench: the Steward is who you talk to ABOUT a
-              library, so it stands with the global controls and not in the contents. */}
+        <div className="pr-2 sm:pr-0">
           <StewardEntry />
+        </div>
+        <div className="col-span-2 flex h-full min-w-0 items-center gap-1 border-t border-line bg-bg px-2 sm:col-span-1 sm:gap-1.5 sm:border-0 sm:bg-transparent sm:px-0">
           {showsShellChrome("userPicker", lens) && <UserPicker />}
           {showsShellChrome("snapshotPin", lens) && <SnapshotPicker />}
-          <LocaleToggle />
-          <ThemeToggle />
+          <div className="ml-auto flex shrink-0 items-center gap-1 border-l border-line pl-1 sm:pl-1.5">
+            <LocaleToggle />
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
@@ -135,25 +154,25 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
 
       <div className="flex items-start">
-        <aside className="sticky top-12 hidden h-[calc(100vh-3rem)] w-[232px] shrink-0 overflow-y-auto border-r border-line lg:block">
+        <aside className="sticky top-[var(--masthead-height)] hidden h-[calc(100dvh-var(--masthead-height))] w-[232px] shrink-0 border-r border-line bg-surface lg:block">
           <TocNav />
         </aside>
-        <main className="min-w-0 flex-1">
+        <main ref={mainRef} tabIndex={-1} className="min-w-0 flex-1 focus-visible:shadow-none focus-visible:outline-none">
           <div
             className={cn(
               "w-full",
               view === "engine_console"
-                ? "flex h-[calc(100dvh-3rem)] min-h-0 flex-col overflow-hidden"
+                ? "flex min-h-0 flex-col lg:h-[calc(100dvh-var(--masthead-height))] lg:overflow-hidden"
                 : WIDE_PANE_VIEWS.has(view)
                   ? "px-4 py-4 sm:px-6"
                   : "mx-auto max-w-content px-4 py-6 sm:px-8",
               // The snapshot banner is inside the box, so the panes below it shrink by
               // exactly its height instead of guessing at it.
               VIEWPORT_PANE_VIEWS.has(view) && view !== "engine_console" &&
-                "flex flex-col lg:h-[calc(100dvh-3rem)] lg:min-h-0",
+                "flex flex-col lg:h-[calc(100dvh-var(--masthead-height))] lg:min-h-0",
             )}
           >
-            {currentSnapshot && (
+            {snapshotLabel != null && (
               // Same visual language for both read planes, different words: a frozen snapshot
               // is named by its label (it answers questions), a bare commit by its ref (it is
               // canonical-only browsing).
@@ -168,16 +187,16 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Stamp>
                 <Mono
                   className="min-w-0 max-w-full truncate text-13 text-ink-2"
-                  title={currentKbSnapshot ? currentKbSnapshot.label : currentSnapshot}
+                  title={snapshotLabel}
                 >
-                  {currentKbSnapshot ? currentKbSnapshot.label : currentSnapshot}
+                  {snapshotLabel}
                 </Mono>
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={() => {
-                    setKbSnapshot(null);
                     setSnapshot(null);
+                    mainRef.current?.focus({ preventScroll: true });
                   }}
                 >
                   {t("nav.backToHead")}
@@ -188,15 +207,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
-
-      <Drawer
-        open={tocOpen}
-        onOpenChange={setTocOpen}
-        side="left"
-        title={t("nav.toc.aria")}
-      >
-        <TocNav onNavigate={() => setTocOpen(false)} />
-      </Drawer>
     </div>
   );
 }

@@ -28,6 +28,7 @@ import {
   type BriefingBuilt,
   type TokenUsage,
   type Cost,
+  type ConsultationFilters,
 } from "./api";
 
 type Theme = "light" | "dark";
@@ -103,6 +104,7 @@ export type { Lens };
  * user — cleared on `setUser` so one user's recall never bleeds into another's.
  */
 export interface RecallCache {
+  submittedQuery: string;
   query: string;
   mode: RecallMode;
   /** rag's whole result — the hits AND what finding them cost, kept together so a Back
@@ -125,6 +127,7 @@ export interface RecallCache {
  * the same panel the live run drew, with its citations still clickable.
  */
 export interface SessionAsk {
+  includeArchived: boolean;
   question: string;
   mode: RecallMode;
   answer: RecallAnswer;
@@ -157,6 +160,8 @@ export interface AskTurn {
 
 /** Ask view's build inputs + conversation, lifted for the same Back-preserves-state reason. */
 export interface AskCache {
+  composing: boolean;
+  budget: number | null;
   scopeQuery: string;
   selected: string[];
   briefing: BriefingBuilt | null;
@@ -192,6 +197,7 @@ const EMPTY_LIVE_CONTEXT_CACHE: LiveContextCache = {
 };
 
 const EMPTY_RECALL_CACHE: RecallCache = {
+  submittedQuery: "",
   query: "",
   mode: "rag",
   rag: null,
@@ -231,6 +237,8 @@ const identityReset = (state: { identityEpoch: number }) => ({
 });
 
 const EMPTY_ASK_CACHE: AskCache = {
+  composing: false,
+  budget: 4000,
   scopeQuery: "",
   selected: [],
   briefing: null,
@@ -355,12 +363,8 @@ interface AppState {
    * can: the counter is the mechanism, the abort is the courtesy.
    */
   identityEpoch: number;
-  /**
-   * The address the Consultations view is filtered to, or null for everything. Set by
-   * `openConsultations` from a document's access card, which is the only jump that
-   * arrives with a target already in mind.
-   */
-  consultationTarget: string | null;
+  /** Keep the current record filters while following evidence across views. */
+  consultationFilters: ConsultationFilters;
   /** interface language (zh | en); resolved from localStorage → navigator → en. */
   locale: Locale;
 
@@ -441,7 +445,7 @@ interface AppState {
   /** Freeze the base as it stands now, then poll until the copy pipeline settles. */
   createSnapshot: (label: string) => Promise<void>;
   /** Delete a frozen snapshot (unpins it first when it is the pinned one). */
-  removeSnapshot: (snapshotId: string) => Promise<void>;
+  removeSnapshot: (snapshotId: string) => Promise<string | null>;
   /** switch the active pneuma-knowledge user (persists; clears any Sources focus). */
   setUser: (uid: string) => void;
   /**
@@ -453,7 +457,7 @@ interface AppState {
    */
   createUser: (uid: string) => void;
   /** Leave new-profile onboarding and continue to the first-source import step. */
-  finishProfileCreation: (saved: boolean) => void;
+  finishProfileCreation: (uid: string, saved: boolean) => void;
   /** open the global source galley sheet on a source (+ optional block range), in place —
    * no view switch: a citation is a footnote to follow, not a navigation. */
   focusSource: (sourceId: string, range?: { start: number; end: number } | null) => void;
@@ -488,6 +492,7 @@ interface AppState {
   pushSessionAsk: (ask: SessionAsk) => void;
   /** open the Consultations view, filtered to one address (null = everything). */
   openConsultations: (target: string | null) => void;
+  setConsultationFilters: (filters: ConsultationFilters) => void;
   /** switch the interface language (persists; takes effect without a reload). */
   setLocale: (l: Locale) => void;
   toggleLocale: () => void;
@@ -664,7 +669,7 @@ export const useApp = create<AppState>((set, get) => ({
   lens: bootLens,
   sessionAsks: [],
   identityEpoch: 0,
-  consultationTarget: null,
+  consultationFilters: {},
   locale: detectLocale(),
   home: null,
   homeTenant: null,
@@ -824,6 +829,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   setProfile: (uid, profile) => {
+    if (get().currentUser === uid) profileToken += 1;
     set((s) => ({
       users: withCurrent(s.users, uid),
       currentProfile: uid === s.currentUser ? profile : s.currentProfile,
@@ -843,7 +849,9 @@ export const useApp = create<AppState>((set, get) => ({
       todo.map(async (id) => {
         try {
           const profile = await getUserProfile(id);
-          set((s) => ({ profileNames: { ...s.profileNames, [id]: profile.display_name } }));
+          set((s) => id in s.profileNames
+            ? s
+            : { profileNames: { ...s.profileNames, [id]: profile.display_name } });
         } finally {
           namesInFlight.delete(id);
         }
@@ -950,6 +958,7 @@ export const useApp = create<AppState>((set, get) => ({
     // answering?" unanswerable.
     set({
       currentSnapshot: ref,
+      ...(get().currentKbSnapshot && { recallCache: { ...get().recallCache, answer: null, rag: null, error: null } }),
       currentKbSnapshot: null,
       dataset: null,
       model: null,
@@ -980,6 +989,7 @@ export const useApp = create<AppState>((set, get) => ({
         kbSnapshots: items,
         kbSnapshotsLoading: false,
         kbSnapshotError: null,
+        ...(pinned && !refreshed && { recallCache: { ...get().recallCache, answer: null, rag: null, error: null } }),
         currentKbSnapshot: refreshed,
       });
     } catch (error) {
@@ -994,6 +1004,9 @@ export const useApp = create<AppState>((set, get) => ({
   setKbSnapshot: (snapshot) => {
     datasetToken += 1;
     set({
+      ...((snapshot?.snapshot_id ?? null) !== (get().currentKbSnapshot?.snapshot_id ?? null) && {
+        recallCache: { ...get().recallCache, answer: null, rag: null, error: null },
+      }),
       currentKbSnapshot: snapshot,
       // Browsing follows the pin by reading canonical at the commit the snapshot froze — the
       // existing `at=` path, no new endpoint. null → back to HEAD.
@@ -1012,21 +1025,22 @@ export const useApp = create<AppState>((set, get) => ({
     set({ kbSnapshotsLoading: true, kbSnapshotError: null });
     try {
       const created = await createKbSnapshot(uid, label.trim());
+      if (get().currentUser !== uid) return;
       // Show it immediately in status "creating" — the copy runs server-side and the row is
       // the only honest progress indicator we have.
       set((s) => ({ kbSnapshots: [created, ...s.kbSnapshots] }));
       await pollUntilSettled(uid, created.snapshot_id, () => get().currentUser === uid);
-    } catch (error) {
-      set({ kbSnapshotError: (error as Error).message });
-    } finally {
-      set({ kbSnapshotsLoading: false });
       if (get().currentUser === uid) await get().loadKbSnapshots();
+    } catch (error) {
+      if (get().currentUser === uid) {
+        set({ kbSnapshotError: (error as Error).message, kbSnapshotsLoading: false });
+      }
     }
   },
 
   removeSnapshot: async (snapshotId) => {
     const uid = get().currentUser;
-    if (!uid) return;
+    if (!uid) return null;
     // Unpin first: continuing to answer over a tenant that is being purged would produce
     // silently emptying answers rather than an error.
     if (get().currentKbSnapshot?.snapshot_id === snapshotId) {
@@ -1035,9 +1049,10 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       await deleteKbSnapshot(uid, snapshotId);
     } catch (error) {
-      set({ kbSnapshotError: (error as Error).message });
+      return (error as Error).message;
     }
     if (get().currentUser === uid) await get().loadKbSnapshots();
+    return null;
   },
 
   libraryRevision: 0,
@@ -1048,14 +1063,13 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   loadUserDataset: async () => {
-    const uid = get().currentUser;
-    if (!uid) {
+    const { currentUser: uid, currentSnapshot: at, currentKbSnapshot } = get();
+    if (!uid || (currentKbSnapshot && !at)) {
       set({ dataset: null, model: null });
       return;
     }
     const token = ++datasetToken;
     try {
-      const at = get().currentSnapshot;
       const raw = (await getDatasetRaw(uid, at)) as unknown as Dataset;
       if (token !== datasetToken || uid !== get().currentUser) return;
       const dataset: Dataset = {
@@ -1122,7 +1136,7 @@ export const useApp = create<AppState>((set, get) => ({
       // The address one library's page asked to be filtered by means nothing in another's
       // — canonical paths are per tenant. The IDENTITY (`lens`) deliberately stays: it is
       // the person at the keyboard, not the library they are reading.
-      consultationTarget: null,
+      consultationFilters: {},
       // (the reading room's session history is answers from THIS library; carrying it
       // across would file one library's answers under another's name — IDENTITY_RESET)
       // The Live Context conversation goes with them: it was written to be evaluated
@@ -1131,6 +1145,7 @@ export const useApp = create<AppState>((set, get) => ({
       liveContext: EMPTY_LIVE_CONTEXT_CACHE,
       recentUsers: pushRecent(s.recentUsers, uid),
     }));
+    if (get().view === "consultations") writeHash("consultations", null, true);
     void get().loadProfile();
     void get().loadKbSnapshots();
     void get().loadSnapshots().then(() => {
@@ -1155,7 +1170,9 @@ export const useApp = create<AppState>((set, get) => ({
     writeHash("profile", null);
   },
 
-  finishProfileCreation: (saved) => {
+  finishProfileCreation: (uid, saved) => {
+    const state = get();
+    if (state.currentUser !== uid || state.profileOnboardingUser !== uid || state.view !== "profile") return;
     set({
       profileOnboardingUser: null,
       view: "ingest",
@@ -1259,7 +1276,10 @@ export const useApp = create<AppState>((set, get) => ({
     // citations; `sessionAsks` is the reading room's history of the same. Cleared here,
     // exactly as `setUser` clears them when the LIBRARY changes — and the epoch bumped with
     // them, so a recall already in flight cannot write its answer back in afterwards.
-    set((s) => ({ lens, ...(changed ? identityReset(s) : null) }));
+    set((s) => ({
+      lens,
+      ...(changed ? { ...identityReset(s), consultationFilters: {} } : null),
+    }));
     if (unpin) {
       get().setKbSnapshot(null);
       get().setSnapshot(null);
@@ -1276,8 +1296,12 @@ export const useApp = create<AppState>((set, get) => ({
   pushSessionAsk: (ask) =>
     set((s) => ({ sessionAsks: [...s.sessionAsks, ask].slice(-SESSION_ASKS_MAX) })),
   openConsultations: (target) => {
-    set({ consultationTarget: target });
-    get().setView("consultations");
+    set({ consultationFilters: { target } });
+    get().jump(null, "consultations");
+  },
+  setConsultationFilters: (consultationFilters) => {
+    set({ consultationFilters });
+    get().select(null);
   },
 
   setLocale: (locale) => {

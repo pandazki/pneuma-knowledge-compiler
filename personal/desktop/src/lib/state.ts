@@ -145,11 +145,14 @@ export function consolePreferences(locale: Locale, dark: boolean | null = prefer
 export function consoleHome(port: number, preferences?: ConsolePreferences): string {
   return consoleUrl(port, undefined, undefined, undefined, preferences);
 }
+export function consolePage(port: number, page: 'ingest' | 'sources', preferences?: ConsolePreferences): string {
+  return consoleHome(port, preferences) + '#/' + page;
+}
 export function consoleUrl(
   port: number,
   kind?: 'document' | 'claim' | 'source',
   id?: string,
-  anchor?: string | number,
+  anchor?: string | number | readonly [number, number],
   preferences?: ConsolePreferences,
 ): string {
   // Query before hash: the console routes on the hash, and a parameter appended after it
@@ -161,7 +164,9 @@ export function consoleUrl(
   const root = `http://127.0.0.1:${port}/${search}`;
   if (!kind || !id) return root;
   const view = kind === 'source' ? 'sources' : 'library';
-  return root + '#/' + [view, kind, id, ...(anchor != null ? [String(anchor)] : [])].map(encodeURIComponent).join('/');
+  const address = typeof anchor === 'string' || typeof anchor === 'number' ? [anchor]
+    : anchor && anchor[0] !== anchor[1] ? anchor : anchor?.slice(0, 1) ?? [];
+  return root + '#/' + [view, kind, id, ...address].map(value => encodeURIComponent(value)).join('/');
 }
 export function uptime(seconds: number | null): string {
   if (seconds === null) return 'Uptime unknown';

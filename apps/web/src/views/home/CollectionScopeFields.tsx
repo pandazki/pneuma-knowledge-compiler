@@ -1,4 +1,4 @@
-import type { CollectionScope, CollectionScopeDraft } from "@/lib/collection";
+import { hasRelativeRemotePaths, type CollectionScope, type CollectionScopeDraft } from "@/lib/collection";
 import { useT } from "@/lib/useT";
 import { Checkbox } from "@/ui/Checkbox";
 import { Select } from "@/ui/Select";
@@ -32,7 +32,8 @@ export function CollectionScopeFields({
       {!value.allProjects && (
         <TextArea
           label={t(local ? "collection.scopeLocalPaths" : "collection.scopePaths")}
-          hint={t("collection.scopePathsHint")}
+          hint={t(local ? "collection.scopePathsHint" : "collection.scopeRemotePathsHint")}
+          error={!local && hasRelativeRemotePaths(value) ? t("collection.scopeAbsolute") : undefined}
           value={value.projects}
           onChange={(event) => onChange({ ...value, projects: event.target.value })}
           rows={3}
@@ -71,19 +72,32 @@ export function CollectionScopeFields({
   );
 }
 
-export function CollectionScopeSummary({ scope }: { scope: CollectionScope | null }) {
+export function CollectionScopeSummary({
+  scope,
+  showPaths = false,
+}: {
+  scope: CollectionScope | null;
+  showPaths?: boolean;
+}) {
   const t = useT();
   if (!scope) return <p className="text-13 text-warn">{t("collection.scopeInvalid")}</p>;
   const formats = scope.harnesses.map((harness) =>
     t(harness === "codex" ? "collection.codex" : "collection.claude"),
   ).join(" / ");
   return (
-    <p className="text-13 leading-relaxed text-ink-2">
-      {scope.projects.includes("all")
-        ? t("collection.scopeAll")
-        : t("collection.scopeProjectsCount", { count: scope.projects.length })}
-      <span aria-hidden> · </span>{formats}<span aria-hidden> · </span>
-      {scope.since ? t("collection.scopeFrom", { date: scope.since.slice(0, 10) }) : t("collection.scopeHistory")}
-    </p>
+    <div className="flex min-w-0 flex-col gap-1">
+      <p className="text-13 leading-relaxed text-ink-2">
+        {scope.projects.includes("all")
+          ? t("collection.scopeAll")
+          : t("collection.scopeProjectsCount", { count: scope.projects.length })}
+        <span aria-hidden> · </span>{formats}<span aria-hidden> · </span>
+        {scope.since ? t("collection.scopeFrom", { date: scope.since.slice(0, 10) }) : t("collection.scopeHistory")}
+      </p>
+      {showPaths && !scope.projects.includes("all") && (
+        <ul className="flex max-h-36 flex-col overflow-y-auto text-12 text-ink-2" aria-label={t("collection.scopeProjects")}>
+          {scope.projects.map((path) => <li key={path} className="font-mono break-all">{path}</li>)}
+        </ul>
+      )}
+    </div>
   );
 }

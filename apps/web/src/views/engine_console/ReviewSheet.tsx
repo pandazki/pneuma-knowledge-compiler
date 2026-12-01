@@ -21,6 +21,7 @@ import { Drawer } from "@/ui/Drawer";
 import { Mono } from "@/ui/Mono";
 import { TextField } from "@/ui/TextField";
 import { EffectBadge, statesI2 } from "./badges";
+import { DiffBlock } from "./DiffBlock";
 
 const LABEL_MAX = 60;
 
@@ -130,9 +131,24 @@ export function ReviewSheet({
           <p className="text-13 text-ink-3">{t("engineConsole.review.empty")}</p>
         ) : (
           <>
+            {stale && (
+              <div role="status">
+                <Callout tone="notice" variant="inline">
+                  <span className="flex flex-col gap-1">
+                    <span className="text-13">{t("engineConsole.review.stale")}</span>
+                    <Mono className="text-12 text-ink-3">{stale}</Mono>
+                  </span>
+                </Callout>
+              </div>
+            )}
             <ul className="flex flex-col divide-y divide-line rounded-2 border border-line">
-              {changes.map((change, i) => (
-                <ChangeRow key={i} change={change} />
+              {changes.map((change) => (
+                <ChangeRow
+                  key={change.kind === "overlay" ? change.catalogKey : change.key}
+                  change={change}
+                  currentContent={state.files[change.path] ?? ""}
+                  proposedContent={payload.find((file) => file.path === change.path)?.content}
+                />
               ))}
             </ul>
             {statesI2(
@@ -150,14 +166,6 @@ export function ReviewSheet({
               hint={t("engineConsole.review.labelHint")}
               maxLength={LABEL_MAX}
             />
-            {stale && (
-              <Callout tone="notice" variant="inline">
-                <span className="flex flex-col gap-1">
-                  <span className="text-13">{t("engineConsole.review.stale")}</span>
-                  <Mono className="text-12 text-ink-3">{stale}</Mono>
-                </span>
-              </Callout>
-            )}
             {error && (
               <Callout tone="danger" variant="inline">
                 <Mono className="text-12">{error}</Mono>
@@ -181,12 +189,21 @@ function fmtValue(v: unknown): string {
   return String(v);
 }
 
-function ChangeRow({ change }: { change: PendingChange }) {
+function ChangeRow({
+  change,
+  currentContent,
+  proposedContent,
+}: {
+  change: PendingChange;
+  currentContent: string;
+  proposedContent?: string;
+}) {
   const t = useT();
+  const [showDiff, setShowDiff] = useState(false);
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
       <Mono className="text-12 text-ink">{change.key}</Mono>
-      <Mono className="text-12 text-ink-3">{change.path}</Mono>
+      {change.path !== change.key && <Mono className="text-12 text-ink-3">{change.path}</Mono>}
       <span className="min-w-0 flex-1 truncate text-13 text-ink-2">
         {change.kind === "knob" && (
           <>
@@ -208,6 +225,21 @@ function ChangeRow({ change }: { change: PendingChange }) {
         )}
       </span>
       {change.apply && <EffectBadge apply={change.apply} showLabel />}
+      {(change.kind === "file" || change.kind === "document") && proposedContent != null && (
+        <details
+          className="min-w-0 basis-full"
+          onToggle={(event) => setShowDiff(event.currentTarget.open)}
+        >
+          <summary className="cursor-pointer text-12 text-accent">
+            {t("engineConsole.review.fileDiff")}
+          </summary>
+          {showDiff && (
+            <div className="mt-2">
+              <DiffBlock oldBody={currentContent} newBody={proposedContent} />
+            </div>
+          )}
+        </details>
+      )}
     </li>
   );
 }

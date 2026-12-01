@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { useApp } from "@/lib/store";
 import { useT } from "@/lib/useT";
 import { edgeSentence } from "@/lib/edgeSentence";
 import { neighborhoodOf, type LinkIndex, type NeighborRow } from "@/lib/structureLens";
@@ -26,10 +25,12 @@ const ROWS_VISIBLE = 12;
 export function NeighborhoodCard({
   index,
   path,
+  onOpen,
   titleOf,
 }: {
   index: LinkIndex;
   path: string;
+  onOpen: (path: string, trigger: string, anchor?: string | null) => void;
   /** The name to print for a neighbour, by path; the unit's own (file-stem) title otherwise. */
   titleOf?: (path: string) => string | null;
 }) {
@@ -40,12 +41,16 @@ export function NeighborhoodCard({
       <Direction
         title={t("library.neighborhood.out", { count: outgoing.length })}
         rows={outgoing}
+        direction="outgoing"
+        onOpen={onOpen}
         empty={t("library.neighborhood.emptyOut")}
         titleOf={titleOf}
       />
       <Direction
         title={t("library.neighborhood.in", { count: incoming.length })}
         rows={incoming}
+        direction="incoming"
+        onOpen={onOpen}
         empty={t("library.neighborhood.emptyIn")}
         titleOf={titleOf}
       />
@@ -57,15 +62,18 @@ function Direction({
   title,
   rows,
   empty,
+  direction,
+  onOpen,
   titleOf,
 }: {
   title: string;
   rows: NeighborRow[];
   empty: string;
+  direction: "outgoing" | "incoming";
+  onOpen: (path: string, trigger: string, anchor?: string | null) => void;
   titleOf?: (path: string) => string | null;
 }) {
   const t = useT();
-  const select = useApp((s) => s.select);
   const [expanded, setExpanded] = useState(false);
   const overflowing = rows.length > ROWS_VISIBLE;
   return (
@@ -84,11 +92,12 @@ function Direction({
                 <li key={row.path} className="border-b border-line last:border-b-0">
                   <button
                     type="button"
-                    // By PATH, and not by the row's `documentId`: a neighbour may be the
-                    // RECORD an archive left standing at a live path, and a record names the
-                    // same subject as the full copy under `archive/`. The lens rows are
-                    // keyed by path for that reason, and the jump keeps their address.
-                    onClick={() => select({ kind: "document", id: row.path })}
+                    data-library-link={`neighbor:${direction}:${row.path}`}
+                    onClick={() => onOpen(
+                      direction === "incoming" ? row.volume ?? row.path : row.path,
+                      `neighbor:${direction}:${row.path}`,
+                      direction === "incoming" ? row.anchor : null,
+                    )}
                     className="flex w-full min-w-0 flex-col gap-0.5 py-2 text-left transition-colors duration-120 hover:bg-hover"
                   >
                     <span className="flex min-w-0 items-baseline gap-2">

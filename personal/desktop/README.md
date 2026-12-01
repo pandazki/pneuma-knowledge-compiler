@@ -2,8 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-A Tauri 3 developer-edition menu-bar client for a personal knowledge home. The 380-point-wide, content-sized panel has
-Dashboard, Search and Settings panes. It reads `~/.pkc` (or `PKC_HOME`), probes the
+A Tauri 3 developer-edition menu-bar client for a personal knowledge home. The panel has Library, Fold, Search, and Settings views. It reads `~/.pkc` (or `PKC_HOME`), probes the
 machine itself, and overlays each engine's `/home/status` response. It never writes
 home files: start, stop, restart, library selection, credentials and preferences go
 through `pkchome`. Launch at login uses the operating system via Tauri's autostart plugin,
@@ -13,10 +12,11 @@ default or the Settings toggle — ends the app's say, so login the Owner turned
 a registration the system refuses records nothing, and Settings shows the switch off with the
 system's reason.
 
-The 920-point panel opens directly on Fold attention. Switch Project river / Attention atlas / Living field / Review mosaics / Thread lines / Give & take,
-leave notes or use the time machine; the engine serves the same board to the console.
-Settings are per library. Library health and sync controls remain under **Library & sync status**.
-This requires the matching personal engine version; a stopped engine retains the health controls.
+The panel starts at 920 points wide and fits the display. Library shows the current
+library's health, sync, and queue controls. Select **Fold** for Project river, Attention
+atlas, Living field, Review mosaics, Thread lines, and Give & take. The matching
+personal engine serves the same board and per-library settings to the tray and console.
+The Library view still shows health and start controls when the engine is stopped.
 
 ## Development
 
@@ -29,11 +29,10 @@ pnpm install
 pnpm tauri dev
 ```
 
-Click the book in the menu bar to open the panel. Escape, clicking outside, or the
-close button dismisses it; quitting the tray leaves your libraries running. The
+Click the book in the menu bar to open the panel. Escape or clicking outside dismisses it; quitting the tray leaves your libraries running. The
 right-click menu offers Open PKC, Search, Call the library and Quit. On Linux,
 where a desktop does not expose tray geometry, opening uses the top-right corner
-of the active monitor.
+of the primary monitor.
 
 For an isolated manual smoke, point `PKC_HOME` at an empty temporary directory before
 launch; the icon should be grey and the panel should explain `pkchome setup`. Do not

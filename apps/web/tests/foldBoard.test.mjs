@@ -32,12 +32,16 @@ async function board(settings = false) {
     querySelector: node, querySelectorAll: () => [], getElementById: id => node('#' + id),
   };
   const polls = [], paints = [], requests = [];
+  let settingsWire;
   const context = vm.createContext({
     document, location: { search: '?locale=en' + (settings ? '&settings=1' : '') }, navigator: { language: 'en' },
     URLSearchParams, console, FormData: class { has() { return true; } get() { return '14'; } }, window: { addEventListener() {} },
     setTimeout, clearTimeout, clearInterval() {},
     setInterval(fn, delay) { if (delay === 10000) polls.push(fn); return 1; },
     forms: [['yield', '份额', 'Give & take']], color: () => '#5a9b8e',
+    settingsHTML: () => '<dialog id="fold-settings-dialog"></dialog>',
+    wireSettings: options => { settingsWire = options; },
+    viewGlyph: () => '',
     mountVisual(host, ctx) { paints.push(ctx); },
     async fetch(url) {
       requests.push(url);
@@ -55,9 +59,9 @@ async function board(settings = false) {
       return { ok: true, json: async () => value };
     },
   });
-  vm.runInContext(boardSource.replace(/^import .*\n/, ''), context);
+  vm.runInContext(boardSource.replace(/^import .*\n/gm, ''), context);
   await settle();
-  return { document, root, node, paints, requests, newest: n => { newest = n; },
+  return { document, root, node, paints, requests, settingsWire, newest: n => { newest = n; },
     offline: value => { offline = value; }, async poll() { polls[0](); await settle(); } };
 }
 
@@ -85,8 +89,8 @@ for (const editing of ['note', 'settings']) {
     input.matches = () => true;
     b.document.activeElement = input;
     if (editing === 'settings') {
-      b.node('#preferences').querySelectorAll = () => [];
-      b.node('#preferences').listeners.input({ currentTarget: b.node('#preferences') });
+      assert.ok(b.settingsWire, b.root.innerHTML);
+      b.settingsWire.setDraft({ values: { threshold: input.value } });
     }
     if (editing === 'settings') b.document.activeElement = null;
     const focused = b.document.activeElement;
@@ -111,7 +115,7 @@ for (const editing of ['note', 'settings']) {
 }
 
 test('new themes reserve colors belonging to identities outside the loaded history', () => {
-  const bindings = { 'old-theme': '#5a9b8e' };
+  const bindings = { 'old-theme': '#5a9b8e', 'old-palette-theme': '#7b79de' };
   const storage = new Map([['fold-colors-v2:synthetic', JSON.stringify(bindings)]]);
   const context = vm.createContext({
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
@@ -121,14 +125,17 @@ test('new themes reserve colors belonging to identities outside the loaded histo
     '\nglobalThis.visuals = { mountVisual, color };', context);
   const host = element();
   const ctx = { tenant: 'synthetic', form: 'yield', state: state(), history: [], path: [], t: (cn, en) => en };
-  // These synthetic IDs hash to the persisted palette slot.
+  // Both saved identities keep their slots even while absent from the current frame.
   ctx.state.root.items = [{ id: 'new-0', title: 'New', share: 1 }];
   context.visuals.mountVisual(host, ctx, {});
   const newColor = context.visuals.color('new-0');
   assert.notEqual(newColor, bindings['old-theme']);
+  const migrated = context.visuals.color('old-palette-theme');
+  assert.notEqual(migrated, bindings['old-palette-theme']);
+  assert.notEqual(migrated, newColor);
   ctx.history = [{ ...frame(1), state: { ...state(), root: { items: [{ id: 'old-theme', share: 1 }] } } }];
   context.visuals.mountVisual(host, ctx, {});
   assert.equal(context.visuals.color('old-theme'), bindings['old-theme']);
   assert.equal(context.visuals.color('new-0'), newColor);
-  assert.deepEqual(JSON.parse(storage.get('fold-colors-v2:synthetic')), { ...bindings, 'new-0': newColor });
+  assert.deepEqual(JSON.parse(storage.get('fold-colors-v2:synthetic')), { ...bindings, 'old-palette-theme': migrated, 'new-0': newColor });
 });

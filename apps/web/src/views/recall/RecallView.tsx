@@ -38,6 +38,7 @@ import { StageStrip } from "../_shared/StageStrip";
 import { useLiveLane } from "../_shared/useLiveLane";
 import { UsedClaimRow } from "../_shared/UsedClaimRow";
 import { useSourceTitles } from "../_shared/useSourceTitles";
+import "./recall.css";
 import { openSitting } from "./sitting";
 
 /**
@@ -79,7 +80,9 @@ export default function RecallView() {
   const cited = useMemo(() => recallSourceIds(rag, answer), [rag, answer]);
   const { titles } = useSourceTitles(currentUser, cited);
 
-  // Abort the deep SSE stream on unmount.
+  const snapshotId = currentKbSnapshot?.snapshot_id ?? null;
+
+  // Stop reading the stream when the reader leaves.
   useEffect(() => () => abortRef.current?.abort(), []);
 
   // deep's trail, appended one row per tool call. Named rather than inlined because it is a
@@ -92,13 +95,15 @@ export default function RecallView() {
   // clears the settled one. The abort and the clear are the courtesy; `openSitting` below is
   // what makes the drop mechanical, because a response can be in flight past any abort we
   // manage to call, and its next frame would redraw exactly what we just cleared.
-  useEffect(() => {
+  const stopReading = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
     setSearching(false);
     setLiveTrail([]);
     live.reset();
-  }, [identityEpoch, live.reset]);
+  }, [live.reset]);
+
+  useEffect(stopReading, [identityEpoch, snapshotId, stopReading]);
 
   const jumpToCitation = useCallback(
     (c: CitationEntry) =>
@@ -110,24 +115,31 @@ export default function RecallView() {
   );
 
   async function onSearch() {
-    if (!currentUser || !query.trim()) return;
+    if (!currentUser || !query.trim() || abortRef.current) return;
     // The header's read-plane pin travels with every question: a frozen snapshot answers from
     // its own copies of the retrieval layers, so this is the only thing the view has to say.
-    const snapshot = currentKbSnapshot?.snapshot_id ?? null;
-    abortRef.current?.abort();
+    const snapshot = snapshotId;
+    const ac = new AbortController();
+    abortRef.current = ac;
     // Everything this run writes goes through the sitting it opened in — the live picture as
     // much as the settled answer. If the lens changes mid-answer the store is reset and this
     // handle stops writing, so neither the completion nor the next streamed frame can
     // repopulate a cleared sitting with the previous person's question, stages or answer.
-    const sitting = openSitting(() => useApp.getState().identityEpoch, {
-      setRecallCache,
-      pushSessionAsk,
-      onStage: live.onStage,
-      onToken: live.onToken,
-      onStep: appendTrail,
-    });
+    const sitting = openSitting(
+      () => useApp.getState().identityEpoch,
+      {
+        setRecallCache,
+        pushSessionAsk,
+        onStage: live.onStage,
+        onToken: live.onToken,
+        onStep: appendTrail,
+      },
+      () =>
+        !ac.signal.aborted &&
+        (useApp.getState().currentKbSnapshot?.snapshot_id ?? null) === snapshot,
+    );
     setSearching(true);
-    setRecallCache({ error: null });
+    setRecallCache({ submittedQuery: query.trim(), error: null });
     setLiveTrail([]);
     live.reset();
     try {
@@ -136,8 +148,6 @@ export default function RecallView() {
         // written, but a slow Meili or Qdrant round trip is exactly the wait the diagram
         // exists to explain. The `done` frame carries the hit list AND its breakdown.
         setRecallCache({ answer: null, rag: null });
-        const ac = new AbortController();
-        abortRef.current = ac;
         await ragStream(
           currentUser,
           query.trim(),
@@ -158,8 +168,6 @@ export default function RecallView() {
         // lane works, the answer text arrives as it is written, and deep additionally appends
         // each tool call to the trail. The finished answer lands with the `done` frame.
         setRecallCache({ rag: null, answer: null });
-        const ac = new AbortController();
-        abortRef.current = ac;
         await recallStream(
           currentUser,
           query.trim(),
@@ -173,7 +181,7 @@ export default function RecallView() {
               // The reading room's own memory of this sitting. Client-side and nowhere
               // else: the ledger of what a library answered is the owner's, and a silent
               // visitor asked for exactly none of it to be written down.
-              sitting.pushSessionAsk({ question: query.trim(), mode, answer: a });
+              sitting.pushSessionAsk({ question: query.trim(), mode, includeArchived, answer: a });
             },
             onError: (m) => {
               if (!ac.signal.aborted) sitting.setRecallCache({ error: m });
@@ -189,7 +197,10 @@ export default function RecallView() {
     } catch (e) {
       sitting.setRecallCache({ error: (e as Error).message, rag: null, answer: null });
     } finally {
-      if (sitting.current()) setSearching(false);
+      if (sitting.current()) {
+        abortRef.current = null;
+        setSearching(false);
+      }
     }
   }
 
@@ -206,19 +217,35 @@ export default function RecallView() {
     );
   }
 
-  return (
-    // Query row and lane switch pinned, results scrolling on their own (scroll charter).
-    <div className="flex min-h-0 flex-1 flex-col gap-6">
-      <PageHeader
-        className="shrink-0"
-        title={lens === "owner" ? t("recall.title") : t("recall.readingTitle")}
-        description={
-          lens === "owner" ? t("recall.description") : t("recall.readingDescription")
-        }
-      />
-
-      {/* Query row */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
+  const hasResult = Boolean(answer || rag || searching);
+  const composer = (
+    <div key="composer" className="recall-composer" role="search">
+      <div className="recall-methods">
+        <SegmentedControl
+          aria-label={t("recall.mode.aria")}
+          value={mode}
+          onChange={(m) => {
+            stopReading();
+            setRecallCache({ mode: m as RecallMode, rag: null, answer: null, error: null });
+          }}
+          options={[
+            { value: "rag", label: t("recall.mode.rag") },
+            { value: "fast", label: t("recall.mode.fast") },
+            { value: "deep", label: t("recall.mode.deep") },
+          ]}
+        />
+        <Switch
+          checked={includeArchived}
+          onCheckedChange={(next) => {
+            stopReading();
+            setRecallCache({ includeArchived: next, rag: null, answer: null, error: null });
+          }}
+          label={<span className="text-12 text-ink-2">{t("archive.recall.include")}</span>}
+          aria-label={t("archive.recall.includeHint")}
+          wrapperClassName="shrink-0"
+        />
+      </div>
+      <div className="recall-query">
         <SearchField
           id="recall-query"
           name="query"
@@ -226,102 +253,96 @@ export default function RecallView() {
           value={query}
           onChange={(v) => setRecallCache({ query: v })}
           onKeyDown={(e) => {
-            if (e.key === "Enter") void onSearch();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+              e.preventDefault();
+              void onSearch();
+            }
           }}
           placeholder={
-            mode === "rag"
-              ? t("recall.query.placeholderRag")
-              : t("recall.query.placeholderAsk")
+            mode === "rag" ? t("recall.query.placeholderRag") : t("recall.query.placeholderAsk")
           }
           aria-label={t("recall.query.aria")}
         />
-        <SegmentedControl
-          aria-label={t("recall.mode.aria")}
-          value={mode}
-          onChange={(m) => setRecallCache({ mode: m as RecallMode })}
-          options={[
-            { value: "rag", label: t("recall.mode.rag") },
-            { value: "fast", label: t("recall.mode.fast") },
-            { value: "deep", label: t("recall.mode.deep") },
-          ]}
-        />
-        <Button
-          variant="primary"
-          loading={searching}
-          disabled={!query.trim()}
-          onClick={() => void onSearch()}
-        >
-          {mode === "rag" ? t("recall.action.search") : t("recall.action.ask")}
-        </Button>
-        {/* The archive's one exception. It sits with the question rather than in a settings
-            panel because it changes what the answer is ABOUT — and everything it admits
-            comes back labelled, so the past is never presented as the present. */}
-        <Switch
-          checked={includeArchived}
-          onCheckedChange={(next) => setRecallCache({ includeArchived: next })}
-          label={<span className="text-12 text-ink-2">{t("archive.recall.include")}</span>}
-          aria-label={t("archive.recall.includeHint")}
-          wrapperClassName="shrink-0"
-        />
+        {searching ? (
+          <Button onClick={stopReading}>{t("recall.action.stop")}</Button>
+        ) : (
+          <Button variant="primary" disabled={!query.trim()} onClick={() => void onSearch()}>
+            {mode === "rag" ? t("recall.action.search") : t("recall.action.ask")}
+          </Button>
+        )}
       </div>
+      {!hasResult && <p className="text-13 text-ink-2">{t(`recall.intent.${mode}`)}</p>}
+    </div>
+  );
 
+  return (
+    <div className={cn("recall-desk", hasResult && "recall-desk--reading")}>
+      <PageHeader
+        className="shrink-0"
+        title={lens === "owner" ? t("recall.title") : t("recall.readingTitle")}
+        actions={
+          hasResult && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => document.getElementById("recall-query")?.focus()}
+            >
+              {t("recall.editQuery")}
+            </Button>
+          )
+        }
+      />
+      {!hasResult && composer}
       {/* Results */}
       <ScrollRegion className="min-h-0 lg:flex-1">
-      {error ? (
-        <ErrorState
-          title={t("recall.error.title")}
-          error={error}
-          onRetry={() => void onSearch()}
-        />
-      ) : searching ? (
-        <LiveLanePanel
-          live={live}
-          mode={mode}
-          trail={liveTrail}
-        />
-      ) : answer ? (
-        <AnswerPanel
-          answer={answer}
-          titles={titles}
-          onJump={jumpToCitation}
-          includeArchived={includeArchived}
-        />
-      ) : rag == null ? (
-        <EmptyState
-          icon={Search}
-          title={mode === "rag" ? t("recall.empty.ragTitle") : t("recall.empty.askTitle")}
-          description={
-            mode === "rag"
-              ? t("recall.empty.ragDescription")
-              : t("recall.empty.askDescription")
-          }
-        />
-      ) : (
-        <RagPanel
-          rag={rag}
-          titles={titles}
-          onJump={jumpToCitation}
-          includeArchived={includeArchived}
-        />
-      )}
-      {/* Only in the reading room: the owner reads the same history in Consultations, as a
+        {(searching || answer || rag) && recallCache.submittedQuery && (
+          <h2 className="recall-question">{recallCache.submittedQuery}</h2>
+        )}
+        {error ? (
+          <ErrorState
+            title={t("recall.error.title")}
+            error={error}
+            onRetry={() => void onSearch()}
+          />
+        ) : searching ? (
+          <LiveLanePanel live={live} mode={mode} trail={liveTrail} />
+        ) : answer ? (
+          <AnswerPanel
+            answer={answer}
+            titles={titles}
+            onJump={jumpToCitation}
+            includeArchived={includeArchived}
+          />
+        ) : rag == null ? null : (
+          <RagPanel
+            rag={rag}
+            titles={titles}
+            onJump={jumpToCitation}
+            includeArchived={includeArchived}
+          />
+        )}
+        {/* Only in the reading room: the owner reads the same history in Consultations, as a
           server-side ledger with its evidence chains, and two lists of one thing would be
           two answers to "what did I ask". */}
-      {lens !== "owner" && sessionAsks.length > 0 && (
-        <SessionAsks
-          asks={sessionAsks}
-          onReopen={(ask) =>
-            setRecallCache({
-              query: ask.question,
-              mode: ask.mode,
-              rag: null,
-              answer: ask.answer,
-              error: null,
-            })
-          }
-        />
-      )}
+        {lens !== "owner" && sessionAsks.length > 0 && (
+          <SessionAsks
+            asks={sessionAsks}
+            onReopen={(ask) => {
+              stopReading();
+              setRecallCache({
+                includeArchived: ask.includeArchived,
+                query: ask.question,
+                submittedQuery: ask.question,
+                mode: ask.mode,
+                rag: null,
+                answer: ask.answer,
+                error: null,
+              });
+            }}
+          />
+        )}
       </ScrollRegion>
+      {hasResult && composer}
     </div>
   );
 }
@@ -356,7 +377,7 @@ function SessionAsks({
               onClick={() => onReopen(ask)}
               className="flex w-full items-baseline gap-3 rounded-1 px-1 py-2 text-left transition-colors duration-120 hover:bg-hover"
             >
-              <Mono className="w-10 shrink-0 text-12 text-ink-3">{ask.mode}</Mono>
+              <Mono className="shrink-0 text-12 text-ink-3">{t(`recall.mode.${ask.mode}`)}</Mono>
               <span className="min-w-0 flex-1 truncate text-13 text-ink">{ask.question}</span>
             </button>
           </li>
@@ -420,8 +441,6 @@ function RagPanel({
   const t = useT();
   return (
     <div className="flex flex-col gap-4">
-      <StageStrip stages={rag.stages} description={t("recall.stages.descriptionRag")} />
-      <ArchiveHiddenNote rows={rag.stages} includeArchived={includeArchived} />
       {rag.hits.length === 0 ? (
         <EmptyState
           icon={Search}
@@ -430,6 +449,13 @@ function RagPanel({
         />
       ) : (
         <HitList hits={rag.hits} titles={titles} onJump={onJump} />
+      )}
+      <ArchiveHiddenNote rows={rag.stages} includeArchived={includeArchived} />
+      {Boolean(rag.stages?.length) && (
+        <details className="recall-diagnostics">
+          <summary>{t("recall.inspection")}</summary>
+          <StageStrip stages={rag.stages} description={t("recall.stages.descriptionRag")} />
+        </details>
       )}
     </div>
   );
@@ -477,17 +503,10 @@ function HitList({
                   <span className="text-13 font-medium text-ink">
                     {titles[h.source_id] ?? h.source_id}
                   </span>
-                  <Mono className="text-12 text-ink-3">{h.source_id}</Mono>
                   <Mono className="text-12 text-ink-3">
                     b{h.block_start}–b{h.block_end}
                   </Mono>
-                  {h.paths.map((p) => (
-                    <Badge key={p}>{p}</Badge>
-                  ))}
                   {h.archived && <Badge tone="warn">{t("archive.badge")}</Badge>}
-                  <Mono className="ml-auto text-12 text-ink-3">
-                    score {h.score.toFixed(4)}
-                  </Mono>
                 </div>
                 <button
                   type="button"
@@ -496,6 +515,10 @@ function HitList({
                 >
                   {h.text}
                 </button>
+                <details className="mt-1 text-12 text-ink-3">
+                  <summary className="w-fit cursor-pointer">{t("recall.hitDetails")}</summary>
+                  <Mono className="break-all">{h.source_id} · {h.paths.join(" / ")} · {h.score.toFixed(4)}</Mono>
+                </details>
               </div>
             </li>
           );
@@ -528,6 +551,16 @@ function LiveLanePanel({
   const t = useT();
   return (
     <div className="flex flex-col gap-4">
+      {live.text ? (
+        <section>
+          <p className="text-12 text-ink-3">{t("recall.stages.answering")}</p>
+          {/* Deliberately unlinked: citations are bound once the answer settles, and a
+              half-written `[cite: s0` is not yet a citation to bind. */}
+          <p className="prose mt-1 max-w-measure text-14 whitespace-pre-wrap">{live.text}</p>
+        </section>
+      ) : (
+        live.stages.length === 0 && <SkeletonText lines={6} className="max-w-measure" />
+      )}
       <StageStrip
         live={live.stages}
         // Both deterministic lanes have a fixed vocabulary, so the diagram is drawn in the
@@ -543,16 +576,6 @@ function LiveLanePanel({
       />
       {/* deep only: the tool calls as they land. Each record already carries its own `ms`. */}
       {mode === "deep" && <TrailTimeline steps={trail} live />}
-      {live.text ? (
-        <section>
-          <p className="text-12 text-ink-3">{t("recall.stages.answering")}</p>
-          {/* Deliberately unlinked: citations are bound once the answer settles, and a
-              half-written `[cite: s0` is not yet a citation to bind. */}
-          <p className="prose mt-1 max-w-measure text-14 whitespace-pre-wrap">{live.text}</p>
-        </section>
-      ) : (
-        live.stages.length === 0 && <SkeletonText lines={6} className="max-w-measure" />
-      )}
     </div>
   );
 }
@@ -840,88 +863,28 @@ function AnswerPanel({
   let section = 1;
   return (
     <div className="flex flex-col gap-6">
-      {/* deep: the answer leads; the process folds away for checking */}
-      {answer.mode === "deep" && trail.length > 0 && (
-        <details className="max-w-measure">
-          <summary className="cursor-pointer text-13 text-ink-2">
-            {t("recall.trail.title", { count: trail.length })}
-          </summary>
-          <div className="mt-3">
-            <TrailTimeline steps={trail} heading={false} />
-          </div>
-        </details>
-      )}
-
-      <section>
-        <SectionRule no={section++} title={t("recall.answer.title")} />
-        {/* Both lanes state the omission on their own measurements: fast in a stage preview,
-            deep on each trail record. One line over both. */}
-        <ArchiveHiddenNote
-          rows={[...(answer.stages ?? []), ...trail]}
-          includeArchived={includeArchived}
-        />
-        <p className="mt-3 text-12 text-ink-3">
-          as_of <Mono title={answer.as_of}>{fmtTime(answer.as_of)}</Mono>
-        </p>
-        {answer.mode === "fast" && (
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Badge>
-              {t("recall.answer.evidenceStrategy")}: {answer.evidence_strategy ?? "ranked"}
-            </Badge>
-            <Badge>
-              {t("recall.answer.answerFormat")}: {answer.answer_format ?? "text"}
-            </Badge>
-            {answer.evidence_strategy === "select" && (
-              <Badge>
-                {t("recall.answer.selectorContribution", {
-                  claims: answer.model_selected_claims ?? 0,
-                  claimCandidates: answer.claim_candidates ?? 0,
-                  episodes: answer.model_selected_episode_summaries ?? 0,
-                  episodeCandidates: answer.episode_summary_candidates ?? 0,
-                  windows: answer.model_selected_windows ?? 0,
-                  windowCandidates: answer.window_candidates ?? 0,
-                })}
-              </Badge>
-            )}
-            {answer.answer_kind && <Badge>{answer.answer_kind}</Badge>}
-            {(answer.evidence_selection_degraded || answer.answer_format_degraded) && (
-              <Badge>
-                {t("recall.answer.degraded")}: {answer.evidence_selection_degraded ?? answer.answer_format_degraded}
-              </Badge>
-            )}
-          </div>
-        )}
-        {answer.mode === "fast" && <RoutingLine answer={answer} />}
-        {/* Both lanes: the strip renders nothing when the answer carries no stages (an
-            answer restored from the session cache), so the lane check would be noise. */}
-        <StageStrip
-          stages={answer.stages}
-          description={t(
-            answer.mode === "deep" ? "recall.stages.descriptionDeep" : "recall.stages.description",
-          )}
-        />
-        {/* The answering call's own evidence review, when its schema carried one. Collapsed
-            by default and above the answer: it explains the answer, it is not the answer, and
-            it is model output rather than evidence — so it never renders as a citation. */}
-        {answer.deliberation && (
-          <details className="mt-3 max-w-measure">
-            <summary className="cursor-pointer text-13 text-ink-2">
-              {t("recall.answer.deliberation")}
-            </summary>
-            <p className="mt-2 text-13 leading-relaxed whitespace-pre-wrap text-ink-2">
-              {answer.deliberation}
-            </p>
-          </details>
-        )}
+      <section aria-label={t("recall.answer.title")} className="recall-answer">
         <div className="prose mt-2 max-w-measure">
           {answer.answer ? (
-            <CitedAnswer text={answer.answer} handles={answer.citation_handles} />
+            <CitedAnswer titles={titles} text={answer.answer} handles={answer.citation_handles} />
           ) : (
             t("recall.answer.blank")
           )}
         </div>
-        {/* One token ledger for the whole app: Ask prints the same line for its turns. */}
-        <UsageLine usage={answer.token_usage} cost={answer.cost} className="mt-4" />
+        <ArchiveHiddenNote
+          rows={[...(answer.stages ?? []), ...trail]}
+          includeArchived={includeArchived}
+        />
+        {(answer.evidence_selection_degraded ||
+          answer.answer_format_degraded ||
+          answer.route_degraded) && (
+          <p className="mt-2 text-13 text-warn">
+            {t("recall.answer.degraded")} ·{" "}
+            {answer.evidence_selection_degraded ||
+              answer.answer_format_degraded ||
+              answer.route_degraded}
+          </p>
+        )}
       </section>
 
       {componentEvidence.length > 0 && (
@@ -964,9 +927,7 @@ function AnswerPanel({
             no={section++}
             title={t("recall.episodeSummaries.title", { count: episodeSummaries.length })}
           />
-          <p className="mt-2 text-12 text-ink-3">
-            {t("recall.episodeSummaries.description")}
-          </p>
+          <p className="mt-2 text-12 text-ink-3">{t("recall.episodeSummaries.description")}</p>
           <div className="mt-2 border-t border-line">
             {episodeSummaries.map((summary, index) => (
               <EpisodeSummaryRow
@@ -991,6 +952,66 @@ function AnswerPanel({
           </div>
         </section>
       )}
+      <details className="recall-diagnostics">
+        <summary>{t("recall.inspection")}</summary>
+        <p className="mt-3 text-12 text-ink-3">
+          as_of <Mono title={answer.as_of}>{fmtTime(answer.as_of)}</Mono>
+        </p>
+        {answer.mode === "fast" && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Badge>
+              {t("recall.answer.evidenceStrategy")}: {answer.evidence_strategy ?? "ranked"}
+            </Badge>
+            <Badge>
+              {t("recall.answer.answerFormat")}: {answer.answer_format ?? "text"}
+            </Badge>
+            {answer.evidence_strategy === "select" && (
+              <Badge>
+                {t("recall.answer.selectorContribution", {
+                  claims: answer.model_selected_claims ?? 0,
+                  claimCandidates: answer.claim_candidates ?? 0,
+                  episodes: answer.model_selected_episode_summaries ?? 0,
+                  episodeCandidates: answer.episode_summary_candidates ?? 0,
+                  windows: answer.model_selected_windows ?? 0,
+                  windowCandidates: answer.window_candidates ?? 0,
+                })}
+              </Badge>
+            )}
+            {answer.answer_kind && <Badge>{answer.answer_kind}</Badge>}
+          </div>
+        )}
+        {answer.mode === "fast" && <RoutingLine answer={answer} />}
+        {/* Both lanes: the strip renders nothing when the answer carries no stages (an
+            answer restored from the session cache), so the lane check would be noise. */}
+        <StageStrip
+          stages={answer.stages}
+          description={t(
+            answer.mode === "deep" ? "recall.stages.descriptionDeep" : "recall.stages.description",
+          )}
+        />
+        {answer.deliberation && (
+          <details className="mt-3 max-w-measure">
+            <summary className="cursor-pointer text-13 text-ink-2">
+              {t("recall.answer.deliberation")}
+            </summary>
+            <p className="mt-2 text-13 leading-relaxed whitespace-pre-wrap text-ink-2">
+              {answer.deliberation}
+            </p>
+          </details>
+        )}
+        {answer.mode === "deep" && trail.length > 0 && (
+          <details className="max-w-measure">
+            <summary className="cursor-pointer text-13 text-ink-2">
+              {t("recall.trail.title", { count: trail.length })}
+            </summary>
+            <div className="mt-3">
+              <TrailTimeline steps={trail} heading={false} />
+            </div>
+          </details>
+        )}
+
+        <UsageLine usage={answer.token_usage} cost={answer.cost} className="mt-4" />
+      </details>
     </div>
   );
 }

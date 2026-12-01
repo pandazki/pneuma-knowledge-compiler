@@ -241,3 +241,39 @@ test("and without the epoch check the very same interleaving leaks — that is w
   assert.equal(useApp.getState().recallCache.answer, ANSWER);
   assert.equal(useApp.getState().sessionAsks.length, 1);
 });
+
+test("stopping an active request drops its late frames in the same identity", () => {
+  seat("owner");
+  const seen = { stages: [], tokens: [], steps: [] };
+  const controller = new AbortController();
+  const request = openSitting(() => 1, writes(seen), () => !controller.signal.aborted);
+
+  controller.abort();
+  stream(request);
+  finish(request);
+  assert.deepEqual(seen, { stages: [], tokens: [], steps: [] });
+  assert.equal(useApp.getState().recallCache.answer, null);
+});
+
+test("recall reports a stream that ends without its terminal result", async (t) => {
+  const { ragStream } = await import(await load(path.join(SRC, "lib/api.ts")));
+  const errors = [], results = [];
+  t.mock.method(globalThis, "fetch", async () => new Response("event: stage\ndata: {}\n\n"));
+  await ragStream("synthetic", "field notes", {
+    onError: error => errors.push(error), onDone: result => results.push(result),
+  });
+  assert.equal(errors.length, 1);
+  assert.deepEqual(results, []);
+});
+
+test("a CRLF-framed stream delivers exactly one completed hit list", async (t) => {
+  const { ragStream } = await import(await load(path.join(SRC, "lib/api.ts")));
+  const result = { mode: "rag", hits: [], stages: [] };
+  const frame = "event: done\r\ndata: " + JSON.stringify(result) + "\r\n\r\n";
+  t.mock.method(globalThis, "fetch", async () => new Response(frame + frame));
+  const results = [];
+  await ragStream("synthetic", "field notes", {
+    onError: error => assert.fail(error), onDone: value => results.push(value),
+  });
+  assert.deepEqual(results, [result]);
+});

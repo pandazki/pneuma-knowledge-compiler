@@ -1,4 +1,5 @@
-import { X } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, Filter, X } from "lucide-react";
 import { fmtCount } from "@/lib/format";
 import {
   EMPTY_SOURCE_FILTER,
@@ -62,6 +63,9 @@ export function SourceFilterBar({
   const t = useT();
   const tOr = useTOr();
   const narrowed = hits !== total;
+  const [expanded, setExpanded] = useState(false);
+  const activeFacets = filter.kinds.length + filter.classes.length + filter.origins.length +
+    Number(filter.from != null || filter.to != null) + Number(filter.includeArchived);
   const active =
     filter.query.trim() !== "" ||
     filter.kinds.length > 0 ||
@@ -87,71 +91,89 @@ export function SourceFilterBar({
           wrapperClassName="min-w-0 flex-1 basis-64"
         />
 
-        <label className="flex shrink-0 items-center gap-1.5 text-12 text-ink-3">
-          <span>{t("sources.filter.range")}</span>
-          <DayField
-            value={filter.from}
-            onChange={(from) => onChange({ ...filter, from })}
-            label={t("sources.filter.rangeFrom")}
-            bounds={bounds}
-          />
-          <span aria-hidden>–</span>
-          <DayField
-            value={filter.to}
-            onChange={(to) => onChange({ ...filter, to })}
-            label={t("sources.filter.rangeTo")}
-            bounds={bounds}
-          />
-        </label>
-
-        {/* The archive dimension, and the only control here that is also a REQUEST: the
-            listing route excludes archived sources unless the call asks for them, so this
-            toggle re-crawls rather than merely re-filtering what is already held. */}
-        <Switch
-          checked={filter.includeArchived}
-          onCheckedChange={(includeArchived) => onChange({ ...filter, includeArchived })}
-          label={<span className="text-12 text-ink-2">{t("archive.sources.show")}</span>}
-          aria-label={t("archive.sources.showHint")}
-          wrapperClassName="shrink-0"
-        />
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls="source-advanced-filters"
+          onClick={() => setExpanded((open) => !open)}
+          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-2 border border-line px-2.5 text-13 text-ink-2 hover:bg-hover"
+        >
+          <Filter size={14} aria-hidden />
+          {t("sources.filter.advanced")}
+          {activeFacets > 0 && <span className="text-accent">({activeFacets})</span>}
+          <ChevronDown size={13} aria-hidden className={cn(expanded && "rotate-180")} />
+        </button>
       </div>
 
-      {facets.map((group) => (
-        <div key={group.dimension} className="flex flex-wrap items-baseline gap-1.5">
-          <span className="w-10 shrink-0 text-12 text-ink-3">
-            {t(DIMENSION_LABEL[group.dimension])}
-          </span>
-          {group.values.map((value) => (
-            <Chip
-              key={value.value}
-              label={tOr(`${VALUE_FAMILY[group.dimension]}.${value.value}`, value.value)}
-              count={value.count}
-              selected={value.selected}
-              ariaLabel={t("sources.filter.chipAria", {
-                dimension: t(DIMENSION_LABEL[group.dimension]),
-                value: tOr(`${VALUE_FAMILY[group.dimension]}.${value.value}`, value.value),
-                count: value.count,
-              })}
-              onClick={() =>
-                onChange(
-                  withDimension(
-                    filter,
-                    group.dimension,
-                    toggleValue(
-                      group.dimension === "kind"
-                        ? filter.kinds
-                        : group.dimension === "origin"
-                          ? filter.origins
-                          : filter.classes,
-                      value.value,
-                    ),
-                  ),
-                )
-              }
+      <div id="source-advanced-filters" hidden={!expanded} className={cn(expanded && "flex flex-col gap-2.5 border-t border-line pt-3")}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex max-w-full flex-wrap items-center gap-1.5 text-12 text-ink-3">
+            <span>{t("sources.filter.range")}</span>
+            <DayField
+              value={filter.from}
+              onChange={(from) => onChange({ ...filter, from })}
+              label={t("sources.filter.rangeFrom")}
+              bounds={bounds}
             />
-          ))}
+            <span aria-hidden>–</span>
+            <DayField
+              value={filter.to}
+              onChange={(to) => onChange({ ...filter, to })}
+              label={t("sources.filter.rangeTo")}
+              bounds={bounds}
+            />
+          </div>
+
+          {/* The archive dimension, and the only control here that is also a REQUEST: the
+              listing route excludes archived sources unless the call asks for them, so this
+              toggle re-crawls rather than merely re-filtering what is already held. */}
+          <Switch
+            checked={filter.includeArchived}
+            onCheckedChange={(includeArchived) => onChange({ ...filter, includeArchived })}
+            label={<span className="text-12 text-ink-2">{t("archive.sources.show")}</span>}
+            aria-label={t("archive.sources.showHint")}
+            wrapperClassName="shrink-0"
+          />
         </div>
-      ))}
+
+        {facets.map((group) => (
+          <div key={group.dimension} className="flex flex-wrap items-baseline gap-1.5">
+            <span className="w-10 shrink-0 text-12 text-ink-3">
+              {t(DIMENSION_LABEL[group.dimension])}
+            </span>
+            {group.values.map((value) => (
+              <Chip
+                key={value.value}
+                label={tOr(`${VALUE_FAMILY[group.dimension]}.${value.value}`, value.value)}
+                count={value.count}
+                selected={value.selected}
+                ariaLabel={t("sources.filter.chipAria", {
+                  dimension: t(DIMENSION_LABEL[group.dimension]),
+                  value: tOr(`${VALUE_FAMILY[group.dimension]}.${value.value}`, value.value),
+                  count: value.count,
+                })}
+                onClick={() =>
+                  onChange(
+                    withDimension(
+                      filter,
+                      group.dimension,
+                      toggleValue(
+                        group.dimension === "kind"
+                          ? filter.kinds
+                          : group.dimension === "origin"
+                            ? filter.origins
+                            : filter.classes,
+                        value.value,
+                      ),
+                    ),
+                  )
+                }
+              />
+            ))}
+          </div>
+        ))}
+
+      </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p aria-live="polite" className="text-12 text-ink-3">

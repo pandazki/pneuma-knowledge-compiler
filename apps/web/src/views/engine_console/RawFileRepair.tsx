@@ -44,9 +44,10 @@ export function RawFileRepair({
   const [loaded, setLoaded] = useState<string | null>(null);
   const [content, setContent] = useState("");
   const [label, setLabel] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState<string | null>(null);
+  const editingPath = loaded === path ? loaded : null;
 
   useEffect(() => {
     if (open) setPath((current) => current ?? suggestedPath ?? null);
@@ -58,9 +59,6 @@ export function RawFileRepair({
   useEffect(() => {
     if (!open || !path) return;
     let live = true;
-    setBusy(true);
-    setError(null);
-    setApplied(null);
     getFile(path)
       .then((file) => {
         if (!live) return;
@@ -72,9 +70,6 @@ export function RawFileRepair({
         setContent("");
         setLoaded(null);
         setError(e.message);
-      })
-      .finally(() => {
-        if (live) setBusy(false);
       });
     return () => {
       live = false;
@@ -82,27 +77,32 @@ export function RawFileRepair({
   }, [open, path]);
 
   const apply = async () => {
-    if (!loaded || label.trim() === "") return;
-    setBusy(true);
+    if (!editingPath || applying || label.trim() === "") return;
+    setApplying(true);
     setError(null);
     try {
-      const result = await applyChanges([{ path: loaded, content }], label.trim());
+      const result = await applyChanges([{ path: editingPath, content }], label.trim());
       setApplied(result.sha);
       onApplied();
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      setApplying(false);
     }
+  };
+
+  const selectFile = (next: string | null) => {
+    setPath(next);
+    setLoaded(null);
+    setContent("");
+    setError(null);
+    setApplied(null);
+    setLabel("");
   };
 
   const close = (next: boolean) => {
     onOpenChange(next);
-    if (!next) {
-      setError(null);
-      setApplied(null);
-      setLabel("");
-    }
+    if (!next && !applying) selectFile(null);
   };
 
   return (
@@ -117,7 +117,8 @@ export function RawFileRepair({
         <p className="shrink-0 text-13 leading-6 text-ink-2">{t("engineConsole.repair.hint")}</p>
         <Select
           value={path}
-          onChange={setPath}
+          onChange={selectFile}
+          disabled={applying}
           options={files.map((f) => ({ value: f, label: f }))}
           placeholder={t("engineConsole.repair.pick")}
           aria-label={t("engineConsole.repair.pick")}
@@ -132,12 +133,18 @@ export function RawFileRepair({
             <Mono className="text-12">{error}</Mono>
           </Callout>
         )}
-        {loaded && (
+        {path && !editingPath && !error && (
+          <p role="status" className="text-13 text-ink-2">
+            {t("engineConsole.repair.loading")}
+          </p>
+        )}
+        {editingPath && (
           <>
             <TextArea
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              aria-label={loaded}
+              aria-label={editingPath}
+              readOnly={applying}
               spellCheck={false}
               className="min-h-[40vh] font-mono text-13 leading-6"
               wrapperClassName="py-3"
@@ -148,12 +155,13 @@ export function RawFileRepair({
               onChange={(e) => setLabel(e.target.value.slice(0, LABEL_MAX))}
               placeholder={t("engineConsole.review.labelPlaceholder")}
               maxLength={LABEL_MAX}
+              readOnly={applying}
             />
             <div>
               <Button
                 variant="primary"
-                loading={busy}
-                disabled={busy || label.trim() === ""}
+                loading={applying}
+                disabled={applying || label.trim() === ""}
                 onClick={apply}
               >
                 {t("engineConsole.repair.apply")}

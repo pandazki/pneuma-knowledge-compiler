@@ -88,17 +88,20 @@ exponential retry from five minutes to six hours. Failed provider output is not 
 ## Surfaces
 
 The personal engine serves one implementation at `/home/attention/view`, embedded in the
-920-point tray (650px board viewport) and console. Settings are shared per library.
-The initial view is the theme atlas; the river is an optional perspective, not a prescribed
-default. Controls and dates lead directly into the graphic. Cited reflection appears once below,
-without introductory slogans or repeated design rationale.
+tray’s Fold pane and the console. The frame fits the available space in each host. Settings are shared per library.
+Fold has a visual identity of its own. A folded vermilion mark, serif reading type and ruled
+figures carry through the board, evidence reader and settings. The current reflection opens
+beside its figure when the host has room. In a narrow pane the reader reaches the reflection
+and its citations first. The dated history strip follows the spread. Its control in the dateline
+takes the reader directly to the saved reviews. The theme atlas is the initial perspective.
 
-- **Project river**: original source-time involvement across the selected period, stable project
-  colors, explicit observation gaps and weekly totals. It reconstructs recorded activity, not prior judgments.
-- **Attention atlas**: proportional project/theme areas and actual unallocated budget; details
-  and child themes can be explored without making the root a task list.
-- **Living field**: the original Fold C WebGL2 drop shader and layout solver, with Canvas2D
-  fallback, bounded transitions, reduced-motion handling and quieter threads as small beads.
+- **Project river** shows the daily source-time observations as stepped bands, with stable
+  project colours, observation gaps and weekly totals.
+- **Attention atlas** gives each share one cell. Numbered inks correspond to the theme key,
+  hatching denotes unallocated shares, and the key opens the theme and its supporting detail.
+- **Living field** uses the Fold C drop geometry and layout solver with a matte ink treatment.
+  It supports WebGL2, a Canvas2D fallback, bounded transitions and reduced motion.
+
 - **Review mosaics**: 64-cell maps of each actually saved review, on a shared scale.
 - **Thread lines**: stable identities through saved reviews, renamed themes and changing shares;
   diagonal joins appear only for explicitly recorded merges.
@@ -106,7 +109,9 @@ without introductory slogans or repeated design rationale.
   space, on a common scale. No invented causal pairing of a donor and recipient.
 
 Each theme exposes its reason, pinned evidence, supporting details and Owner notes. Reflection
-paragraphs link to their saved evidence. Notes are Fold feedback only and do not execute tasks
+paragraphs link to their saved evidence. Opening evidence and going back returns the reader
+to the same theme or paragraph and its citation control. Escape backs out of local details
+first. Inside the tray, Command/Ctrl+K returns to library search. Notes are Fold feedback only and do not execute tasks
 or implicitly enter canonical. Source samples may be excerpts; recorded evidence stays as supplied.
 
 The fixed time machine steps, scrubs and plays saved frames, pages into earlier records, and
@@ -125,7 +130,7 @@ Developer comments/docstrings were removed or translated, and trailing whitespac
 Runtime behavior is preserved by the AST pin test.
 The complete upstream Fold v2 guide is packaged unchanged as `fold-v2.txt`; a bilingual host
 contract adapts transport and judgment purpose to this bounded retrospective evidence packet.
-The C shader/layout is vendored from `prototype/variants/c-field.mjs` at the same upstream revision.
+The drop layout and shader geometry originate from `prototype/variants/c-field.mjs` at the same upstream revision.
 These contracts are experimental and hashed per accepted frame.
 There is no runtime dependency on another application checkout. Upgrading requires explicit
 review of the upstream contract and integration tests, not an automatic repository pull.

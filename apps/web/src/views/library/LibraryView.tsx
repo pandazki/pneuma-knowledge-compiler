@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { Archive, BookMarked, ChevronRight, FileText, Inbox } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Archive, BookMarked, ChevronDown, ChevronRight, FileText, Inbox, List } from "lucide-react";
 import { useApp } from "@/lib/store";
-import type { Claim, DocumentRecord } from "@/lib/types";
+import type { Claim, DocumentRecord, Selection } from "@/lib/types";
 import { claimKey, documentDisplayTitle, type DirNode, type Model } from "@/lib/model";
 import {
   defaultCollapsedDirs,
@@ -23,7 +23,6 @@ import {
   DOC_ID_KEY,
   VOLUME_OF_KEY,
   frontmatterFields,
-  frontmatterInline,
   frontmatterValue,
   type FrontmatterField,
 } from "@/lib/frontmatter";
@@ -64,6 +63,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { ArchiveInventoryDrawer } from "@/views/archive/ArchiveInventoryDrawer";
 import { ArchiveProposalDialog } from "@/views/archive/ArchiveProposalDialog";
 import { AccessCard } from "./AccessCard";
+import { libraryReturnFor, rememberLibraryReturn, type LedgerMode } from "./readingReturn";
 import { NeighborhoodCard } from "./NeighborhoodCard";
 import { CitationList, type CitationEntry } from "@/components/CitationList";
 import { Badge } from "@/ui/Badge";
@@ -72,7 +72,6 @@ import { EmptyState } from "@/ui/EmptyState";
 import { Footnote } from "@/ui/Footnote";
 import { Mono } from "@/ui/Mono";
 import { ScrollRegion } from "@/ui/ScrollRegion";
-import { SectionRule } from "@/ui/SectionRule";
 import { SegmentedControl } from "@/ui/SegmentedControl";
 import { cn } from "@/ui/cn";
 
@@ -101,7 +100,8 @@ export default function LibraryView() {
   const lens = useApp((s) => s.lens);
 
   const currentUser = useApp((s) => s.currentUser);
-  const currentSnapshot = useApp((s) => s.currentSnapshot);
+  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
+  const frozenEmpty = useApp((s) => s.currentKbSnapshot != null && s.currentSnapshot == null);
   const docs = model?.dataset.documents.documents ?? [];
 
   /**
@@ -114,6 +114,7 @@ export default function LibraryView() {
   const fold = useMemo(() => (model ? foldArchive(model.tree) : null), [model]);
   const liveDocs = useMemo(() => splitArchived(docs).live, [docs]);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [contentsOpen, setContentsOpen] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [directoryPlan, setDirectoryPlan] = useState<{ userId: string; path: string } | null>(null);
   const archiveCandidates = useMemo(() => {
@@ -127,7 +128,7 @@ export default function LibraryView() {
       }).map((doc) => doc.path),
     );
   }, [docs, liveDocs]);
-  useEffect(() => setDirectoryPlan(null), [currentUser, currentSnapshot, lens]);
+  useEffect(() => setDirectoryPlan(null), [currentUser, readOnly, lens]);
 
   // The base's two-way link index, built once per projection: the neighbourhood card is an
   // index over ALL documents' claims, not over the one on screen, so it cannot be derived
@@ -176,14 +177,6 @@ export default function LibraryView() {
     };
   }, [model, selection, docs]);
 
-  // Arriving by deep link (#/library/claim/…): scroll the claim into view. The body is its
-  // own scroll region, so this moves that region and leaves the rest of the view put.
-  useEffect(() => {
-    if (!highlightAnchor || !activeDoc) return;
-    const el = document.getElementById(`claim-${highlightAnchor}`);
-    el?.scrollIntoView({ block: "center" });
-  }, [highlightAnchor, activeDoc]);
-
   /* --------------------------------------------------------- contents folding state */
 
   // Which directories start folded (>10 files, first level exempt) …
@@ -201,6 +194,7 @@ export default function LibraryView() {
   // so a deep link into a folded folder does not land on an invisible row.
   useEffect(() => {
     if (!askedForPath) return;
+    if (isArchivedPath(askedForPath)) setArchiveOpen(true);
     const parts = askedForPath.split("/").slice(0, -1);
     if (parts.length === 0) return;
     setOpenOverrides((prev) => {
@@ -214,18 +208,30 @@ export default function LibraryView() {
     });
   }, [askedForPath]);
 
+  function openFromContents(id: string) {
+    setContentsOpen(false);
+    select({ kind: "document", id });
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      requestAnimationFrame(() => {
+        const heading = document.getElementById("library-document-title");
+        heading?.focus({ preventScroll: true });
+        heading?.scrollIntoView({ block: "nearest" });
+      });
+    }
+  }
+
   if (!dataset || !model) {
     return (
       <>
         <PageHeader title={t("library.title")} description={t("library.descriptionShort")} />
         <EmptyState
           icon={Inbox}
-          title={t("library.empty.title")}
-          description={t("library.empty.description")}
+          title={t(frozenEmpty ? "library.empty.snapshotTitle" : "library.empty.title")}
+          description={t(frozenEmpty ? "library.empty.snapshotDescription" : "library.empty.description")}
           // Importing a source is the owner's act; a visitor offered the button would be
           // offered a page their lens does not have.
           action={
-            lens === "owner" ? (
+            lens === "owner" && !readOnly ? (
               <Button size="sm" onClick={() => setView("ingest")}>
                 {t("library.empty.action")}
               </Button>
@@ -239,13 +245,12 @@ export default function LibraryView() {
   return (
     <>
       <PageHeader
-        className="shrink-0"
+        className="mb-2 shrink-0"
         title={t("library.title")}
-        description={t("library.description", { count: liveDocs.length })}
         // The archive is the owner's judgement about attention, so its inventory is the
         // owner's page. A visitor never sees the door, and never needs to.
         actions={
-          lens === "owner" && currentUser ? (
+          lens === "owner" && currentUser && !readOnly ? (
             <Button
               size="sm"
               variant="ghost"
@@ -258,7 +263,7 @@ export default function LibraryView() {
           ) : undefined
         }
       />
-      {currentUser && (
+      {currentUser && lens === "owner" && !readOnly && (
         // Keyed by the owner: an inventory, like a proposal, belongs to ONE library, so a
         // switch REMOUNTS the drawer rather than letting the previous owner's listing (or a
         // restore dialog opened over it) survive into the next one's (I1 at the UI).
@@ -269,7 +274,7 @@ export default function LibraryView() {
           userId={currentUser}
         />
       )}
-      {currentUser && lens === "owner" && !currentSnapshot && directoryPlan?.userId === currentUser && (
+      {currentUser && lens === "owner" && !readOnly && directoryPlan?.userId === currentUser && (
         <ArchiveProposalDialog
           key={currentUser}
           open
@@ -283,9 +288,28 @@ export default function LibraryView() {
         />
       )}
       {/* Two panes, each scrolling on its own: the contents and the proof (scroll charter). */}
-      <div className="flex min-h-0 flex-1 flex-col gap-6 md:flex-row md:items-stretch">
+      <div className="mb-4 lg:hidden">
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={contentsOpen}
+          aria-controls="library-document-contents"
+          onClick={() => setContentsOpen((open) => !open)}
+        >
+          <List size={15} aria-hidden />
+          {t("library.toc.browse")}
+          <ChevronDown size={13} aria-hidden className={cn(contentsOpen && "rotate-180")} />
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-5 lg:flex-row lg:items-stretch xl:gap-8">
         {/* Left: the document tree, its count line pinned above it */}
-        <div className="flex min-h-0 w-full shrink-0 flex-col border-b border-line pb-3 md:w-64 md:border-b-0 md:pb-0">
+        <div
+          id="library-document-contents"
+          className={cn(
+            "min-h-0 w-full shrink-0 flex-col border-b border-line pb-3 lg:flex lg:w-52 lg:border-b-0 lg:border-r lg:pr-4 lg:pb-0 xl:w-56",
+            contentsOpen ? "flex" : "hidden",
+          )}
+        >
           <p className="mb-2 shrink-0 text-12 text-ink-3">
             {t("library.toc.count", { count: liveDocs.length })}
           </p>
@@ -304,7 +328,7 @@ export default function LibraryView() {
                   collapsedDefaults={collapsedDefaults}
                   openOverrides={openOverrides}
                   archiveCandidates={
-                    lens === "owner" && currentUser && !currentSnapshot
+                    lens === "owner" && currentUser && !readOnly
                       ? archiveCandidates
                       : undefined
                   }
@@ -317,12 +341,7 @@ export default function LibraryView() {
                   // A record stands among the live pages, and it shares its subject with
                   // the copy under `archive/`: the two are addressed by path, everything
                   // else by the id that survives a rename (`lib/archive.ts`).
-                  onSelect={(doc) =>
-                    select({
-                      kind: "document",
-                      id: documentAddress(doc.path, doc.document_id, doc),
-                    })
-                  }
+                  onSelect={(doc) => openFromContents(documentAddress(doc.path, doc.document_id, doc))}
                 />
               ))}
             </ul>
@@ -369,7 +388,7 @@ export default function LibraryView() {
                         // Every row here is an archived path — the half of a move whose
                         // other half stands live under the same subject. Selecting by path
                         // is what keeps the two apart.
-                        onSelect={(doc) => select({ kind: "document", id: doc.path })}
+                        onSelect={(doc) => openFromContents(doc.path)}
                       />
                     ))}
                   </ul>
@@ -383,7 +402,7 @@ export default function LibraryView() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {activeDoc ? (
             <DocumentProof
-              key={activeDoc.document_id ?? activeDoc.path}
+              key={activeDoc.path}
               doc={activeDoc}
               model={model}
               linkIndex={linkIndex}
@@ -530,11 +549,13 @@ function InlineClaimText({
   fromPath,
   resolve,
   onOpen,
+  anchor,
 }: {
   md: string;
   fromPath: string;
   resolve: (path: string) => DocumentRecord | undefined;
-  onOpen: (target: DocumentRecord) => void;
+  onOpen: (target: DocumentRecord, trigger: string | undefined) => void;
+  anchor: string | null;
 }) {
   return (
     <>
@@ -557,15 +578,14 @@ function InlineClaimText({
           }
           const target = resolve(resolveHref(fromPath, seg.href));
           if (!target) return <span key={i}>{seg.label}</span>;
+          const trigger = anchor ? `inline:${anchor}:${i}` : undefined;
           return (
             <button
               key={i}
               type="button"
               title={target.path}
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpen(target);
-              }}
+              data-library-link={trigger}
+              onClick={() => onOpen(target, trigger)}
               className="rounded-1 text-accent underline-offset-2 hover:underline"
             >
               {seg.label}
@@ -635,6 +655,7 @@ function MetaStrip({
               <button
                 type="button"
                 title={field.text}
+                data-library-link={`metadata:${field.text}`}
                 onClick={() => onOpen(field.text)}
                 className="min-w-0 rounded-1 text-left text-accent underline-offset-2 hover:underline"
               >
@@ -667,15 +688,13 @@ function MetaStrip({
 function OverviewCard({
   overview,
   fromPath,
-  frontmatter,
   onOpen,
   titleOf,
 }: {
-  overview: DocumentOverview | null;
+  overview: DocumentOverview;
   /** The document this card belongs to — a connection's href is written relative to it. */
   fromPath: string;
-  frontmatter: [string, unknown][];
-  onOpen: (path: string) => void;
+  onOpen: (path: string, trigger: string) => void;
   /** The target's title, or null when this projection carries no such document. */
   titleOf: (path: string) => string | null;
 }) {
@@ -688,70 +707,60 @@ function OverviewCard({
     ] as const
   ).filter(([, text]) => !!text);
   const connections = overview?.connections ?? [];
-  const hasRegion = slots.length > 0 || connections.length > 0;
   return (
-    <section className="mt-5">
-      <SectionRule no={1} title={t("library.overview.title")} />
-      {/* The note speaks for the overview region. A card carrying only the facts must not
-          claim a picture the document never wrote. */}
-      {hasRegion && <p className="mt-2 text-12 text-ink-3">{t("library.overview.note")}</p>}
-      <div className="mt-3 rounded-1 border border-line">
-        {frontmatter.length > 0 && (
-          <MetaStrip entries={frontmatter} onOpen={onOpen} titleOf={titleOf} />
-        )}
-        {hasRegion && (
-          <dl className="flex flex-col gap-3 p-4">
-            {slots.map(([slot, text]) => (
-              <div key={slot} className="flex flex-col gap-1">
-                <dt className="text-12 uppercase tracking-wide text-ink-3">
-                  {t(`library.overview.${slot}`)}
-                </dt>
-                <dd className="prose max-w-measure text-ink">{text}</dd>
-              </div>
-            ))}
-            {connections.length > 0 && (
-              <div className="flex flex-col gap-1">
-                <dt className="text-12 uppercase tracking-wide text-ink-3">
-                  {t("library.overview.connections")}
-                </dt>
-                <dd>
-                  <ul className="flex flex-col gap-1">
-                    {/* A relation names the SUBJECT it points at, not the file it lives in:
-                        the body's cross-links already read as titles, and a slot printing
-                        `../projects/x.md` beside them was the one address the reader had to
-                        decode. The path stays, as the link's title attribute. */}
-                    {connections.map((c) => {
-                      // The HREF is the address; the label may be anything the compile wrote
-                      // — including, as here, the relative path itself. Resolving it against
-                      // this document is what the gate does, and what the body's cross-links
-                      // already do.
-                      const target = resolveHref(fromPath, c.href) || c.path;
-                      const title = titleOf(target);
-                      return (
-                        <li key={c.path} className="flex flex-wrap items-baseline gap-2">
-                          {title != null ? (
-                            <button
-                              type="button"
-                              title={target}
-                              onClick={() => onOpen(target)}
-                              className="text-13 text-accent underline-offset-2 hover:underline"
-                            >
-                              {title}
-                            </button>
-                          ) : (
-                            <Mono className="text-12 text-ink-3">{c.path}</Mono>
-                          )}
-                          <span className="min-w-0 text-13 text-ink-2">{c.relation}</span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </dd>
-              </div>
-            )}
-          </dl>
-        )}
-      </div>
+    <section id="library-overview" tabIndex={-1} className="mt-5 scroll-mt-4 focus-visible:shadow-none">
+      <h3 className="font-serif text-20 text-ink">{t("library.overview.title")}</h3>
+      <dl className="mt-3 flex flex-col gap-4 border-b border-line pb-5">
+      {slots.map(([slot, text]) => (
+        <div key={slot} className="flex flex-col gap-1">
+          <dt className="text-12 text-ink-3">
+            {t(`library.overview.${slot}`)}
+          </dt>
+          <dd className="prose m-0 max-w-measure whitespace-pre-line text-ink">{text}</dd>
+        </div>
+      ))}
+      {connections.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <dt className="text-12 text-ink-3">
+            {t("library.overview.connections")}
+          </dt>
+          <dd>
+            <ul className="flex flex-col gap-1">
+              {/* A relation names the SUBJECT it points at, not the file it lives in:
+                  the body's cross-links already read as titles, and a slot printing
+                  `../projects/x.md` beside them was the one address the reader had to
+                  decode. The path stays, as the link's title attribute. */}
+              {connections.map((c) => {
+                // The HREF is the address; the label may be anything the compile wrote
+                // — including, as here, the relative path itself. Resolving it against
+                // this document is what the gate does, and what the body's cross-links
+                // already do.
+                const target = resolveHref(fromPath, c.href) || c.path;
+                const title = titleOf(target);
+                return (
+                  <li key={c.path} className="flex flex-wrap items-baseline gap-2">
+                    {title != null ? (
+                      <button
+                        type="button"
+                        title={target}
+                        data-library-link={`overview:${target}`}
+                        onClick={() => onOpen(target, `overview:${target}`)}
+                        className="text-13 text-accent underline-offset-2 hover:underline"
+                      >
+                        {title}
+                      </button>
+                    ) : (
+                      <Mono className="text-12 text-ink-3">{c.path}</Mono>
+                    )}
+                    <span className="min-w-0 text-13 text-ink-2">{c.relation}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </dd>
+        </div>
+      )}
+      </dl>
     </section>
   );
 }
@@ -779,8 +788,17 @@ function DocumentProof({
   const select = useApp((s) => s.select);
   const jump = useApp((s) => s.jump);
   const focusSource = useApp((s) => s.focusSource);
+  const sourceOpen = useApp((s) => s.sourceFocus != null);
   const currentUser = useApp((s) => s.currentUser);
   const lens = useApp((s) => s.lens);
+  const identityEpoch = useApp((s) => s.identityEpoch);
+  const plane = useApp((s) => s.currentKbSnapshot?.snapshot_id ?? s.currentSnapshot);
+  const readingScope = JSON.stringify([identityEpoch, currentUser, plane]);
+  const selection = useApp((s) => s.selection);
+  const openConsultations = useApp((s) => s.openConsultations);
+  const readOnly = useApp((s) => s.currentSnapshot != null || s.currentKbSnapshot != null);
+  const article = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const labels = model.dataset.claimLabels;
 
   // The wording lib/citations needs, injected: that module is transpiled standalone by its
@@ -789,27 +807,6 @@ function DocumentProof({
 
   const fm = doc.frontmatter ?? {};
   const fmEntries = Object.entries(fm);
-  // One line of frontmatter for the pinned masthead, which stays legible once §01's meta strip
-  // has scrolled away. doc_id is already spelled out beside it, so it does not get said twice.
-  const fmSummary = useMemo(
-    () =>
-      frontmatterFields(fmEntries)
-        .slice(0, 4)
-        .map((f) => {
-          const key = f.labelKey ? t(f.labelKey) : f.key;
-          const value =
-            f.kind === "chips"
-              ? f.chips.join(", ")
-              : f.textKey
-                ? t(f.textKey)
-                : frontmatterInline(f.value);
-          return `${key} ${value}`;
-        })
-        .join("  ·  "),
-    // fmEntries is derived from doc; recomputing per document is the whole point. `t` is in
-    // because the masthead line now carries words, and words follow the locale toggle.
-    [doc, t],
-  );
   const patches = doc.document_id
     ? model.patchesByDocId.get(doc.document_id) ?? []
     : model.patchesByPath.get(doc.path) ?? [];
@@ -842,7 +839,11 @@ function DocumentProof({
     () => supersededCount(ledger, supersession),
     [ledger, supersession],
   );
-  const [bodyView, setBodyView] = useState<"current" | "history">("current");
+  const savedReturn = useMemo(
+    () => libraryReturnFor(window.history.state, readingScope, doc.path),
+    [readingScope, doc.path, selection],
+  );
+  const [bodyView, setBodyView] = useState<LedgerMode>(savedReturn?.mode ?? "current");
   /**
    * The archive mark, read off the PATH and off nothing else (docs/design/archive.md §2.1) —
    * the same rule the service, the gate and `rebuild_derived` read it by. A page here says so
@@ -883,27 +884,69 @@ function DocumentProof({
     [doc.path, record, fullTarget],
   );
   const focusAnchor = highlightAnchor ?? selectedAnchor;
-  // A deep link (History → “State changed” → the claim) can land ON a superseded claim. The
-  // page must not open in the one view that hides its own target.
+  const openingHistory = isSuperseded(supersession, focusAnchor);
   useEffect(() => {
-    if (focusAnchor && isSuperseded(supersession, focusAnchor)) setBodyView("history");
-  }, [focusAnchor, supersession]);
+    if (savedReturn) setBodyView(savedReturn.mode);
+    else if (openingHistory) setBodyView("history");
+  }, [focusAnchor, openingHistory, savedReturn]);
   const showingHistory = !hasChain || bodyView === "history";
   const visibleClaims = useMemo(
     () => (showingHistory ? ledger.claims : currentClaims(ledger, supersession)),
     [ledger, showingHistory, supersession],
   );
-  // Switching view re-renders the body, so the scroll has to follow the claim into it.
-  useEffect(() => {
-    if (!focusAnchor) return;
-    document.getElementById(`claim-${focusAnchor}`)?.scrollIntoView({ block: "center" });
-  }, [focusAnchor, showingHistory]);
 
-  const jumpToClaim = (site: { documentId: string | null; anchor: string }) => {
-    if (site.documentId) select({ kind: "claim", documentId: site.documentId, anchor: site.anchor });
-    else
-      document.getElementById(`claim-${site.anchor}`)?.scrollIntoView({ block: "center" });
-  };
+  // Selection still locates a claim on entry. A deliberate evidence or lineage jump also
+  // leaves the originating entry in browser history with its exact trigger and ledger mode.
+  const directAnchor = useRef(focusAnchor);
+  useEffect(() => {
+    if (sourceOpen || (savedReturn && savedReturn.mode !== bodyView)) return;
+    const claim = focusAnchor ? document.getElementById(`claim-${focusAnchor}`) : null;
+    const marker = savedReturn ? article.current?.querySelector<HTMLElement>(
+      `[data-library-link="${CSS.escape(savedReturn.trigger)}"]`,
+    ) : null;
+    const origin = marker?.matches("button, a") ? marker : marker?.querySelector<HTMLElement>("button, a");
+    if (focusAnchor && !claim && !origin) return;
+    const hash = window.location.hash;
+    const deliberateArrival = window.history.state?.libraryArrival === readingScope;
+    const frame = requestAnimationFrame(() => {
+      if (window.location.hash !== hash) return;
+      if (origin) {
+        const details = origin.closest("details");
+        if (details) details.open = true;
+        origin.scrollIntoView({ block: "center" });
+        origin.focus({ preventScroll: true });
+      } else if (claim) {
+        claim.scrollIntoView({ block: "center" });
+        if (deliberateArrival || directAnchor.current === focusAnchor) {
+          claim.querySelector<HTMLButtonElement>("[data-claim-anchor]")?.focus({ preventScroll: true });
+          directAnchor.current = null;
+        }
+      } else if (deliberateArrival) {
+        heading.current?.scrollIntoView({ block: "center" });
+        heading.current?.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [bodyView, focusAnchor, readingScope, savedReturn, sourceOpen]);
+
+  function leave(trigger: string, navigate: () => void, fromClaim?: string | null) {
+    const origin = fromClaim
+      ? { kind: "claim" as const, documentId: doc.path, anchor: fromClaim }
+      : selection ?? { kind: "document" as const, id: doc.path };
+    select(origin);
+    rememberLibraryReturn(readingScope, doc.path, trigger, bodyView);
+    navigate();
+  }
+
+  function follow(trigger: string, next: Selection, fromClaim?: string | null) {
+    leave(trigger, () => {
+      const from = window.location.hash;
+      jump(next, "library");
+      if (window.location.hash !== from) {
+        window.history.replaceState({ ...window.history.state, libraryArrival: readingScope }, "");
+      }
+    }, fromClaim);
+  }
 
   // Consecutive list_items merge into one list; paragraphs each stand alone.
   const groups = useMemo(() => {
@@ -967,6 +1010,9 @@ function DocumentProof({
     const sideDisputed = note?.disputed ?? disputedNote;
     const sideOpen = note?.open_question ?? openQuestionNote;
     const flags = c.flags ?? [];
+    const claimSelection: Selection = c.anchor
+      ? { kind: "claim", documentId: documentAddress(doc.path, doc.document_id, doc), anchor: c.anchor }
+      : null;
     const selected = !!c.anchor && c.anchor === (highlightAnchor ?? selectedAnchor);
     // Chain markers, derived from the body the exporter already ships: what replaced this
     // claim, and what this claim replaced. The raw <!-- supersedes … --> comment itself never
@@ -981,10 +1027,12 @@ function DocumentProof({
           <button
             type="button"
             title={t("library.supersession.jump", { anchor: successor.anchor })}
-            onClick={(e) => {
-              e.stopPropagation();
-              jumpToClaim(successor);
-            }}
+            data-library-link={`successor:${c.anchor}`}
+            onClick={() => follow(
+              `successor:${c.anchor}`,
+              { kind: "claim", documentId: successor.path, anchor: successor.anchor },
+              c.anchor,
+            )}
             className="rounded-1 transition-opacity duration-120 hover:opacity-80"
           >
             <Badge tone="warn">
@@ -992,17 +1040,19 @@ function DocumentProof({
             </Badge>
           </button>
         )}
-        {replaced && (
+        {replacedSite && (
           <button
             type="button"
-            title={t("library.supersession.jump", { anchor: replaced })}
-            onClick={(e) => {
-              e.stopPropagation();
-              jumpToClaim(replacedSite ?? { documentId: doc.document_id, anchor: replaced });
-            }}
+            title={t("library.supersession.jump", { anchor: replacedSite.anchor })}
+            data-library-link={`predecessor:${c.anchor}`}
+            onClick={() => follow(
+              `predecessor:${c.anchor}`,
+              { kind: "claim", documentId: replacedSite.path, anchor: replacedSite.anchor },
+              c.anchor,
+            )}
             className="rounded-1 transition-opacity duration-120 hover:opacity-80"
           >
-            <Badge>{t("library.supersession.supersedes", { anchor: replaced })}</Badge>
+            <Badge>{t("library.supersession.supersedes", { anchor: replacedSite.anchor })}</Badge>
           </button>
         )}
         {successor && successor.path !== doc.path && (
@@ -1057,12 +1107,12 @@ function DocumentProof({
             md={labeled ? labeled.rest : md}
             fromPath={doc.path}
             resolve={(path) => model.docByPath.get(path)}
-            onOpen={(target) =>
-              select({
-                kind: "document",
-                id: documentAddress(target.path, target.document_id, target),
-              })
-            }
+            anchor={c.anchor}
+            onOpen={(target, trigger) => {
+              const next = { kind: "document" as const, id: documentAddress(target.path, target.document_id, target) };
+              if (trigger) follow(trigger, next, c.anchor);
+              else select(next);
+            }}
           />
           {c.citations.map((ci, i) => {
             const key = citationKey({
@@ -1071,24 +1121,42 @@ function DocumentProof({
               blockEnd: ci.to,
             });
             const entry = citationByKey.get(key);
+            const trigger = `citation:${c.anchor}:${i}`;
             return (
-              <Footnote
-                key={`${key}-${i}`}
-                index={citationNumbers.get(key) ?? i + 1}
-                citation={{
-                  sourceId: ci.source_id,
-                  blockStart: ci.from,
-                  blockEnd: ci.to,
-                  title: typeof entry?.title === "string" ? entry.title : undefined,
-                  snippet: ci.redaction_state === "withheld" ? undefined : ci.snippet,
-                }}
-                onJump={() => focusSource(ci.source_id, { start: ci.from, end: ci.to })}
-              />
+              <span key={`${key}-${i}`} data-library-link={c.anchor ? trigger : undefined}>
+                <Footnote
+                  index={citationNumbers.get(key) ?? i + 1}
+                  citation={{
+                    sourceId: ci.source_id,
+                    blockStart: ci.from,
+                    blockEnd: ci.to,
+                    title: typeof entry?.title === "string" ? entry.title : undefined,
+                    snippet: ci.redaction_state === "withheld" ? undefined : ci.snippet,
+                  }}
+                  onJump={() => {
+                    if (claimSelection) {
+                      select(claimSelection);
+                      rememberLibraryReturn(readingScope, doc.path, trigger, bodyView);
+                    }
+                    focusSource(ci.source_id, { start: ci.from, end: ci.to });
+                  }}
+                />
+              </span>
             );
           })}
         </p>
         {c.anchor && (
-          <Mono className="mt-1 block text-12 text-ink-3">⚓ {c.anchor}</Mono>
+          claimSelection ? (
+            <button
+              type="button"
+              aria-label={t("library.body.locateClaim", { anchor: `c:${c.anchor}` })}
+              data-claim-anchor
+              className="mt-1 rounded-1 px-1 text-12 text-ink-3 hover:bg-hover hover:text-ink"
+              onClick={() => select(claimSelection)}
+            >
+              <Mono>c:{c.anchor}</Mono>
+            </button>
+          ) : <Mono className="mt-1 block text-12 text-ink-3">⚓ {c.anchor}</Mono>
         )}
       </>
     );
@@ -1097,27 +1165,14 @@ function DocumentProof({
       <div
         key={renderKey}
         id={c.anchor ? `claim-${c.anchor}` : undefined}
-        role={c.anchor && doc.document_id ? "button" : undefined}
-        tabIndex={c.anchor && doc.document_id ? 0 : undefined}
-        onClick={() =>
-          c.anchor && doc.document_id &&
-          select({ kind: "claim", documentId: doc.document_id, anchor: c.anchor })
-        }
-        onKeyDown={(e) => {
-          if ((e.key === "Enter" || e.key === " ") && c.anchor && doc.document_id) {
-            e.preventDefault();
-            select({ kind: "claim", documentId: doc.document_id, anchor: c.anchor });
-          }
-        }}
         className={cn(
-          "flex flex-col gap-2 py-3 md:flex-row md:gap-6",
-          c.anchor && doc.document_id && "cursor-pointer rounded-1",
-          selected && "bg-accent-soft",
+          "flex flex-col gap-2 px-2 py-4 lg:px-3 xl:flex-row xl:gap-6",
+          selected && "rounded-2 bg-accent-soft",
         )}
       >
         <div className="min-w-0 flex-1">{body}</div>
         {marginalia && (
-          <aside className="shrink-0 md:w-44 md:border-l md:border-line md:pl-4">
+          <aside className="shrink-0 xl:w-40 xl:border-l xl:border-line xl:pl-3">
             {marginalia}
           </aside>
         )}
@@ -1126,11 +1181,17 @@ function DocumentProof({
   };
 
   return (
-    <article className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {/* The masthead stays put: which document you are reading is never scrolled away. */}
-      <header className="sticky top-12 z-10 shrink-0 border-b border-line bg-bg pb-4 lg:static">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Mono className="min-w-0 flex-1 break-all text-12 text-ink-3">{doc.path}</Mono>
+    <article ref={article} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="shrink-0 border-b border-line bg-bg pb-3">
+        <h2
+          ref={heading}
+          id="library-document-title"
+          tabIndex={-1}
+          className="max-w-measure font-serif text-30 leading-[1.25] text-balance text-ink outline-none"
+        >
+          {doc.title}
+        </h2>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           {archived && (
             <Badge tone="warn" className="shrink-0">
               {t("archive.badge")}
@@ -1141,7 +1202,7 @@ function DocumentProof({
               {t("archive.record.badge")}
             </Badge>
           )}
-          {lens === "owner" && currentUser && (
+          {lens === "owner" && currentUser && !readOnly && (
             <Button
               size="sm"
               variant="ghost"
@@ -1162,7 +1223,8 @@ function DocumentProof({
               <button
                 type="button"
                 title={fullTarget.path}
-                onClick={() => select({ kind: "document", id: fullTarget.path })}
+                data-library-link="archive-full"
+                onClick={() => follow("archive-full", { kind: "document", id: fullTarget.path })}
                 className="rounded-1 text-accent transition-colors duration-120 hover:bg-hover hover:underline"
               >
                 <Mono className="break-all text-12">{fullTarget.path}</Mono>
@@ -1172,7 +1234,7 @@ function DocumentProof({
             )}
           </p>
         )}
-        {currentUser && (
+        {currentUser && lens === "owner" && !readOnly && (
           // Keyed by the owner, so a library switch throws the whole dialog away — plan,
           // overrides, note and any confirm still on the wire (I1 at the UI).
           <ArchiveProposalDialog
@@ -1184,65 +1246,42 @@ function DocumentProof({
             seeds={archiveSeeds}
           />
         )}
-        {/* A rolled-over subject is several files; the reader means the subject. A closed
-            volume used to say `archived_from … rollover_volume 01` in words and offer no way
-            back to the page it was cut from. */}
-        {family && (
-          <nav aria-label={t("library.volumes.aria")} className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span className="text-12 text-ink-3">{t("library.volumes.label")}</span>
-            {family.map((page) => (
-              <button
-                key={page.path}
-                type="button"
-                title={page.path}
-                disabled={page.current}
-                // By path, like every other lens row: the family is keyed by path, and a
-                // page of it may be a record's subject rather than an id of its own.
-                onClick={() => select({ kind: "document", id: page.path })}
-                className={cn(
-                  "rounded-1 px-1 text-12 transition-colors duration-120",
-                  page.current
-                    ? "cursor-default font-medium text-ink"
-                    : "text-accent hover:bg-hover hover:underline",
-                )}
-              >
-                {page.main ? t("library.volumes.main") : page.label}
-              </button>
-            ))}
-          </nav>
-        )}
-        <h2 className="mt-1 max-w-measure font-serif text-30 leading-[1.25] text-balance text-ink">
-          {doc.title}
-        </h2>
-        <div className="mt-2 flex flex-wrap items-baseline gap-x-3 text-12 text-ink-3">
-          {doc.document_id && <Mono className="text-12">doc_id · {doc.document_id}</Mono>}
-          {fmSummary && (
-            <Mono className="min-w-0 flex-1 truncate text-12" title={fmSummary}>
-              {fmSummary}
-            </Mono>
-          )}
-        </div>
+        <nav className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1" aria-label={t("library.proof.sections")}>
+          {[
+            ...(showOverview ? [["overview", t("library.overview.title")]] : []),
+            ["claims", t("library.body.title")],
+            ...(citations.length ? [["sources", t("library.citations.title")]] : []),
+            ["details", t("library.proof.details")],
+          ].map(([id, title]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                const target = article.current?.querySelector<HTMLElement>(`#library-${id}`);
+                if (target instanceof HTMLDetailsElement) target.open = true;
+                (target?.querySelector("summary") ?? target)?.focus({ preventScroll: true });
+                target?.scrollIntoView({ block: "start" });
+              }}
+              className="min-h-8 text-13 text-accent underline-offset-2 hover:underline"
+            >
+              {title}
+            </button>
+          ))}
+        </nav>
       </header>
 
       <ScrollRegion className="min-h-0 lg:flex-1">
-      <div className="max-w-measure">
-      {/* §01 answers "what is this" in one place: the document's structured facts as the card's
-          header strip, the compiled picture below them. It is the one part of the page a compile
-          rewrites whole, so it reads as a card rather than as a run of claims — and a document
-          with neither facts nor picture is numbered from §02, the honest statement that it has
-          said nothing about itself. */}
-      {(showOverview || fmEntries.length > 0) && (
+      <div className="mx-auto w-full max-w-measure px-1 lg:px-2">
+      {showOverview && overview && (
         <OverviewCard
-          overview={showOverview ? overview : null}
+          overview={overview}
           fromPath={doc.path}
-          frontmatter={fmEntries}
-          onOpen={(path) => {
+          onOpen={(path, trigger) => {
             const target = documentByPath(model.dataset.documents.documents, path);
-            if (target)
-              select({
-                kind: "document",
-                id: documentAddress(target.path, target.document_id, target),
-              });
+            if (target) follow(trigger, {
+              kind: "document",
+              id: documentAddress(target.path, target.document_id, target),
+            });
           }}
           titleOf={(path) => {
             const target = model.docByPath.get(path);
@@ -1251,25 +1290,22 @@ function DocumentProof({
         />
       )}
 
-      <section className="mt-6">
-        <SectionRule
-          no={2}
-          title={t("library.body.title")}
-          actions={
-            hasChain ? (
-              <SegmentedControl
-                size="sm"
-                aria-label={t("library.supersession.aria")}
-                value={bodyView}
-                onChange={(v) => setBodyView(v as "current" | "history")}
-                options={[
-                  { value: "current", label: t("library.supersession.current") },
-                  { value: "history", label: t("library.supersession.history") },
-                ]}
-              />
-            ) : undefined
-          }
-        />
+      <section id="library-claims" tabIndex={-1} className="mt-6 scroll-mt-4 focus-visible:shadow-none">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2">
+          <h3 className="font-serif text-20 text-ink">{t("library.body.title")}</h3>
+          {hasChain && (
+            <SegmentedControl
+              size="sm"
+              aria-label={t("library.supersession.aria")}
+              value={bodyView}
+              onChange={(v) => setBodyView(v === "history" ? "history" : "current")}
+              options={[
+                { value: "current", label: t("library.supersession.current") },
+                { value: "history", label: t("library.supersession.history") },
+              ]}
+            />
+          )}
+        </div>
         {/* The note only says something when there IS something to say: a page holding only a
             successor hides nothing, and "0 hidden" is noise. */}
         {hasChain && (showingHistory || hiddenCount > 0) && (
@@ -1300,8 +1336,8 @@ function DocumentProof({
       </section>
 
       {citations.length > 0 && (
-        <section className="mt-6">
-          <SectionRule no={3} title={t("library.citations.title")} />
+        <section id="library-sources" tabIndex={-1} className="mt-6 scroll-mt-4 focus-visible:shadow-none">
+          <h3 className="border-b border-line pb-2 font-serif text-20 text-ink">{t("library.citations.title")}</h3>
           <CitationList
             className="mt-3"
             citations={citations}
@@ -1317,67 +1353,122 @@ function DocumentProof({
         </section>
       )}
 
-      {/* Which editions wrote this page — a compile record that opens in History, and so
-          the owner's. The reading room reads the page, not the process that produced it. */}
-      {patches.length > 0 && lens === "owner" && (
-        <section className="mt-6">
-          <SectionRule no={4} title={t("library.patches.title")} />
-          <ul className="mt-3 flex flex-col">
-            {patches.map((p) => (
-              <li key={p.patch_id} className="border-b border-line last:border-b-0">
+      <details id="library-details" className="my-7 scroll-mt-4 border-y border-line py-2">
+        <summary className="min-h-9 cursor-pointer py-2 font-medium text-13 text-ink">
+          {t("library.proof.details")}
+        </summary>
+        <div className="pb-4">
+          <p className="mb-2 break-all text-12"><Mono>{doc.path}</Mono></p>
+          {family && (
+            <nav aria-label={t("library.volumes.aria")} className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="text-12 text-ink-3">{t("library.volumes.label")}</span>
+              {family.map((page) => (
                 <button
+                  key={page.path}
                   type="button"
-                  onClick={() => jump({ kind: "patch", id: p.patch_id }, "history")}
-                  className="flex w-full items-baseline gap-3 py-1.5 text-left transition-colors duration-120 hover:bg-hover"
+                  title={page.path}
+                  disabled={page.current}
+                  aria-current={page.current ? "page" : undefined}
+                  data-library-link={`volume:${page.path}`}
+                  onClick={() => follow(`volume:${page.path}`, { kind: "document", id: page.path })}
+                  className={cn(
+                    "rounded-1 px-1 text-12 transition-colors duration-120",
+                    page.current
+                      ? "cursor-default font-medium text-ink"
+                      : "text-accent hover:bg-hover hover:underline",
+                  )}
                 >
-                  <Mono className="text-12 text-accent">{p.patch_id}</Mono>
-                  <span
-                    className="min-w-0 flex-1 truncate text-12 text-ink-3"
-                    title={p.ts ?? undefined}
-                  >
-                    {p.ts ? fmtTime(p.ts) : ""}
-                  </span>
-                  <span className="shrink-0 text-12 text-ink-3">
-                    {t("library.patches.changed", {
-                      count: (p.changed_paths ?? []).length,
-                    })}
-                  </span>
+                  {page.main ? t("library.volumes.main") : t("library.volumes.closed", { number: page.label.slice(1) })}
                 </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+              ))}
+            </nav>
+          )}
 
-      {/* Last: the way OUT of this page. The exits come after the document has been read —
-          first what this is, then what it says and on whose authority, and only then where the
-          thread leads next. The pinned masthead keeps the reader's place while they scroll. */}
-      {linkIndex && (
-        <section className="mt-6">
-          <SectionRule no={5} title={t("library.neighborhood.title")} />
-          <p className="mt-2 text-12 text-ink-3">{t("library.neighborhood.note")}</p>
-          <NeighborhoodCard
-            index={linkIndex}
-            path={doc.path}
-            titleOf={(path) => {
-              const target = model.docByPath.get(path);
-              return target ? documentDisplayTitle(target) : null;
-            }}
-          />
-        </section>
-      )}
+          {fmEntries.length > 0 && (
+            <MetaStrip
+              entries={fmEntries}
+              onOpen={(path) => follow(`metadata:${path}`, { kind: "document", id: path })}
+              titleOf={(path) => {
+                const target = model.docByPath.get(path);
+                return target ? documentDisplayTitle(target) : null;
+              }}
+            />
+          )}
+          {/* Which editions wrote this page — a compile record that opens in History, and so
+              the owner's. The reading room reads the page, not the process that produced it. */}
+          {patches.length > 0 && lens === "owner" && (
+            <section className="mt-6">
+              <h3 className="border-b border-line pb-2 font-serif text-16 text-ink">{t("library.patches.title")}</h3>
+              <ul className="mt-3 flex flex-col">
+                {patches.map((p) => (
+                  <li key={p.patch_id} className="border-b border-line last:border-b-0">
+                    <button
+                      type="button"
+                      data-library-link={`patch:${p.patch_id}`}
+                      onClick={() => leave(
+                        `patch:${p.patch_id}`,
+                        () => jump({ kind: "patch", id: p.patch_id }, "history"),
+                      )}
+                      className="flex w-full items-baseline gap-3 py-1.5 text-left transition-colors duration-120 hover:bg-hover"
+                    >
+                      <Mono className="text-12 text-accent">{p.patch_id}</Mono>
+                      <span
+                        className="min-w-0 flex-1 truncate text-12 text-ink-3"
+                        title={p.ts ?? undefined}
+                      >
+                        {p.ts ? fmtTime(p.ts) : ""}
+                      </span>
+                      <span className="shrink-0 text-12 text-ink-3">
+                        {t("library.patches.changed", {
+                          count: (p.changed_paths ?? []).length,
+                        })}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
-      {/* Who has read this page, and which questions did. Last, and derived: it is the one
-          thing on the page that is not the page — joined at read time, out of the ledger,
-          and never written back into the document it is about. Owner-only, like the usage
-          panel it is the per-page face of: how often a library is read is the owner's
-          measurement of their own library, not part of reading it. */}
-      {currentUser && lens === "owner" && (
-        <section className="mt-6">
-          <SectionRule no={6} title={t("access.title")} />
-          <AccessCard userId={currentUser} path={doc.path} />
-        </section>
-      )}
+          {/* Last: the way OUT of this page. The exits come after the document has been read —
+              first what this is, then what it says and on whose authority, and only then where the
+              thread leads next. The pinned masthead keeps the reader's place while they scroll. */}
+          {linkIndex && (
+            <section className="mt-6">
+              <h3 className="border-b border-line pb-2 font-serif text-16 text-ink">{t("library.neighborhood.title")}</h3>
+              <p className="mt-2 text-12 text-ink-3">{t("library.neighborhood.note")}</p>
+              <NeighborhoodCard
+                index={linkIndex}
+                path={doc.path}
+                onOpen={(path, trigger, anchor) => follow(
+                  trigger,
+                  anchor ? { kind: "claim", documentId: path, anchor } : { kind: "document", id: path },
+                )}
+                titleOf={(path) => {
+                  const target = model.docByPath.get(path);
+                  return target ? documentDisplayTitle(target) : null;
+                }}
+              />
+            </section>
+          )}
+
+          {/* Who has read this page, and which questions did. Last, and derived: it is the one
+              thing on the page that is not the page — joined at read time, out of the ledger,
+              and never written back into the document it is about. Owner-only, like the usage
+              panel it is the per-page face of: how often a library is read is the owner's
+              measurement of their own library, not part of reading it. */}
+          {currentUser && lens === "owner" && (
+            <section className="mt-6">
+              <h3 className="border-b border-line pb-2 font-serif text-16 text-ink">{t("access.title")}</h3>
+              <AccessCard
+                userId={currentUser}
+                path={doc.path}
+                onOpenConsultations={() => leave("consultations", () => openConsultations(doc.path))}
+              />
+            </section>
+          )}
+        </div>
+      </details>
       </div>
       </ScrollRegion>
     </article>

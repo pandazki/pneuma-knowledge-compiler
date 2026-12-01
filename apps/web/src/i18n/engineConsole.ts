@@ -7,9 +7,13 @@ import { defineMessages } from "./define";
  */
 export const engineConsole = defineMessages({
   zh: {
+    "engineConsole.workspace.title": "引擎配置",
+    "engineConsole.workspace.intro": "查看当前生效的配置，按阶段调整，再审阅草稿。",
+    "engineConsole.workspace.pipeline": "查看流水线和访问路径",
     "engineConsole.title": "引擎控制台",
     "engineConsole.description":
       "一台可检查、可调试、可版本化的知识编译引擎。拖动画布，选择阶段开始检查。",
+    "engineConsole.compactDescription": "查看知识编译引擎的访问通路和各阶段配置。",
     "engineConsole.loading": "正在读取引擎…",
 
     "engineConsole.map.legend": "实线 = 已接通的通路 · 虚线 = 条件未满足",
@@ -28,6 +32,7 @@ export const engineConsole = defineMessages({
     "engineConsole.route.planInactive": "当前接收方案未建立此层",
     "engineConsole.route.planDependent": "按每份来源的接收方案决定",
     "engineConsole.stage.open": "打开{stage}的配置",
+    "engineConsole.stage.picker": "查看阶段",
     "engineConsole.stage.knobs": "配置项",
     "engineConsole.stage.file": "引擎文件",
     "engineConsole.stage.doc": "设计文档",
@@ -134,6 +139,7 @@ export const engineConsole = defineMessages({
     "engineConsole.review.applied": "已应用为版本 {sha}",
     "engineConsole.review.effects": "生效范围",
     "engineConsole.review.document": "整份文档更新",
+    "engineConsole.review.fileDiff": "查看文件差异",
     "engineConsole.review.fileRestore": "以历史版本的完整文件替换",
     "engineConsole.review.overlaySet": "覆盖子句",
     "engineConsole.review.overlayRemove": "移除覆盖",
@@ -182,6 +188,11 @@ export const engineConsole = defineMessages({
     "engineConsole.studio.emptyHint": "后端注册模型可见表面后，它们会按生命周期出现在这里。",
     "engineConsole.studio.surfaces": "提示词表面",
     "engineConsole.studio.surfacesHint": "按模型调用场景浏览，而不是猜目录键。",
+    "engineConsole.studio.pane": "提示词工坊视图",
+    "engineConsole.studio.pane.read": "阅读提示词",
+    "engineConsole.studio.pane.edit": "编辑子句",
+    "engineConsole.studio.clausePicker": "选择子句",
+    "engineConsole.studio.jumpToOverride": "跳到覆盖设置",
     "engineConsole.studio.expandAll": "展开全部生命周期组",
     "engineConsole.studio.collapseAll": "收起全部生命周期组",
     "engineConsole.studio.surfaceCount": "{count} 个表面",
@@ -268,6 +279,7 @@ export const engineConsole = defineMessages({
     "engineConsole.repair.hint":
       "逐个文件原样读取，与解析无关。改好后走正常的 apply：同一套校验，同样落成一个带标签的版本。",
     "engineConsole.repair.pick": "选择要修复的文件…",
+    "engineConsole.repair.loading": "正在读取文件…",
     "engineConsole.repair.apply": "应用修复",
 
     "engineConsole.version.head": "HEAD {sha}",
@@ -277,9 +289,13 @@ export const engineConsole = defineMessages({
     "engineConsole.version.cleanShort": "引擎目录与 HEAD 一致",
   },
   en: {
+    "engineConsole.workspace.title": "Engine configuration",
+    "engineConsole.workspace.intro": "See what is active, adjust the stage that owns it, and review your draft before applying.",
+    "engineConsole.workspace.pipeline": "Explore the pipeline and access paths",
     "engineConsole.title": "Engine Console",
     "engineConsole.description":
       "An inspectable, tunable, versioned knowledge compiler. Pan the canvas and select a stage to inspect it.",
+    "engineConsole.compactDescription": "Inspect the knowledge compiler’s access routes and stage settings.",
     "engineConsole.loading": "Reading the engine…",
 
     "engineConsole.map.legend": "Solid = wired path · dashed = condition unmet",
@@ -298,6 +314,7 @@ export const engineConsole = defineMessages({
     "engineConsole.route.planInactive": "not built by the current intake plan",
     "engineConsole.route.planDependent": "decided per source by its intake plan",
     "engineConsole.stage.open": "Open the {stage} configuration",
+    "engineConsole.stage.picker": "Inspect stage",
     "engineConsole.stage.knobs": "Knobs",
     "engineConsole.stage.file": "Engine file",
     "engineConsole.stage.doc": "Design doc",
@@ -408,6 +425,7 @@ export const engineConsole = defineMessages({
     "engineConsole.review.applied": "Applied as version {sha}",
     "engineConsole.review.effects": "Effects",
     "engineConsole.review.document": "Whole-document update",
+    "engineConsole.review.fileDiff": "View file diff",
     "engineConsole.review.fileRestore": "Replace with the complete file from this version",
     "engineConsole.review.overlaySet": "Override clause",
     "engineConsole.review.overlayRemove": "Remove override",
@@ -458,6 +476,11 @@ export const engineConsole = defineMessages({
     "engineConsole.studio.emptyHint": "Once the backend registers model-visible surfaces, they appear here by lifecycle.",
     "engineConsole.studio.surfaces": "Prompt surfaces",
     "engineConsole.studio.surfacesHint": "Browse by model call instead of guessing catalogue keys.",
+    "engineConsole.studio.pane": "Prompt Studio view",
+    "engineConsole.studio.pane.read": "Read prompt",
+    "engineConsole.studio.pane.edit": "Edit clause",
+    "engineConsole.studio.clausePicker": "Choose clause",
+    "engineConsole.studio.jumpToOverride": "Go to override",
     "engineConsole.studio.expandAll": "Expand all lifecycle groups",
     "engineConsole.studio.collapseAll": "Collapse all lifecycle groups",
     "engineConsole.studio.surfaceCount": "{count} surface{count||s}",
@@ -546,6 +569,7 @@ export const engineConsole = defineMessages({
     "engineConsole.repair.hint":
       "One file, read verbatim, with no resolution involved. Fixing it goes through the ordinary apply: same validation, same labelled version.",
     "engineConsole.repair.pick": "Choose the file to repair…",
+    "engineConsole.repair.loading": "Reading file…",
     "engineConsole.repair.apply": "Apply the repair",
 
     "engineConsole.version.head": "HEAD {sha}",

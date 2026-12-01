@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MessagesSquare } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowUpRight, BookOpen, ChevronDown, MessagesSquare, Plus } from "lucide-react";
 import { deriveVisitorClass } from "@/lib/lenses";
 import { useApp, type AskTurn } from "@/lib/store";
 import {
@@ -35,10 +35,11 @@ import { ErrorState } from "@/ui/ErrorState";
 import { Mono } from "@/ui/Mono";
 import { NumberField } from "@/ui/NumberField";
 import { SearchField } from "@/ui/SearchField";
-import { SectionRule } from "@/ui/SectionRule";
+import "./briefings.css";
 import { Select } from "@/ui/Select";
 import { SkeletonText } from "@/ui/Skeleton";
 import { TextField } from "@/ui/TextField";
+import { TextArea } from "@/ui/TextArea";
 import { CitedAnswer } from "../_shared/CitedAnswer";
 import { StageStrip } from "../_shared/StageStrip";
 import { UsageLine } from "../_shared/UsageLine";
@@ -53,20 +54,25 @@ const SOURCE_PAGE_SIZE = 12;
  * `store.askCache`, so jumping to Sources to read a citation and coming Back loses nothing.
  */
 export default function AskView() {
+  const currentUser = useApp((s) => s.currentUser);
+  return <BriefingAskView key={currentUser} currentUser={currentUser} />;
+}
+
+function BriefingAskView({ currentUser }: { currentUser: string | null }) {
   const t = useT();
   const tOr = useTOr();
-  const currentUser = useApp((s) => s.currentUser);
   const currentSnapshot = useApp((s) => s.currentSnapshot);
+  const frozen = useApp((s) => s.currentKbSnapshot);
+  const missingCommit = frozen !== null && !frozen.canonical_ref;
   const focusSource = useApp((s) => s.focusSource);
   const askCache = useApp((s) => s.askCache);
   const setAskCache = useApp((s) => s.setAskCache);
   const selectBriefing = useApp((s) => s.selectBriefing);
-  const { scopeQuery, selected: selectedIds, briefing, question, turns } = askCache;
+  const { composing, budget, scopeQuery, selected: selectedIds, briefing, question, turns } = askCache;
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const [sourcePage, setSourcePage] = useState<Page<SourceSummary> | null>(null);
-  const [sourcePageState, setSourcePageState] =
-    useState<CursorPageState>(firstPage);
+  const [sourcePageState, setSourcePageState] = useState<CursorPageState>(firstPage);
   const [sourceQuery, setSourceQuery] = useState("");
   const [sourceKind, setSourceKind] = useState("all");
   const [sourcesLoading, setSourcesLoading] = useState(false);
@@ -74,8 +80,7 @@ export default function AskView() {
   const sourceRequestVersion = useRef(0);
   const [history, setHistory] = useState<BriefingSummary[] | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
-  // budget_chars is a build input the store does not keep; session-only, default 4000.
-  const [budget, setBudget] = useState<number | null>(4000);
+  const [choosingSources, setChoosingSources] = useState(false);
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -83,6 +88,9 @@ export default function AskView() {
   // the stance is derived from who is at the console rather than picked beside the question.
   const visitorClass = useApp((s) => deriveVisitorClass(s.lens));
   const [askError, setAskError] = useState<string | null>(null);
+  const activeRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => () => activeRequest.current?.abort(), []);
   // Both halves of this page cost real seconds, and both are now watched the same way as
   // Recall's lanes: the build's retrieval/expansion/assembly, and each question's loop.
   const liveBuild = useLiveLane(building);
@@ -94,8 +102,15 @@ export default function AskView() {
   // it has shown, and an answer cites whatever the briefing holds — so every cited source the
   // page has not met is looked up once, through the same cache Recall and Process use.
   const cited = useMemo(
-    () => [...new Set(turns.flatMap((turn) => turn.citations.map((c) => c.source_id)))],
-    [turns],
+    () => [
+      ...new Set([
+        ...turns.flatMap((turn) => turn.citations.map((c) => c.source_id)),
+        ...(history ?? []).flatMap((entry) =>
+          entry.scope?.query?.trim() ? [] : (entry.scope?.source_ids ?? []).slice(0, 1),
+        ),
+      ]),
+    ],
+    [turns, history],
   );
   const { titles, remember } = useSourceTitles(currentUser, cited);
 
@@ -139,12 +154,10 @@ export default function AskView() {
       });
   }, [currentUser]);
 
-  useEffect(loadSources, [loadSources]);
-  useEffect(loadHistory, [loadHistory]);
-
   useEffect(() => {
-    setSourcePageState(firstPage());
-  }, [currentUser]);
+    if (composing && choosingSources) loadSources();
+  }, [composing, choosingSources, loadSources]);
+  useEffect(loadHistory, [loadHistory]);
 
   const jumpToCitation = useCallback(
     (c: CitationEntry) =>
@@ -172,8 +185,28 @@ export default function AskView() {
    * question, and the one piece of thread state that is local — the last ask error — is
    * cleared beside it. Nothing about the previous pack survives the switch. */
   function pickBriefing(next: BriefingBuilt | null) {
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    setBuilding(false);
+    setAsking(false);
     selectBriefing(next);
     setAskError(null);
+  }
+
+  function showShelf() {
+    pickBriefing(null);
+    setAskCache({ composing: false });
+    setChoosingSources(false);
+    setBuildError(null);
+  }
+
+  function scopeTitle(entry: BriefingSummary) {
+    const topic = entry.scope?.query?.trim();
+    if (topic) return topic;
+    const ids = entry.scope?.source_ids ?? [];
+    if (ids.length)
+      return (titles[ids[0]] || ids[0]) + (ids.length > 1 ? ` +${ids.length - 1}` : "");
+    return t("ask.shelf.untitled", { id: entry.briefing_id.slice(-8) });
   }
 
   function toggleSource(id: string) {
@@ -181,13 +214,25 @@ export default function AskView() {
     setAskCache({ selected: next });
   }
 
-  const canBuild = scopeQuery.trim() !== "" || selected.size > 0;
+  const canBuild = !missingCommit && (scopeQuery.trim() !== "" || selected.size > 0);
 
   async function onBuild() {
-    if (!currentUser || !canBuild) return;
+    if (!currentUser || !canBuild || activeRequest.current) return;
+    const request = new AbortController();
+    activeRequest.current = request;
     setBuilding(true);
     setBuildError(null);
     liveBuild.reset();
+    const isCurrent = () => {
+      const state = useApp.getState();
+      return (
+        !request.signal.aborted &&
+        state.currentUser === currentUser &&
+        state.currentSnapshot === currentSnapshot &&
+        state.currentKbSnapshot?.snapshot_id === frozen?.snapshot_id
+      );
+    };
+
     try {
       await buildBriefingStream(
         currentUser,
@@ -200,28 +245,44 @@ export default function AskView() {
         {
           onStage: liveBuild.onStage,
           onDone: (built) => {
-            pickBriefing(built);
+            if (!isCurrent()) return;
+            selectBriefing(built);
+            setAskError(null);
             void loadHistory();
           },
-          onError: setBuildError,
+          onError: (error) => {
+            if (isCurrent()) setBuildError(error);
+          },
         },
+        request.signal,
       );
-    } catch (e) {
-      setBuildError((e as Error).message);
+    } catch (error) {
+      if (isCurrent()) setBuildError((error as Error).message);
     } finally {
-      setBuilding(false);
+      if (activeRequest.current === request) {
+        activeRequest.current = null;
+        setBuilding(false);
+      }
     }
   }
 
   async function onAsk() {
-    // Enter in the question field arrives here too; while an answer streams, a second
-    // question must wait — two in flight would both append to the same stale thread.
-    if (asking) return;
-    if (!currentUser || !briefing || !question.trim()) return;
     const q = question.trim();
+    if (!currentUser || !briefing || !q || activeRequest.current) return;
+    const request = new AbortController();
+    activeRequest.current = request;
     setAsking(true);
     setAskError(null);
     liveAsk.reset();
+    const isCurrent = () => {
+      const state = useApp.getState();
+      return (
+        !request.signal.aborted &&
+        state.currentUser === currentUser &&
+        state.askCache.briefing?.briefing_id === briefing.briefing_id
+      );
+    };
+
     try {
       await askBriefingStream(
         currentUser,
@@ -231,6 +292,7 @@ export default function AskView() {
           onStage: liveAsk.onStage,
           onToken: liveAsk.onToken,
           onDone: (res) => {
+            if (!isCurrent()) return;
             const turn: AskTurn = {
               question: q,
               mode: "briefing",
@@ -239,344 +301,376 @@ export default function AskView() {
               handles: res.citation_handles ?? {},
               usage: res.token_usage,
               cost: res.cost ?? null,
-              verbatim:
-                res.verbatim_fetches.length > 0 ? res.verbatim_fetches : undefined,
+              verbatim: res.verbatim_fetches.length > 0 ? res.verbatim_fetches : undefined,
               stages: res.stages,
             };
             setAskCache({ turns: [...turns, turn], question: "" });
           },
-          onError: setAskError,
+          onError: (error) => {
+            if (isCurrent()) setAskError(error);
+          },
         },
-        undefined,
+        request.signal,
         visitorClass,
       );
-    } catch (e) {
-      setAskError((e as Error).message);
+    } catch (error) {
+      if (isCurrent()) setAskError((error as Error).message);
     } finally {
-      setAsking(false);
+      if (activeRequest.current === request) {
+        activeRequest.current = null;
+        setAsking(false);
+      }
     }
   }
 
-  return (
-    <div className="flex flex-col gap-8">
-      <PageHeader title={t("ask.title")} description={t("ask.description")} />
+  const current = history?.find((entry) => entry.briefing_id === briefing?.briefing_id);
+  const shelf = !briefing && !composing;
 
+  return (
+    <div className="briefing-room flex flex-col gap-6">
+      <PageHeader title={t("ask.title")} description={shelf ? t("ask.description") : undefined} />
+      {!shelf && (
+        <Button className="self-start" size="sm" variant="ghost" onClick={showShelf}>
+          <ArrowLeft size={14} aria-hidden /> {t("ask.shelf.back")}
+        </Button>
+      )}
       {briefing == null ? (
         <>
-          {/* ------------------------------------------------ build a briefing */}
-          <section>
-            <SectionRule no={1} title={t("ask.build.title")} />
-            <div className="mt-4 flex max-w-measure flex-col gap-4">
-              <TextField
-                label={t("ask.build.queryLabel")}
-                value={scopeQuery}
-                onChange={(e) => setAskCache({ scopeQuery: e.target.value })}
-                placeholder={t("ask.build.queryPlaceholder")}
-                hint={t("ask.build.queryHint")}
-              />
-              <div>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="text-13 font-medium text-ink-2">
-                    {t("ask.build.sourcesLabel")}
-                  </p>
-                  <p className="text-12 text-ink-3" aria-live="polite">
-                    {t("ask.build.selectedLabel")} <Mono>{selected.size}</Mono>
-                    <span> · {t("ask.build.matchLabel")} </span>
-                    <Mono>{fmtCount(sourcePage?.page.total ?? 0)}</Mono>
-                  </p>
-                </div>
-                <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
-                  <SearchField
-                    id="ask-source-search"
-                    name="source-query"
-                    aria-label={t("ask.build.searchAria")}
-                    placeholder={t("ask.build.searchPlaceholder")}
-                    value={sourceQuery}
-                    onChange={(value) => {
-                      setSourceQuery(value);
-                      setSourcePageState(firstPage());
-                    }}
-                  />
-                  <Select
-                    aria-label={t("ask.build.kindAria")}
-                    value={sourceKind}
-                    onChange={(value) => {
-                      setSourceKind(value);
-                      setSourcePageState(firstPage());
-                    }}
-                    options={[
-                      { value: "all", label: t("ask.build.kind.all") },
-                      { value: "meeting", label: t("ask.build.kind.meeting") },
-                      {
-                        value: "document_library",
-                        label: t("ask.build.kind.documentLibrary"),
-                      },
-                      { value: "im", label: t("ask.build.kind.im") },
-                      { value: "email", label: t("ask.build.kind.email") },
-                    ]}
-                  />
-                </div>
-                {selectedIds.length > 0 && (
-                  <details className="mt-2 rounded-2 border border-line bg-surface px-3 py-2">
-                    <summary className="cursor-pointer text-13 text-ink-2">
-                      {t("ask.build.selectedSummary")} <Mono>{selectedIds.length}</Mono>
-                    </summary>
-                    <ol className="mt-2 border-t border-line pt-1">
-                      {selectedIds.map((sourceId) => (
-                        <li
-                          key={sourceId}
-                          className="flex items-baseline justify-between gap-3 py-1 text-12"
-                        >
-                          <span className="min-w-0 truncate text-ink-2">
-                            {titles[sourceId] ?? sourceId}
-                          </span>
-                          <button
-                            type="button"
-                            className="shrink-0 rounded-1 px-1.5 py-0.5 text-ink-3 hover:bg-hover hover:text-ink"
-                            onClick={() => toggleSource(sourceId)}
-                          >
-                            {t("ask.build.remove")}
-                          </button>
-                        </li>
-                      ))}
-                    </ol>
-                  </details>
-                )}
-                {sourcesError ? (
-                  <div className="mt-2">
-                    <ErrorState
-                      title={t("ask.build.sourcesError")}
-                      error={sourcesError}
-                      onRetry={loadSources}
-                    />
-                  </div>
-                ) : sources == null ? (
-                  <SkeletonText lines={3} className="mt-2" />
-                ) : sources.length === 0 ? (
-                  <p className="mt-2 text-13 text-ink-3">
-                    {sourceQuery.trim() || sourceKind !== "all"
-                      ? t("ask.build.noMatch")
-                      : t("ask.build.noSources")}
-                  </p>
-                ) : (
-                  <>
-                    <ol className="mt-2 border-t border-line">
-                      {sources.map((s) => (
-                        <li key={s.source_id} className="border-b border-line py-2">
-                          <Checkbox
-                            checked={selected.has(s.source_id)}
-                            onCheckedChange={() => toggleSource(s.source_id)}
-                            label={s.title}
-                            hint={
-                              <Mono>
-                                {s.source_id} · {tOr(`enum.sourceKind.${s.kind}`, s.kind)} ·{" "}
-                                {t("sources.blockCount", { count: s.block_count })}
-                              </Mono>
-                            }
-                          />
-                        </li>
-                      ))}
-                    </ol>
-                    <PaginationBar
-                      pageIndex={sourcePageState.previous.length}
-                      limit={SOURCE_PAGE_SIZE}
-                      itemCount={sources.length}
-                      total={sourcePage?.page.total ?? sources.length}
-                      hasNext={sourcePage?.page.next_cursor != null}
-                      loading={sourcesLoading}
-                      noun={t("ask.build.sourceNoun")}
-                      onPrevious={() => setSourcePageState((state) => previousPage(state))}
-                      onNext={() => {
-                        const cursor = sourcePage?.page.next_cursor;
-                        if (cursor) {
-                          setSourcePageState((state) => nextPage(state, cursor));
-                        }
-                      }}
-                    />
-                  </>
-                )}
-              </div>
-              <NumberField
-                label={t("ask.build.budgetLabel")}
-                value={budget}
-                onChange={setBudget}
-                min={500}
-                max={20000}
-                step={500}
-              />
-              <p className="text-12 text-ink-3">
-                {t("ask.build.snapshotLabel")}
-                {currentSnapshot ? (
-                  <>
-                    <Mono>{currentSnapshot}</Mono>
-                    {t("ask.build.snapshotReadOnly")}
-                  </>
-                ) : (
-                  t("ask.build.snapshotHead")
-                )}
-              </p>
-              {buildError && (
-                <ErrorState
-                  title={t("ask.build.error")}
-                  error={buildError}
-                  onRetry={() => void onBuild()}
+          {composing && (
+            <section className="briefing-builder">
+              <h2>{t("ask.build.title")}</h2>
+              <div className="mt-4 flex flex-col gap-4">
+                <TextField
+                  autoFocus
+                  label={t("ask.build.queryLabel")}
+                  value={scopeQuery}
+                  onChange={(e) => setAskCache({ scopeQuery: e.target.value })}
+                  placeholder={t("ask.build.queryPlaceholder")}
+                  hint={t("ask.build.queryHint")}
                 />
-              )}
-              {/* A build runs no model at all — retrieval, expansion, assembly — which is
+                <div className="briefing-picker">
+                  <button
+                    type="button"
+                    aria-expanded={choosingSources}
+                    className="flex w-full items-center justify-between gap-3 py-2 text-left text-14"
+                    onClick={() => setChoosingSources((open) => !open)}
+                  >
+                    <span>
+                      {t("ask.build.sourcesLabel")}
+                      {selected.size > 0 && ` · ${selected.size}`}
+                    </span>
+                    <ChevronDown
+                      size={15}
+                      aria-hidden
+                      className={choosingSources ? "rotate-180" : ""}
+                    />
+                  </button>
+                  {choosingSources && (
+                    <>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                        <SearchField
+                          id="ask-source-search"
+                          name="source-query"
+                          aria-label={t("ask.build.searchAria")}
+                          placeholder={t("ask.build.searchPlaceholder")}
+                          value={sourceQuery}
+                          onChange={(value) => {
+                            setSourceQuery(value);
+                            setSourcePageState(firstPage());
+                          }}
+                        />
+                        <Select
+                          aria-label={t("ask.build.kindAria")}
+                          value={sourceKind}
+                          onChange={(value) => {
+                            setSourceKind(value);
+                            setSourcePageState(firstPage());
+                          }}
+                          options={[
+                            { value: "all", label: t("ask.build.kind.all") },
+                            { value: "meeting", label: t("ask.build.kind.meeting") },
+                            {
+                              value: "document_library",
+                              label: t("ask.build.kind.documentLibrary"),
+                            },
+                            { value: "im", label: t("ask.build.kind.im") },
+                            { value: "email", label: t("ask.build.kind.email") },
+                          ]}
+                        />
+                      </div>
+                      {selectedIds.length > 0 && (
+                        <details className="mt-2 rounded-2 border border-line bg-surface px-3 py-2">
+                          <summary className="cursor-pointer text-13 text-ink-2">
+                            {t("ask.build.selectedSummary")} <Mono>{selectedIds.length}</Mono>
+                          </summary>
+                          <ol className="mt-2 border-t border-line pt-1">
+                            {selectedIds.map((sourceId) => (
+                              <li
+                                key={sourceId}
+                                className="flex items-baseline justify-between gap-3 py-1 text-12"
+                              >
+                                <span className="min-w-0 truncate text-ink-2">
+                                  {titles[sourceId] ?? sourceId}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="shrink-0 rounded-1 px-1.5 py-0.5 text-ink-3 hover:bg-hover hover:text-ink"
+                                  onClick={() => toggleSource(sourceId)}
+                                >
+                                  {t("ask.build.remove")}
+                                </button>
+                              </li>
+                            ))}
+                          </ol>
+                        </details>
+                      )}
+                      {sourcesError ? (
+                        <div className="mt-2">
+                          <ErrorState
+                            title={t("ask.build.sourcesError")}
+                            error={sourcesError}
+                            onRetry={loadSources}
+                          />
+                        </div>
+                      ) : sources == null ? (
+                        <SkeletonText lines={3} className="mt-2" />
+                      ) : sources.length === 0 ? (
+                        <p className="mt-2 text-13 text-ink-3">
+                          {sourceQuery.trim() || sourceKind !== "all"
+                            ? t("ask.build.noMatch")
+                            : t("ask.build.noSources")}
+                        </p>
+                      ) : (
+                        <>
+                          <ol className="mt-2 border-t border-line">
+                            {sources.map((s) => (
+                              <li key={s.source_id} className="border-b border-line py-2">
+                                <Checkbox
+                                  checked={selected.has(s.source_id)}
+                                  onCheckedChange={() => toggleSource(s.source_id)}
+                                  label={s.title}
+                                  hint={
+                                    <Mono>
+                                      {s.source_id} · {tOr(`enum.sourceKind.${s.kind}`, s.kind)} ·{" "}
+                                      {t("sources.blockCount", { count: s.block_count })}
+                                    </Mono>
+                                  }
+                                />
+                              </li>
+                            ))}
+                          </ol>
+                          <PaginationBar
+                            pageIndex={sourcePageState.previous.length}
+                            limit={SOURCE_PAGE_SIZE}
+                            itemCount={sources.length}
+                            total={sourcePage?.page.total ?? sources.length}
+                            hasNext={sourcePage?.page.next_cursor != null}
+                            loading={sourcesLoading}
+                            noun={t("ask.build.sourceNoun")}
+                            onPrevious={() => setSourcePageState((state) => previousPage(state))}
+                            onNext={() => {
+                              const cursor = sourcePage?.page.next_cursor;
+                              if (cursor) {
+                                setSourcePageState((state) => nextPage(state, cursor));
+                              }
+                            }}
+                          />
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+                <details className="briefing-options">
+                  <summary>{t("ask.shelf.size")}</summary>
+                  <NumberField
+                    label={t("ask.build.budgetLabel")}
+                    value={budget}
+                    onChange={(value) => setAskCache({ budget: value })}
+                    min={500}
+                    max={20000}
+                    step={500}
+                  />
+                </details>
+                <p className="text-12 text-ink-3">
+                  {t("ask.build.snapshotLabel")}
+                  {missingCommit ? (
+                    <span>{frozen.label}</span>
+                  ) : currentSnapshot ? (
+                    <>
+                      <Mono>{currentSnapshot}</Mono>
+                      {t("ask.build.snapshotReadOnly")}
+                    </>
+                  ) : (
+                    t("ask.build.snapshotHead")
+                  )}
+                </p>
+                {buildError && (
+                  <ErrorState
+                    title={t("ask.build.error")}
+                    error={buildError}
+                    onRetry={() => void onBuild()}
+                  />
+                )}
+                {/* A build runs no model at all — retrieval, expansion, assembly — which is
                   exactly why watching it is worth something: when it takes nine seconds the
                   whole question is which of the three it spent them in. */}
-              {building && (
-                <StageStrip
-                  live={liveBuild.stages}
-                  description={t("ask.stages.buildDescription")}
-                />
-              )}
-              <div className="flex flex-col gap-1.5">
-                <Button
-                  variant="primary"
-                  loading={building}
-                  disabled={!canBuild}
-                  onClick={() => void onBuild()}
-                >
-                  {t("ask.build.action")}
-                </Button>
-                {/* A disabled control with no reason beside it reads as a broken one: the
-                    hint states the one condition a pack needs, and disappears once it holds. */}
-                {!canBuild && (
-                  <p className="text-12 text-ink-3">{t("ask.build.disabledHint")}</p>
+                {building && (
+                  <StageStrip
+                    live={liveBuild.stages}
+                    description={t("ask.stages.buildDescription")}
+                  />
                 )}
+                <div className="flex flex-col gap-1.5">
+                  <Button
+                    variant="primary"
+                    loading={building}
+                    disabled={!canBuild}
+                    onClick={() => void onBuild()}
+                  >
+                    {t("ask.build.action")}
+                  </Button>
+                  {/* A disabled control with no reason beside it reads as a broken one: the
+                    hint states the one condition a pack needs, and disappears once it holds. */}
+                  {!canBuild && (
+                    <p className="text-12 text-ink-3">
+                      {t(missingCommit ? "ask.build.missingCommit" : "ask.build.disabledHint")}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          </section>
+            </section>
+          )}
 
-          {/* ------------------------------------------------ past briefings */}
-          <section>
-            <SectionRule no={2} title={t("ask.history.title")} />
-            {history == null ? (
-              <SkeletonText lines={3} className="mt-4 max-w-measure" />
-            ) : historyError ? (
-              <div className="mt-4">
-                <ErrorState
-                  title={t("ask.history.error")}
-                  error={historyError}
-                  onRetry={loadHistory}
-                />
+          {shelf && (
+            <section>
+              <div className="briefing-shelf-heading">
+                <h2>{t("ask.history.title")}</h2>
+                <Button variant="primary" onClick={() => setAskCache({ composing: true })}>
+                  <Plus size={15} aria-hidden />
+                  {t("ask.build.title")}
+                </Button>
               </div>
-            ) : history.length === 0 ? (
-              <p className="mt-4 text-13 text-ink-3">{t("ask.history.empty")}</p>
-            ) : (
-              <ol className="mt-2 border-t border-line">
-                {history.map((b) => (
-                  <li key={b.briefing_id} className="border-b border-line px-1 py-2">
-                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          pickBriefing({
-                            briefing_id: b.briefing_id,
-                            snapshot_ref: b.snapshot_ref,
-                            // A history row carries no claims / source counts; show what it has.
-                            claims_count: 0,
-                            source_count: 0,
-                            char_count: b.char_count,
-                          })
-                        }
-                        className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1 rounded-1 px-1 py-0.5 text-left transition-colors duration-120 hover:bg-hover"
-                      >
-                        <Mono className="text-13 text-accent">{b.briefing_id}</Mono>
-                        <Mono className="text-12 text-ink-3" title={b.created_at ?? undefined}>
-                          {b.created_at ? fmtTime(b.created_at) : t("ask.history.noTime")}
-                        </Mono>
-                        <Mono className="ml-auto text-12 text-ink-3">
-                          {t("ask.history.chars", { count: b.char_count })}
-                        </Mono>
-                      </button>
-                      <BriefingText userId={currentUser} briefingId={b.briefing_id} />
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
-            <p className="mt-2 text-12 text-ink-3">{t("ask.history.hint")}</p>
-          </section>
+              {history == null ? (
+                <SkeletonText lines={3} className="mt-4 max-w-measure" />
+              ) : historyError ? (
+                <div className="mt-4">
+                  <ErrorState
+                    title={t("ask.history.error")}
+                    error={historyError}
+                    onRetry={loadHistory}
+                  />
+                </div>
+              ) : history.length === 0 ? (
+                <p className="mt-4 text-13 text-ink-3">{t("ask.history.empty")}</p>
+              ) : (
+                <ol className="briefing-shelf">
+                  {history.map((b) => (
+                    <li key={b.briefing_id} className="border-b border-line py-2">
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            pickBriefing({
+                              briefing_id: b.briefing_id,
+                              snapshot_ref: b.snapshot_ref,
+                              // A history row carries no claims / source counts; show what it has.
+                              claims_count: 0,
+                              source_count: 0,
+                              char_count: b.char_count,
+                            })
+                          }
+                          className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1 rounded-1 px-1 py-0.5 text-left transition-colors duration-120 hover:bg-hover"
+                        >
+                          <BookOpen size={17} aria-hidden className="shrink-0 text-accent" />
+                          <span className="min-w-0 flex-1">
+                            <strong className="block break-words font-serif text-18 font-medium">
+                              {scopeTitle(b)}
+                            </strong>
+                            <span className="mt-1 block text-12 text-ink-2">
+                              {b.created_at ? fmtTime(b.created_at) : t("ask.history.noTime")} ·{" "}
+                              {t("ask.history.chars", { count: b.char_count })}
+                            </span>
+                          </span>
+                          <ArrowUpRight size={14} aria-hidden />
+                        </button>
+                        <BriefingText userId={currentUser} briefingId={b.briefing_id} />
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          )}
         </>
       ) : (
         <>
-          {/* --------------------------------- built, and the ongoing question thread */}
-          <section>
-            <SectionRule
-              no={1}
-              title={t("ask.current.title")}
-              actions={
-                <Button size="sm" onClick={() => pickBriefing(null)}>
-                  {t("ask.current.rebuild")}
-                </Button>
-              }
-            />
-            <DefinitionList
-              className="mt-2 max-w-measure"
-              items={[
-                { term: "briefing_id", definition: <Mono>{briefing.briefing_id}</Mono> },
-                {
-                  term: "snapshot_ref",
-                  definition: <Mono>{briefing.snapshot_ref || t("ask.blank")}</Mono>,
-                },
-                ...(briefing.claims_count > 0 || briefing.source_count > 0
-                  ? [
-                      {
-                        term: "claims",
-                        definition: <Mono>{fmtCount(briefing.claims_count)}</Mono>,
-                      },
-                      {
-                        // `source_count` is the size of the pack's SCOPE — the sources it was
-                        // anchored to — and not the number of sources its answers end up
-                        // citing. A pack gathered by query is anchored to none, which is why
-                        // this line read "sources 0" beside two dozen cited claims.
-                        term: t("ask.current.anchoredSources"),
-                        definition: <Mono>{fmtCount(briefing.source_count)}</Mono>,
-                      },
-                    ]
-                  : []),
-                {
-                  term: t("ask.current.chars"),
-                  definition: <Mono>{fmtCount(briefing.char_count)}</Mono>,
-                },
-              ]}
-            />
-            {/* What the build itself cost, beside what it produced. Renders nothing for a
-                briefing picked out of history — that one was built in another session, and
-                its breakdown comes back with the pack instead (BriefingText below). */}
-            <StageStrip
-              stages={briefing.stages}
-              description={t("ask.stages.buildDescription")}
-            />
-            <div className="mt-3 flex max-w-measure flex-wrap items-baseline gap-2">
+          <section aria-labelledby="ask-briefing-heading" className="border-y border-line py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 id="ask-briefing-heading" className="break-words font-serif text-24 leading-snug">
+                {current ? scopeTitle(current) : t("ask.current.title")}
+              </h2>
+            </div>
+            <div className="mt-1 max-w-measure">
               <BriefingText
+                key={briefing.briefing_id}
                 userId={currentUser}
                 briefingId={briefing.briefing_id}
-                showStages={false}
+                showStages={!briefing.stages?.length}
+                summary={
+                  <>
+                    <DefinitionList
+                      className="mt-2"
+                      items={[
+                        {
+                          term: t("ask.shelf.record"),
+                          definition: <Mono>{briefing.briefing_id}</Mono>,
+                        },
+                        {
+                          term: t("ask.build.snapshotLabel"),
+                          definition: <Mono>{briefing.snapshot_ref || t("ask.blank")}</Mono>,
+                        },
+                        ...(briefing.claims_count > 0 || briefing.source_count > 0
+                          ? [
+                              {
+                                term: t("ask.shelf.claims"),
+                                definition: <Mono>{fmtCount(briefing.claims_count)}</Mono>,
+                              },
+                              {
+                                term: t("ask.current.anchoredSources"),
+                                definition: <Mono>{fmtCount(briefing.source_count)}</Mono>,
+                              },
+                            ]
+                          : []),
+                        {
+                          term: t("ask.current.chars"),
+                          definition: <Mono>{fmtCount(briefing.char_count)}</Mono>,
+                        },
+                      ]}
+                    />
+                    <StageStrip
+                      stages={briefing.stages}
+                      description={t("ask.stages.buildDescription")}
+                    />
+                  </>
+                }
               />
             </div>
           </section>
 
-          <section>
-            <SectionRule no={2} title={t("ask.thread.title")} />
-            {turns.length === 0 ? (
-              <div className="mt-4">
-                <EmptyState
-                  icon={MessagesSquare}
-                  title={t("ask.thread.emptyTitle")}
-                  description={t("ask.thread.emptyDescription")}
-                />
-              </div>
-            ) : (
-              <div className="mt-4 flex flex-col gap-8">
+          <section aria-labelledby="ask-thread-heading" className="max-w-measure">
+            <h2 id="ask-thread-heading" className="font-serif text-20 text-ink">
+              {t("ask.thread.title")}
+            </h2>
+            {turns.length > 0 && (
+              <div className="mt-4 flex flex-col divide-y divide-line border-y border-line">
                 {turns.map((turn, i) => (
-                  <article key={i}>
-                    <p className="text-14 font-medium text-ink">{turn.question}</p>
+                  <article key={i} className="py-5">
+                    <h3 className="whitespace-pre-wrap break-words text-14 font-medium text-ink">
+                      {turn.question}
+                    </h3>
                     <div className="prose mt-2 max-w-measure">
                       {turn.answer ? (
-                        <CitedAnswer text={turn.answer} handles={turn.handles} />
+                        <CitedAnswer titles={titles} text={turn.answer} handles={turn.handles} />
                       ) : (
                         t("ask.blank")
                       )}
@@ -598,20 +692,30 @@ export default function AskView() {
                       </Callout>
                     )}
                     <UsageLine usage={turn.usage} cost={turn.cost} className="mt-2" />
-                    {/* This turn's own loop: the turns it took, the tools it reached for, and
-                        the total around them. The pack is not in it — it was built once. */}
-                    <StageStrip
-                      stages={turn.stages}
-                      description={t("ask.stages.askDescription")}
-                    />
-                    {turn.verbatim && turn.verbatim.length > 0 && (
-                      <details className="mt-2 max-w-measure">
-                        <summary className="cursor-pointer text-13 text-ink-2">
-                          {t("ask.thread.verbatim", { count: turn.verbatim.length })}
+                    {(Boolean(turn.stages?.length) || Boolean(turn.verbatim?.length)) && (
+                      <details className="group/run mt-2">
+                        <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-1.5 rounded-1 px-1 text-13 text-ink-2 hover:bg-hover [&::-webkit-details-marker]:hidden">
+                          <ChevronDown
+                            size={14}
+                            aria-hidden
+                            className="transition-transform duration-120 group-open/run:rotate-180"
+                          />
+                          {t("ask.thread.runDetails")}
                         </summary>
-                        <pre className="mt-2 max-h-64 overflow-auto rounded-2 border border-line bg-surface p-3 font-mono text-12 whitespace-pre-wrap text-ink-2">
-                          {JSON.stringify(turn.verbatim, null, 2)}
-                        </pre>
+                        <StageStrip
+                          stages={turn.stages}
+                          description={t("ask.stages.askDescription")}
+                        />
+                        {turn.verbatim && turn.verbatim.length > 0 && (
+                          <>
+                            <p className="mt-3 text-12 text-ink-2">
+                              {t("ask.thread.verbatim", { count: turn.verbatim.length })}
+                            </p>
+                            <pre className="mt-1 max-h-64 overflow-auto rounded-2 border border-line bg-surface p-3 font-mono text-12 whitespace-pre-wrap text-ink-2">
+                              {JSON.stringify(turn.verbatim, null, 2)}
+                            </pre>
+                          </>
+                        )}
                       </details>
                     )}
                   </article>
@@ -619,54 +723,63 @@ export default function AskView() {
               </div>
             )}
 
-            {/* Question row */}
-            <div className="mt-6 flex max-w-measure flex-col gap-2">
-              {asking ? (
-                <div className="flex flex-col gap-3">
-                  <StageStrip
-                    live={liveAsk.stages}
-                    description={t("ask.stages.askDescription")}
-                  />
-                  {liveAsk.text ? (
-                    <p className="prose max-w-measure text-14 whitespace-pre-wrap">
-                      {liveAsk.text}
-                    </p>
-                  ) : (
-                    liveAsk.stages.length === 0 && <SkeletonText lines={4} />
-                  )}
-                </div>
-              ) : (
-                askError && (
-                  <ErrorState
-                    title={t("ask.thread.error")}
-                    error={askError}
-                    onRetry={() => void onAsk()}
-                  />
-                )
-              )}
-              <div className="flex flex-wrap items-center gap-2">
-                <TextField
-                  id="ask-question"
-                  name="question"
-                  wrapperClassName="flex-1"
-                  value={question}
-                  onChange={(e) => setAskCache({ question: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void onAsk();
-                  }}
-                  placeholder={t("ask.thread.placeholder")}
-                  aria-label={t("ask.thread.aria")}
-                />
+            {asking && (
+              <div className="mt-4 flex flex-col gap-3">
+                <p role="status" className="text-13 font-medium text-ink-2">
+                  {t("ask.thread.answering")}
+                </p>
+                {liveAsk.text && (
+                  <p className="prose text-14 whitespace-pre-wrap break-words">{liveAsk.text}</p>
+                )}
+                <StageStrip live={liveAsk.stages} description={t("ask.stages.askDescription")} />
+              </div>
+            )}
+            {askError && (
+              <Callout tone="danger" className="mt-3">
+                <strong>{t("ask.thread.error")}</strong>
+                <p className="mt-1 break-words">{askError}</p>
+              </Callout>
+            )}
+            <form
+              className="mt-4 flex flex-col gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void onAsk();
+              }}
+            >
+              <TextArea
+                id="ask-question"
+                autoFocus={turns.length === 0}
+                name="question"
+                rows={2}
+                autoRows
+                maxRows={6}
+                value={question}
+                onChange={(event) => setAskCache({ question: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
+                    return;
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }}
+                placeholder={t("ask.thread.placeholder")}
+                aria-label={t("ask.thread.aria")}
+                aria-keyshortcuts="Enter"
+                className="text-16 sm:text-14"
+                readOnly={asking}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-12 text-ink-2">{t("ask.thread.keyboard")}</p>
                 <Button
+                  type="submit"
                   variant="primary"
                   loading={asking}
                   disabled={!question.trim()}
-                  onClick={() => void onAsk()}
                 >
-                  {t("ask.thread.action")}
+                  {t(askError ? "common.retry" : "ask.thread.action")}
                 </Button>
               </div>
-            </div>
+            </form>
           </section>
         </>
       )}
@@ -686,15 +799,17 @@ function BriefingText({
   userId,
   briefingId,
   showStages = true,
+  summary,
 }: {
   userId: string;
   briefingId: string;
-  /** false when the caller already draws the build strip beside this toggle (the
-      current-briefing card), so the breakdown is not shown twice on one card. */
+  /** The current briefing may already carry its build stages. */
   showStages?: boolean;
+  summary?: ReactNode;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const panelId = useId();
   const [detail, setDetail] = useState<BriefingDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -719,44 +834,49 @@ function BriefingText({
       <button
         type="button"
         aria-expanded={open}
+        aria-controls={panelId}
         onClick={toggle}
-        className="shrink-0 rounded-1 px-1.5 py-0.5 text-12 text-ink-3 transition-colors duration-120 hover:bg-hover hover:text-ink"
+        className="flex min-h-8 shrink-0 items-center gap-1.5 rounded-1 px-1 text-13 text-ink-2 transition-colors duration-120 hover:bg-hover hover:text-ink"
       >
+        <ChevronDown size={14} aria-hidden className={open ? "rotate-180" : undefined} />
         {open ? t("ask.text.hide") : t("ask.text.show")}
       </button>
-      {open && (
-        <div className="w-full">
-          {loading ? (
-            <SkeletonText lines={4} className="mt-2" />
-          ) : error ? (
-            <div className="mt-2">
-              <ErrorState title={t("ask.text.error")} error={error} onRetry={load} />
-            </div>
-          ) : detail == null ? null : detail.text === "" ? (
-            <p className="mt-2 text-12 text-ink-3">{t("ask.text.empty")}</p>
-          ) : (
-            <>
-              <p className="mt-2 text-12 text-ink-3">
-                {t("ask.text.metrics", {
-                  chars: detail.char_count,
-                  lines: briefingTextLines(detail.text),
-                })}
-              </p>
-              {/* A pack stored before builds were measured carries no stages and shows none:
-                  "not recorded" is not "took no time", so nothing is drawn as zeros. */}
-              {showStages && (
-                <StageStrip
-                  stages={detail.stages}
-                  description={t("ask.stages.buildDescription")}
-                />
-              )}
-              <pre className="mt-1 max-h-96 overflow-auto rounded-2 border border-line bg-surface p-3 font-mono text-12 whitespace-pre-wrap text-ink-2">
-                {detail.text}
-              </pre>
-            </>
-          )}
-        </div>
-      )}
+      <div id={panelId} hidden={!open} className="w-full">
+        {open && (
+          <>
+            {summary}
+            {loading ? (
+              <SkeletonText lines={4} className="mt-2" />
+            ) : error ? (
+              <div className="mt-2">
+                <ErrorState title={t("ask.text.error")} error={error} onRetry={load} />
+              </div>
+            ) : detail == null ? null : detail.text === "" ? (
+              <p className="mt-2 text-12 text-ink-3">{t("ask.text.empty")}</p>
+            ) : (
+              <>
+                <p className="mt-2 text-12 text-ink-3">
+                  {t("ask.text.metrics", {
+                    chars: detail.char_count,
+                    lines: briefingTextLines(detail.text),
+                  })}
+                </p>
+                {/* A pack stored before builds were measured carries no stages and shows none:
+                    "not recorded" is not "took no time", so nothing is drawn as zeros. */}
+                {showStages && (
+                  <StageStrip
+                    stages={detail.stages}
+                    description={t("ask.stages.buildDescription")}
+                  />
+                )}
+                <pre className="mt-1 max-h-96 overflow-auto rounded-2 border border-line bg-surface p-3 font-mono text-12 whitespace-pre-wrap text-ink-2">
+                  {detail.text}
+                </pre>
+              </>
+            )}
+          </>
+        )}
+      </div>
     </>
   );
 }

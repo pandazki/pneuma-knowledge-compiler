@@ -11,7 +11,7 @@ import { defineMessages } from "./define";
 export const home = defineMessages({
   zh: {
     "nav.group.machine": "本机",
-    "nav.view.home": "本机 Home",
+    "nav.view.home": "设备与采集",
     // The three model-lane entries keep their place in the contents; this is the mark they
     // carry when the machine says this library has no key to run them with.
     "nav.modelLane.badge": "密钥",
@@ -29,10 +29,15 @@ export const home = defineMessages({
     "home.picker.empty": "没有匹配的知识库",
     "home.picker.engineDown": "引擎未运行",
 
-    "home.title": "本机",
+    "home.title": "设备与采集",
     "home.description": "管理数据接入，查看这台机器上的引擎与知识库。",
     "home.absent": "这个控制台不是由单机版引擎提供的，没有可看的本机状态。",
 
+    "home.status.title": "机器与知识库状态",
+    "home.status.dockerDown": "Docker 不可达",
+    "home.status.servicesDown": "{services} 已停止",
+    "home.status.servicesUp": "所有服务均运行中",
+    "home.status.servicesUnknown": "{unchecked} 项服务未探测",
     "home.section.machine": "机器",
     "home.section.libraries": "知识库",
 
@@ -92,7 +97,7 @@ export const home = defineMessages({
   },
   en: {
     "nav.group.machine": "This machine",
-    "nav.view.home": "Home",
+    "nav.view.home": "Devices & collection",
     "nav.modelLane.badge": "key",
     "nav.modelLane.title": "This page calls a model lane, and this library has no API key in this home",
 
@@ -110,11 +115,16 @@ export const home = defineMessages({
     "home.picker.empty": "No matching library",
     "home.picker.engineDown": "engine not running",
 
-    "home.title": "This machine",
+    "home.title": "Devices & collection",
     "home.description":
       "Manage collection and check the engines and libraries on this machine.",
     "home.absent": "This console is not served by a personal-edition engine; there is no home to show.",
 
+    "home.status.title": "Machine and library status",
+    "home.status.dockerDown": "Docker unreachable",
+    "home.status.servicesDown": "{services} down",
+    "home.status.servicesUp": "All services up",
+    "home.status.servicesUnknown": "{unchecked} service{unchecked||s} not checked",
     "home.section.machine": "Machine",
     "home.section.libraries": "Libraries",
 

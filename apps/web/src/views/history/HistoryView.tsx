@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileDiff, Inbox, UserRound } from "lucide-react";
+import { ArrowLeft, FileDiff, Inbox, UserRound } from "lucide-react";
 import {
   getHistoryActivity,
   listHistory,
@@ -10,6 +10,7 @@ import {
   normalizeHistoryItem,
   type HistoryTimelineItem,
 } from "@/lib/history";
+import { locateStep, type LocateWalk } from "@/lib/jobLocate";
 import { useApp } from "@/lib/store";
 import { useT, type TFunction } from "@/lib/useT";
 import type { PatchRecord, SidecarClaimRef } from "@/lib/types";
@@ -38,6 +39,7 @@ import { SkeletonText } from "@/ui/Skeleton";
 import { cn } from "@/ui/cn";
 
 const PAGE_SIZE = 25;
+const LOCATE_PAGE_LIMIT = 8;
 
 type PatchTimelineItem = Extract<HistoryTimelineItem, { kind: "patch" }>;
 
@@ -46,46 +48,45 @@ function isPatchItem(item: HistoryTimelineItem): item is PatchTimelineItem {
 }
 
 export default function HistoryView() {
-  const t = useT();
   const currentUser = useApp((s) => s.currentUser);
+  return <HistoryLedger key={currentUser} currentUser={currentUser} />;
+}
+
+function HistoryLedger({ currentUser }: { currentUser: string | null }) {
+  const t = useT();
   const model = useApp((s) => s.model);
   const selection = useApp((s) => s.selection);
   const select = useApp((s) => s.select);
   const setView = useApp((s) => s.setView);
 
   const [historyPage, setHistoryPage] = useState<HistoryPage | null>(null);
+  const [loadedCursor, setLoadedCursor] = useState<string | null>(null);
   const [pageState, setPageState] = useState<CursorPageState>(firstPage);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [activityDays, setActivityDays] = useState<ActivityDay[]>([]);
-  const detailRef = useRef<HTMLDivElement>(null);
+  const [missingPatch, setMissingPatch] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const returningTo = useRef<HTMLElement | null>(null);
+  const detailRef = useRef<HTMLElement>(null);
+  const locateRef = useRef<LocateWalk | null>(null);
+  const activePatchId = selection?.kind === "patch" ? selection.id : null;
 
   const reload = useCallback(() => {
+    locateRef.current = null;
+    setMissingPatch(null);
+    setHistoryPage(null);
     setPageState(firstPage());
     setReloadKey((key) => key + 1);
   }, []);
 
-  const selectPatch = useCallback(
-    (patchId: string) => {
-      select({ kind: "patch", id: patchId });
-      if (window.matchMedia("(max-width: 1023px)").matches) {
-        window.requestAnimationFrame(() => {
-          detailRef.current?.scrollIntoView({
-            behavior: "smooth",
-            block: "start",
-          });
-        });
-      }
-    },
-    [select],
-  );
-
-  useEffect(() => {
-    setPageState(firstPage());
-    setHistoryPage(null);
-    setLoadError(null);
-  }, [currentUser]);
+  function returnToEditions() {
+    returningTo.current =
+      listRef.current?.querySelector<HTMLButtonElement>("[aria-current='true']") ??
+      listRef.current;
+    select(null);
+  }
 
   useEffect(() => {
     if (!currentUser) {
@@ -121,6 +122,7 @@ export default function HistoryView() {
       .then((page) => {
         if (!live) return;
         setHistoryPage(page);
+        setLoadedCursor(pageState.cursor);
         setLoadError(null);
       })
       .catch((error: unknown) => {
@@ -140,12 +142,56 @@ export default function HistoryView() {
       (historyPage?.items.map(normalizeHistoryItem) ?? []).filter(isPatchItem),
     [historyPage],
   );
-  const selected =
-    (selection?.kind === "patch"
-      ? items.find((item) => item.ref === selection.id)
-      : null) ??
-    items[0] ??
-    null;
+  const selected = activePatchId
+    ? items.find((item) => item.ref === activePatchId)
+    : items[0];
+  const showDetails = activePatchId != null;
+  const located = !!selected && activePatchId != null;
+  const notFound = missingPatch != null && missingPatch === activePatchId;
+
+  useEffect(() => {
+    if (!activePatchId) {
+      locateRef.current = null;
+      return;
+    }
+    if (!historyPage || loadedCursor !== pageState.cursor) return;
+    const step = locateStep(
+      locateRef.current,
+      activePatchId,
+      {
+        ids: items.map((item) => item.ref),
+        loadedCursor,
+        nextCursor: historyPage.page.next_cursor,
+      },
+      LOCATE_PAGE_LIMIT,
+    );
+    if (step.kind === "settled") return;
+    locateRef.current = step.walk;
+    if (step.kind === "restart") setPageState(firstPage());
+    if (step.kind === "advance") setPageState((state) => nextPage(state, step.cursor));
+    setMissingPatch(step.kind === "give-up" ? activePatchId : null);
+  }, [activePatchId, historyPage, items, loadedCursor, pageState.cursor]);
+
+  useEffect(() => {
+    if (!activePatchId) {
+      const row = returningTo.current;
+      returningTo.current = null;
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "center" });
+    } else if (located || notFound) {
+      const detail = detailRef.current;
+      const heading = detail?.querySelector("h2") ?? detail;
+      heading?.focus({ preventScroll: true });
+      detail?.scrollIntoView({ block: "start" });
+    }
+  }, [activePatchId, located, notFound]);
+
+  function changePage(cursor: string | null) {
+    select(null);
+    setPageState((state) => cursor ? nextPage(state, cursor) : previousPage(state));
+    listRef.current?.scrollIntoView({ block: "start" });
+    listRef.current?.querySelector("ol")?.scrollTo({ top: 0 });
+  }
 
   if (!currentUser) {
     return (
@@ -168,19 +214,24 @@ export default function HistoryView() {
 
   return (
     <>
-      <div className="mb-6 grid gap-5 border-b border-line pb-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+      <div className="mb-5 flex flex-col gap-3 border-b border-line pb-4">
         <PageHeader
           className="mb-0 lg:pt-1"
           title={t("history.title")}
           description={headerDescription}
         />
-        <ActivityHeatmap
-          compact
-          className="max-w-full lg:w-96"
-          days={activityDays}
-          title={t("history.heatmap.title")}
-          kindLabels={{ patch: t("history.heatmap.patch") }}
-        />
+        {activityDays.length > 0 && (
+          <details className="max-w-full self-start">
+            <summary className="cursor-pointer text-13 text-ink-3">{t("history.heatmap.title")}</summary>
+            <ActivityHeatmap
+              compact
+              className="mt-2 max-w-full lg:w-96"
+              days={activityDays}
+              title={t("history.heatmap.title")}
+              kindLabels={{ patch: t("history.heatmap.patch") }}
+            />
+          </details>
+        )}
       </div>
       {loadError ? (
         <ErrorState
@@ -190,7 +241,7 @@ export default function HistoryView() {
         />
       ) : historyPage == null ? (
         <SkeletonText lines={9} />
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && !showDetails ? (
         <EmptyState
           icon={Inbox}
           title={t("history.empty.title")}
@@ -202,19 +253,26 @@ export default function HistoryView() {
           }
         />
       ) : (
-        <div
-          className="flex flex-col gap-6 lg:flex-row lg:items-start"
-          aria-busy={loading}
-        >
-          <div className="flex w-full shrink-0 flex-col gap-3 lg:w-80">
-            <ol className="border-y border-line">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:items-start">
+          <div
+            ref={listRef}
+            tabIndex={-1}
+            aria-label={t("history.editions")}
+            role="region"
+            aria-busy={loading}
+            className={cn(
+              "min-w-0 flex-col gap-3 lg:sticky lg:top-[calc(var(--masthead-height)+1rem)] lg:flex",
+              showDetails ? "hidden" : "flex",
+            )}
+          >
+            <ol className="border-y border-line lg:max-h-[max(10rem,calc(100dvh-var(--masthead-height)-8rem))] lg:overflow-y-auto">
               {items.map((item) => (
                 <TimelineRow
                   key={item.ref}
                   item={item}
                   model={model}
-                  selected={selected?.ref === item.ref}
-                  onSelect={() => selectPatch(item.ref)}
+                  selected={activePatchId === item.ref}
+                  onSelect={() => select({ kind: "patch", id: item.ref })}
                 />
               ))}
             </ol>
@@ -226,29 +284,48 @@ export default function HistoryView() {
               hasNext={historyPage.page.next_cursor != null}
               loading={loading}
               noun={t("history.updateNoun")}
-              onPrevious={() => {
-                select(null);
-                setPageState((state) => previousPage(state));
-              }}
+              onPrevious={() => changePage(null)}
               onNext={() => {
                 const cursor = historyPage.page.next_cursor;
-                if (!cursor) return;
-                select(null);
-                setPageState((state) => nextPage(state, cursor));
+                if (cursor) changePage(cursor);
               }}
             />
           </div>
 
-          <div
+          <section
             ref={detailRef}
-            className="min-w-0 flex-1 scroll-mt-16 lg:border-l lg:border-line lg:pl-6"
+            id="history-edition-detail"
+            tabIndex={-1}
+            aria-label={t("history.details")}
+            className={cn(
+              "min-w-0 focus-visible:shadow-none lg:block lg:border-l lg:border-line lg:pl-6",
+              showDetails ? "block" : "hidden",
+            )}
           >
+            {showDetails && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-ml-2 mb-4 h-10 lg:hidden"
+                onClick={returnToEditions}
+              >
+                <ArrowLeft size={16} aria-hidden />
+                {t("history.backToEditions")}
+              </Button>
+            )}
             {selected ? (
               <PatchDetail patch={selected.patch} model={model} />
+            ) : notFound ? (
+              <Callout tone="warn">
+                <p className="break-words">{t("history.locate.notFound", { edition: activePatchId ?? "" })}</p>
+                <Button variant="ghost" size="sm" onClick={returnToEditions} className="mt-2 hidden lg:inline-flex">
+                  {t("history.backToEditions")}
+                </Button>
+              </Callout>
             ) : (
-              <p className="text-13 text-ink-3">{t("history.selectHint")}</p>
+              <p role="status" className="text-13 text-ink-3">{t("history.locate.searching")}</p>
             )}
-          </div>
+          </section>
         </div>
       )}
     </>
@@ -330,6 +407,7 @@ function TimelineRow({
         type="button"
         onClick={onSelect}
         aria-current={selected || undefined}
+        aria-controls="history-edition-detail"
         className={cn(
           "flex w-full flex-col gap-1 px-3 py-2.5 text-left transition-colors duration-120",
           selected ? "bg-accent-soft" : "hover:bg-hover",
@@ -398,6 +476,7 @@ function PatchDetail({
   // The sources an edition consumed are addressed by id; their titles come on demand (L5).
   const { titles: sourceTitles } = useSourceTitles(currentUser, patch.sources_consumed);
 
+  const jobId = patch.job_id;
   const changes = patchChanges(model, patch);
   const groups = groupClaimsByDocument(patch, model, t("history.unlocatedDocument"));
   const addedCount = patch.claims.filter(
@@ -452,23 +531,23 @@ function PatchDetail({
         <div className="flex items-start gap-3">
           <FileDiff className="mt-1 shrink-0 text-accent" size={18} aria-hidden />
           <div className="min-w-0">
-            <h2 className="font-serif text-24 text-ink text-balance">
-              {patchTitle(patch, t)}
+            <h2 tabIndex={-1} className="font-serif text-24 text-ink text-balance focus-visible:shadow-none">
+              {patch.brief?.trim() || patchTitle(patch, t)}
             </h2>
             <p className="mt-1 text-13 text-ink-3">
               {fmtTime(patch.ts)} · {t("history.tech.patch")}{" "}
               <Mono title={patch.patch_id}>{shortSha(patch.patch_id)}</Mono>
             </p>
-            {patch.brief?.trim() ? (
-              <div className="mt-3 max-w-measure">
-                <span className="text-12 text-ink-3">
-                  {t("history.brief.label")}
-                </span>
-                <p className="mt-1 font-serif text-14 leading-relaxed text-ink-2">
-                  {patch.brief.trim()}
-                </p>
-              </div>
-            ) : (
+            {jobId && (
+              <button
+                type="button"
+                onClick={() => jump({ kind: "job", id: jobId }, "process")}
+                className="mt-1 min-h-8 text-left text-13 text-accent underline-offset-2 hover:underline"
+              >
+                {t("history.openJob")}
+              </button>
+            )}
+            {!patch.brief?.trim() && (
               <p className="mt-3 max-w-measure font-serif text-14 leading-relaxed text-ink-2">
                 {patchSummary(patch, t)}
               </p>

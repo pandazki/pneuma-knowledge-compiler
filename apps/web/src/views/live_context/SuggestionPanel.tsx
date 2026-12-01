@@ -15,7 +15,8 @@
  *     rather than guessed at.
  */
 
-import { RadioTower } from "lucide-react";
+import { useState } from "react";
+import { History, RadioTower } from "lucide-react";
 import type { ContextSuggestion, LiveContextReadyFrame, LiveContextStatsFrame, SuggestionDetailFrame } from "@/lib/api";
 import type { HistoryEntry, QueueState, SurfaceCounts } from "@/lib/suggestionQueue";
 import { pendingCount, remainingFraction, remainingSeconds } from "@/lib/suggestionQueue";
@@ -24,6 +25,8 @@ import { fmtTime } from "@/lib/format";
 import { GateLedger } from "@/components/GateLedger";
 import { type CitationEntry } from "@/components/CitationList";
 import { Badge } from "@/ui/Badge";
+import { Button } from "@/ui/Button";
+import { Drawer } from "@/ui/Drawer";
 import { DefinitionList } from "@/ui/DefinitionList";
 import { EmptyState } from "@/ui/EmptyState";
 import { Mono } from "@/ui/Mono";
@@ -222,6 +225,7 @@ export function SuggestionPanel({
 }: SuggestionPanelProps) {
   const t = useT();
   const tOr = useTOr();
+  const [activityOpen, setActivityOpen] = useState(false);
 
   const history = (
     <ScrollRegion className="min-h-0 flex-1 px-3">
@@ -326,8 +330,15 @@ export function SuggestionPanel({
   );
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col rounded-2 border border-line bg-surface">
-      <div className="shrink-0 border-b border-line p-3">
+    <section className="flex min-h-0 flex-1 flex-col rounded-2 border border-line bg-surface" aria-label={t("liveContext.workspace.suggestions")}>
+      <header className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
+        <h2 className="font-serif text-18 text-ink">{t("liveContext.workspace.suggestions")}</h2>
+        <Button size="sm" variant="ghost" aria-expanded={activityOpen} onClick={() => setActivityOpen(true)}>
+          <History size={14} aria-hidden />
+          {t("liveContext.workspace.activity")}
+        </Button>
+      </header>
+      <ScrollRegion className="min-h-0 flex-1 p-3">
         {queue.current ? (
           <SuggestionBubble
             card={queue.current}
@@ -345,16 +356,18 @@ export function SuggestionPanel({
             failure={failure}
           />
         ) : (
-          <div className="rounded-2 border border-dashed border-line px-4 py-8">
+          <div className="px-3 py-6">
             <EmptyState
               icon={RadioTower}
               title={t("liveContext.bubble.emptyTitle")}
-              description={t("liveContext.bubble.emptyDescription")}
+              description={t("liveContext.workspace.waiting")}
             />
           </div>
         )}
-      </div>
+      </ScrollRegion>
 
+      <Drawer open={activityOpen} onOpenChange={setActivityOpen} side="right" title={t("liveContext.workspace.activity")}
+        contentClassName="w-[min(680px,100vw)]">
       <Tabs
         className="flex min-h-0 flex-1 flex-col"
         contentClassName="flex min-h-0 flex-1 flex-col pt-3"
@@ -370,6 +383,7 @@ export function SuggestionPanel({
           { value: "debug", label: t("liveContext.tabs.debug"), panel: debug },
         ]}
       />
+      </Drawer>
     </section>
   );
 }

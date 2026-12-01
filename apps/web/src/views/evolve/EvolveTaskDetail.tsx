@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "@/lib/api";
 import { EVOLVE_DRAFT_TTL_HOURS } from "@/lib/api";
 import { fmtTime, shortSha } from "@/lib/format";
@@ -13,6 +13,7 @@ import {
   ttlRemainingMessage,
   ttlRemainingMs,
 } from "@/lib/evolve";
+import { useApp } from "@/lib/store";
 import type { MessageKey } from "@/lib/i18n";
 import { useT, useTOr } from "@/lib/useT";
 import { Badge } from "@/ui/Badge";
@@ -28,6 +29,8 @@ import { Stamp } from "@/ui/Stamp";
 import { cn } from "@/ui/cn";
 
 /* ------------------------------------------------------------------ inline diff */
+
+const TERMINAL_JOB_STATUSES = new Set(["done", "failed", "succeeded"]);
 
 const KIND_LABEL_KEY: Record<ReturnType<typeof changedFileKind>, MessageKey> = {
   created: "evolve.file.created",
@@ -45,26 +48,24 @@ function DiffBlock({ oldBody, newBody }: { oldBody: string; newBody: string }) {
           +{adds} / −{dels}
         </Mono>
       </p>
-      <div className="overflow-x-auto rounded-2 border border-line">
-        <pre className="min-w-max px-3 py-2 font-mono text-12 leading-5">
-          {rows.map((r, k) => (
-            <div key={k} className="flex">
-              <span className="mr-2 w-3 shrink-0 select-none text-center text-ink-3">
-                {r.type === "add" ? "+" : r.type === "del" ? "−" : " "}
-              </span>
-              <span
-                className={cn(
-                  "whitespace-pre-wrap break-words",
-                  r.type === "add" && "text-ink",
-                  r.type === "del" && "text-ink-3 line-through",
-                  r.type === "same" && "text-ink-3",
-                )}
-              >
-                {r.text || " "}
-              </span>
-            </div>
-          ))}
-        </pre>
+      <div className="min-w-0 rounded-2 border border-line px-3 py-2 font-mono text-12 leading-5">
+        {rows.map((r, k) => (
+          <div key={k} className="flex">
+            <span className="mr-2 w-3 shrink-0 select-none text-center text-ink-3">
+              {r.type === "add" ? "+" : r.type === "del" ? "−" : " "}
+            </span>
+            <span
+              className={cn(
+                "min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]",
+                r.type === "add" && "text-ink",
+                r.type === "del" && "text-ink-3 line-through",
+                r.type === "same" && "text-ink-3",
+              )}
+            >
+              {r.text || " "}
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -92,10 +93,53 @@ export function EvolveTaskDetail({
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
   const [openFiles, setOpenFiles] = useState<Set<string>>(new Set());
-  const [confirmDrop, setConfirmDrop] = useState(false);
+  const [decision, setDecision] = useState<"adopt" | "drop" | null>(null);
   const [acting, setActing] = useState(false);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const jump = useApp((state) => state.jump);
+  const receiptKey = `pneuma-knowledge-adopt:${encodeURIComponent(userId)}:${encodeURIComponent(taskId)}`;
+  const [receipt, setReceipt] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(receiptKey);
+    } catch {
+      return null;
+    }
+  });
+  const [adoptionJob, setAdoptionJob] = useState<api.JobSummary | null>(null);
+  const [checkingAdoption, setCheckingAdoption] = useState(receipt != null);
+  const [adoptionReadError, setAdoptionReadError] = useState(false);
+  const lossesRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!receipt) return;
+    let live = true;
+    let timer: number | undefined;
+    async function checkAdoption() {
+      try {
+        const page = await api.listJobs(userId, { kind: "evolve_adopt", limit: 25 });
+        if (!live) return;
+        const job = page.items.find((row) => row.job_id === receipt) ?? null;
+        setAdoptionJob(job);
+        setAdoptionReadError(false);
+        setCheckingAdoption(false);
+        if (job && TERMINAL_JOB_STATUSES.has(job.status)) {
+          setReload((attempt) => attempt + 1);
+          onDecided();
+          return;
+        }
+      } catch {
+        if (!live) return;
+        setAdoptionReadError(true);
+      }
+      timer = window.setTimeout(checkAdoption, 3000);
+    }
+    void checkAdoption();
+    return () => {
+      live = false;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [receipt, userId, onDecided]);
 
   useEffect(() => {
     let live = true;
@@ -117,30 +161,56 @@ export function EvolveTaskDetail({
     };
   }, [userId, taskId, reload]);
 
-  async function onAdopt() {
-    setActing(true);
-    setActionErr(null);
-    try {
-      await api.adoptEvolveTask(userId, taskId);
-      onDecided();
-      setReload((k) => k + 1);
-    } catch (e) {
-      setActionErr(t("evolve.action.adoptFailed", { detail: (e as Error).message }));
-    } finally {
-      setActing(false);
-    }
+  const adoptionPending = receipt != null && (checkingAdoption || (
+    adoptionJob != null && !TERMINAL_JOB_STATUSES.has(adoptionJob.status)
+  ));
+
+  function canDecide() {
+    const state = useApp.getState();
+    return !acting && !adoptionPending && detail?.status === "draft" &&
+      state.currentUser === userId && state.lens === "owner" &&
+      state.currentSnapshot == null && state.currentKbSnapshot == null;
   }
 
-  async function onDrop() {
+  function openDecision(next: "adopt" | "drop") {
+    setActionErr(null);
+    setDecision(next);
+  }
+
+  function closeDecision() {
+    setDecision(null);
+    setActionErr(null);
+  }
+
+  async function submitDecision(next: "adopt" | "drop") {
+    if (!canDecide()) return;
     setActing(true);
     setActionErr(null);
     try {
-      await api.dropEvolveTask(userId, taskId);
-      setConfirmDrop(false);
-      onDecided();
-      setReload((k) => k + 1);
-    } catch (e) {
-      setActionErr(t("evolve.action.dropFailed", { detail: (e as Error).message }));
+      if (next === "adopt") {
+        const { job_id } = await api.adoptEvolveTask(userId, taskId);
+        try {
+          window.sessionStorage.setItem(receiptKey, job_id);
+        } catch {
+          // The receipt remains available on this screen when browser storage is blocked.
+        }
+        setAdoptionJob(null);
+        setCheckingAdoption(true);
+        setReceipt(job_id);
+      } else {
+        await api.dropEvolveTask(userId, taskId);
+        setReload((attempt) => attempt + 1);
+        onDecided();
+      }
+      setDecision(null);
+    } catch (error) {
+      if (error instanceof api.ApiError && (error.status === 404 || error.status === 409)) {
+        setDecision(null);
+        setReload((attempt) => attempt + 1);
+        onDecided();
+      }
+      const key = next === "adopt" ? "evolve.action.adoptFailed" : "evolve.action.dropFailed";
+      setActionErr(t(key, { detail: (error as Error).message }));
     } finally {
       setActing(false);
     }
@@ -165,9 +235,15 @@ export function EvolveTaskDetail({
   const rationale = parseRationale(detail.rationale, packs.length);
   const adoptedEntries = summary ? Object.entries(summary.adopted_by_document ?? {}) : [];
   const droppedCount = detail.dropped.length;
+  const adoptionFailed = adoptionJob?.status === "failed" || adoptionJob?.ok === false;
+  const actionsDisabled = readOnly || acting || adoptionPending;
+  let receiptLabel: MessageKey = "evolve.adopt.finished";
+  if (adoptionFailed) receiptLabel = "evolve.adopt.workerFailed";
+  else if (adoptionReadError || (!adoptionJob && !checkingAdoption)) receiptLabel = "evolve.adopt.checkStatus";
+  else if (adoptionPending) receiptLabel = "evolve.adopt.queued";
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-8">
       <header>
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-serif text-24 text-ink text-balance">
@@ -189,7 +265,7 @@ export function EvolveTaskDetail({
         </div>
 
         <p className="mt-1 text-12 text-ink-3">
-          <Mono>{detail.task_id}</Mono> ·{" "}
+          <Mono className="break-all">{detail.task_id}</Mono> ·{" "}
           {t("evolve.detail.created", { at: fmtTime(detail.created_at) })}
           {detail.decided_at &&
             ` · ${t("evolve.decided", { at: fmtTime(detail.decided_at) })}`}
@@ -211,32 +287,68 @@ export function EvolveTaskDetail({
         )}
 
         {isDraft && (
-          <div className="mt-4 flex items-center gap-2 border-t border-line pt-3">
-            <Button
-              variant="primary"
-              size="sm"
-              loading={acting}
-              disabled={readOnly}
-              title={readOnly ? t("evolve.readOnlyHint") : undefined}
-              onClick={onAdopt}
-            >
-              {t("evolve.action.adopt")}
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              disabled={acting || readOnly}
-              title={readOnly ? t("evolve.readOnlyHint") : undefined}
-              onClick={() => setConfirmDrop(true)}
-            >
-              {t("evolve.action.drop")}
-            </Button>
-            <span className="text-12 text-ink-3">{t("evolve.action.hint")}</span>
+          <div className="mt-4 flex flex-col gap-2 border-t border-line pt-3">
+            {droppedCount > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-auto min-h-9 self-start whitespace-normal px-0 text-left text-warn"
+                onClick={() => {
+                  lossesRef.current?.focus({ preventScroll: true });
+                  lossesRef.current?.scrollIntoView({ block: "start" });
+                }}
+              >
+                {t("evolve.section.dropped", { count: droppedCount })}
+              </Button>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                className="h-9"
+                disabled={actionsDisabled}
+                title={readOnly ? t("evolve.readOnlyHint") : undefined}
+                onClick={() => {
+                  if (droppedCount > 0) openDecision("adopt");
+                  else void submitDecision("adopt");
+                }}
+              >
+                {t("evolve.action.adopt")}
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                className="h-9"
+                disabled={actionsDisabled}
+                title={readOnly ? t("evolve.readOnlyHint") : undefined}
+                onClick={() => openDecision("drop")}
+              >
+                {t("evolve.action.drop")}
+              </Button>
+            </div>
           </div>
         )}
-        {actionErr && (
-          <Callout tone="danger" className="mt-3">
-            {actionErr}
+        {receipt && (
+          <Callout tone={adoptionFailed ? "danger" : "info"} className="mt-3">
+            <div className="flex flex-col gap-1">
+              {t(receiptLabel)}
+              {adoptionFailed && adoptionJob?.detail && (
+                <Mono className="break-words">{adoptionJob.detail}</Mono>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="self-start px-0 text-accent"
+                onClick={() => jump({ kind: "job", id: receipt }, "process")}
+              >
+                {t("evolve.adopt.openJob")}
+              </Button>
+            </div>
+          </Callout>
+        )}
+        {actionErr && !decision && (
+          <Callout tone="danger" className="mt-3" onDismiss={() => setActionErr(null)}>
+            <span className="break-words">{actionErr}</span>
           </Callout>
         )}
       </header>
@@ -342,7 +454,12 @@ export function EvolveTaskDetail({
       </section>
 
       {/* The anchors that disappear — what a human review turns on */}
-      <section>
+      <section
+        ref={lossesRef}
+        tabIndex={-1}
+        aria-label={t("evolve.section.dropped", { count: droppedCount })}
+        className="focus-visible:shadow-none"
+      >
         <SectionRule
           no={3}
           title={t("evolve.section.dropped", { count: droppedCount })}
@@ -373,7 +490,7 @@ export function EvolveTaskDetail({
                 >
                   <span className="flex flex-wrap items-baseline gap-2">
                     <Mono className="text-12 text-danger">c:{d.anchor}</Mono>
-                    <Mono className="min-w-0 truncate text-12 text-ink-3" title={d.old_path}>
+                    <Mono className="min-w-0 text-12 text-ink-3 [overflow-wrap:anywhere]">
                       {d.old_path}
                     </Mono>
                   </span>
@@ -446,9 +563,9 @@ export function EvolveTaskDetail({
                         return next;
                       })
                     }
-                    className="flex w-full items-baseline gap-2 px-3 py-2 text-left transition-colors duration-120 ease-out hover:bg-hover"
+                    className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-1 px-3 py-2 text-left transition-colors duration-120 ease-out hover:bg-hover"
                   >
-                    <Mono className="min-w-0 flex-1 truncate text-12 text-ink" title={f.path}>
+                    <Mono className="w-full min-w-0 text-12 text-ink [overflow-wrap:anywhere] sm:w-auto sm:flex-1">
                       {f.path}
                     </Mono>
                     <Badge tone={kind === "deleted" ? "warn" : "neutral"}>
@@ -504,27 +621,56 @@ export function EvolveTaskDetail({
         )}
       </details>
 
-      {/* Dropping: a second confirmation */}
       <Dialog
-        open={confirmDrop}
-        onOpenChange={setConfirmDrop}
-        title={t("evolve.drop.confirmTitle")}
-        description={t("evolve.drop.confirmDescription")}
+        open={decision != null}
+        onOpenChange={(open) => {
+          if (!open && !acting) closeDecision();
+        }}
+        title={t(decision === "adopt" ? "evolve.adopt.confirmTitle" : "evolve.drop.confirmTitle")}
+        description={t(decision === "adopt" ? "evolve.adopt.confirmDescription" : "evolve.drop.confirmDescription")}
         footer={
           <>
-            <Button size="sm" variant="ghost" onClick={() => setConfirmDrop(false)} disabled={acting}>
+            <Button size="sm" variant="ghost" onClick={closeDecision} disabled={acting}>
               {t("evolve.action.cancel")}
             </Button>
-            <Button size="sm" variant="danger" loading={acting} onClick={onDrop}>
-              {t("evolve.drop.confirmAction")}
+            <Button
+              size="sm"
+              variant={decision === "adopt" ? "primary" : "danger"}
+              loading={acting}
+              disabled={actionsDisabled}
+              onClick={() => decision && void submitDecision(decision)}
+            >
+              {t(decision === "adopt" ? "evolve.adopt.confirmAction" : "evolve.drop.confirmAction")}
             </Button>
           </>
         }
       >
-        <p className="text-13 text-ink-2">
-          {t("evolve.drop.confirmBody.before")} <Mono>{detail.task_id}</Mono>{" "}
-          {t("evolve.drop.confirmBody.after")}
-        </p>
+        {decision === "adopt" && droppedCount > 0 && (
+          <div className="mb-3">
+            <p className="mb-2 text-13 font-medium text-warn">
+              {t("evolve.section.dropped", { count: droppedCount })}
+            </p>
+            <ul className="flex flex-col gap-2">
+              {detail.dropped.map((loss) => (
+                <li key={loss.anchor} className="text-13">
+                  <Mono className="mr-2 text-danger">c:{loss.anchor}</Mono>
+                  <span className="break-words text-ink-2">{loss.text}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {decision === "drop" && (
+          <p className="text-13 text-ink-2">
+            {t("evolve.drop.confirmBody.before")} <Mono className="break-all">{detail.task_id}</Mono>{" "}
+            {t("evolve.drop.confirmBody.after")}
+          </p>
+        )}
+        {actionErr && decision && (
+          <Callout tone="danger" className="mt-3">
+            <span className="break-words">{actionErr}</span>
+          </Callout>
+        )}
       </Dialog>
     </div>
   );

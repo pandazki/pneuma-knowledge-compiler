@@ -1,9 +1,11 @@
+import { useEffect, useRef, type Ref } from "react";
 import { useApp } from "@/lib/store";
 import { isViewVisible, type Lens } from "@/lib/lenses";
 import { modelLaneLocked } from "@/lib/modelLanes";
 import { useT } from "@/lib/useT";
 import type { MessageKey } from "@/lib/i18n";
 import type { ViewName } from "@/lib/types";
+import { ScrollRegion } from "@/ui/ScrollRegion";
 import { cn } from "@/ui/cn";
 import { LensBadge } from "./LensBadge";
 
@@ -33,7 +35,7 @@ interface Chapter {
  */
 const HOME_GROUP: TocGroup = {
   group: "nav.group.machine",
-  items: [{ view: "attention", no: "", label: "nav.view.attention" }, { view: "home", no: "", label: "nav.view.home" }],
+  items: [{ view: "home", no: "", label: "nav.view.home" }, { view: "attention", no: "", label: "nav.view.attention" }],
 };
 
 /**
@@ -47,51 +49,38 @@ const HOME_GROUP: TocGroup = {
 const CHAPTERS: Chapter[] = [
   {
     group: "nav.group.front",
-    items: [{ view: "overview", label: "nav.view.overview" }],
+    items: [
+      { view: "overview", label: "nav.view.overview" },
+      { view: "library", label: "nav.view.library" },
+      { view: "recall", label: "nav.view.recall" },
+      { view: "ask", label: "nav.view.ask" },
+    ],
   },
   {
     group: "nav.group.materials",
     items: [
       { view: "sources", label: "nav.view.sources" },
       { view: "ingest", label: "nav.view.ingest" },
-    ],
-  },
-  {
-    group: "nav.group.process",
-    items: [{ view: "process", label: "nav.view.process" }],
-  },
-  {
-    group: "nav.group.retrieval",
-    items: [
-      { view: "recall", label: "nav.view.recall" },
-      { view: "ask", label: "nav.view.ask" },
-      { view: "live_context", label: "nav.view.live_context" },
-      // The record of everything the three lanes above it answered — the retrieval chapter
-      // read backwards, which is why it closes that chapter rather than opening another.
-      { view: "consultations", label: "nav.view.consultations" },
+      { view: "process", label: "nav.view.process" },
+      { view: "history", label: "nav.view.history" },
     ],
   },
   {
     group: "nav.group.canon",
     items: [
-      { view: "library", label: "nav.view.library" },
-      { view: "lens", label: "nav.view.lens" },
-      // The check sits beside the lens because they read the same library from two heights:
-      // the lens says what the whole is becoming, the check lists what one page has to fix.
+      { view: "consultations", label: "nav.view.consultations" },
       { view: "review", label: "nav.view.review" },
-      { view: "history", label: "nav.view.history" },
-    ],
-  },
-  {
-    group: "nav.group.evolution",
-    items: [
+      { view: "lens", label: "nav.view.lens" },
       { view: "evolve", label: "nav.view.evolve" },
-      { view: "engine_console", label: "nav.view.engine_console" },
     ],
   },
   {
-    group: "nav.group.back",
-    items: [{ view: "profile", label: "nav.view.profile" }],
+    group: "nav.group.settings",
+    items: [
+      { view: "live_context", label: "nav.view.live_context" },
+      { view: "engine_console", label: "nav.view.engine_console" },
+      { view: "profile", label: "nav.view.profile" },
+    ],
   },
 ];
 
@@ -119,7 +108,7 @@ export const TOC: TocGroup[] = numbered(CHAPTERS);
  * a lens declaration is a build error rather than a page a visitor finds by scrolling.
  */
 export function tocForLens(lens: Lens, hasHome = false): TocGroup[] {
-  const table = hasHome ? [HOME_GROUP, ...TOC] : TOC;
+  const table = hasHome ? [...TOC, HOME_GROUP] : TOC;
   if (lens === "owner") return table;
   return table
     .map((group) => ({
@@ -132,10 +121,11 @@ export function tocForLens(lens: Lens, hasHome = false): TocGroup[] {
 export interface TocNavProps {
   /** Called after a pick (the mobile Drawer uses it to close itself). */
   onNavigate?: () => void;
+  activeItemRef?: Ref<HTMLButtonElement>;
 }
 
 /**
- * The contents rail: chapter groups + § numbers + an accent rule on the current page, and —
+ * The contents rail: chapter groups + § numbers + an inked ground on the current page, and —
  * pinned at its foot, under a rule — who is reading it.
  *
  * The lens belongs here rather than in the top bar because it is not an administrative
@@ -150,7 +140,7 @@ export interface TocNavProps {
  * lens, because the way back out of the reading room must never be one of the things the
  * reading room subtracts.
  */
-export function TocNav({ onNavigate }: TocNavProps) {
+export function TocNav({ onNavigate, activeItemRef }: TocNavProps) {
   const view = useApp((s) => s.view);
   const lens = useApp((s) => s.lens);
   const setView = useApp((s) => s.setView);
@@ -162,68 +152,83 @@ export function TocNav({ onNavigate }: TocNavProps) {
   const t = useT();
   const groups = tocForLens(lens, hasHome);
   const chapters = lens === "owner";
+  const navRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    const current = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !current) return;
+    const rowBounds = current.getBoundingClientRect();
+    const navBounds = nav.getBoundingClientRect();
+    const edgeInset = 20;
+    if (rowBounds.top < navBounds.top + edgeInset) {
+      nav.scrollTop += rowBounds.top - navBounds.top - edgeInset;
+    } else if (rowBounds.bottom > navBounds.bottom - edgeInset) {
+      nav.scrollTop += rowBounds.bottom - navBounds.bottom + edgeInset;
+    }
+  }, [view, lens, hasHome]);
 
   return (
     <div className="flex h-full flex-col">
       {/* The chapters scroll, the foot does not: fifteen sections are taller than a short
           window, and an identity you have to scroll to find is not one you can see you are
           wearing. */}
-      <nav
-        aria-label={t("nav.toc.aria")}
-        className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3 py-4"
-      >
-        {groups.map((group) => (
-          <div key={group.group} className="flex flex-col gap-0.5">
-            {chapters && <p className="px-2 pb-1 text-12 text-ink-3">{t(group.group)}</p>}
-            {group.items.map((item) => {
-              const active = item.view === view;
-              const locked = modelLaneLocked(item.view, home);
-              return (
-                <button
-                  key={item.view}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => {
-                    setView(item.view);
-                    onNavigate?.();
-                  }}
-                  className={cn(
-                    "flex items-baseline gap-2 border-l-2 px-2 py-1.5 text-left text-13",
-                    "transition-colors duration-120 ease-out",
-                    active
-                      ? "border-accent font-medium text-ink"
-                      : "border-transparent text-ink-2 hover:bg-hover hover:text-ink",
-                  )}
-                >
-                  {chapters && (
-                    <span
-                      className={cn(
-                        "w-6 shrink-0 font-mono text-12",
-                        active ? "text-accent" : "text-ink-3",
-                      )}
-                    >
-                      {/* The machine's entry is outside the numbering, so its cell is empty
-                          rather than reading 「§」 — the column still aligns. */}
-                      {item.no === "" ? "" : `§${item.no}`}
-                    </span>
-                  )}
-                  <span className="min-w-0 truncate">{t(item.label)}</span>
-                  {/* The entry stays; it is marked. One quiet word, and the reason on hover. */}
-                  {locked && (
-                    <span
-                      title={t("nav.modelLane.title")}
-                      className="shrink-0 rounded-1 border border-line-2 px-1 font-mono text-12 text-ink-3"
-                    >
-                      {t("nav.modelLane.badge")}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </nav>
-      <div className="shrink-0 border-t border-line px-3 py-3">
+      <ScrollRegion as="nav" ref={navRef} aria-label={t("nav.toc.aria")} className="flex-1">
+        <div className="space-y-3 px-2.5 pt-3 pb-5">
+          {groups.map((group) => (
+            <div key={group.group} className="grid gap-0.5">
+              {chapters && <p className="px-2 pt-1 pb-0.5 text-12 font-medium text-ink-3">{t(group.group)}</p>}
+              {group.items.map((item) => {
+                const active = item.view === view;
+                const locked = modelLaneLocked(item.view, home);
+                return (
+                  <button
+                    key={item.view}
+                    type="button"
+                    ref={active ? activeItemRef : undefined}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => {
+                      setView(item.view);
+                      onNavigate?.();
+                    }}
+                    className={cn(
+                      "flex min-h-10 items-baseline gap-2 rounded-1 px-2 py-2 text-left text-13 lg:min-h-8 lg:py-1.5",
+                      "transition-colors duration-120 ease-out",
+                      active
+                        ? "bg-accent-soft font-medium text-ink"
+                        : "text-ink-2 hover:bg-hover hover:text-ink",
+                    )}
+                  >
+                    {chapters && (
+                      <span
+                        className={cn(
+                          "w-6 shrink-0 font-mono text-12",
+                          active ? "text-accent" : "text-ink-3",
+                        )}
+                      >
+                        {/* The machine's entry is outside the numbering, so its cell is empty
+                            rather than reading 「§」 — the column still aligns. */}
+                        {item.no === "" ? "" : `§${item.no}`}
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1">{t(item.label)}</span>
+                    {/* The entry stays; it is marked. One quiet word, and the reason on hover. */}
+                    {locked && (
+                      <span
+                        title={t("nav.modelLane.title")}
+                        className="shrink-0 rounded-1 border border-line-2 px-1 text-12 text-ink-3"
+                      >
+                        {t("nav.modelLane.badge")}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </ScrollRegion>
+      <div className="shrink-0 border-t border-line bg-surface px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <p className="px-2 pb-1.5 text-12 text-ink-3">{t("nav.lens.label")}</p>
         <LensBadge />
         {/* The silent stance is stated WHERE the identity is, not as a banner reflowing the

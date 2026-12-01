@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { HardDrive } from "lucide-react";
+import { ChevronDown, HardDrive } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { EngineDot } from "@/components/LibraryPicker";
 import { fmtDateTime } from "@/lib/format";
@@ -55,54 +55,96 @@ function HomeBody({ home, t }: { home: HomeStatus; t: TFunction }) {
   return (
     <>
       <CollectionPanel />
-      <section className="flex flex-col gap-4">
-        <Heading title={t("home.section.machine")} />
-        <dl className="flex flex-col">
-          <Row
-            term={t("home.docker")}
-            definition={
-              <StateWord
-                tone={home.docker == null ? "unknown" : home.docker.reachable ? "ok" : "bad"}
-                text={t(
-                  home.docker == null
-                    ? "home.docker.unknown"
-                    : home.docker.reachable
-                      ? "home.docker.reachable"
-                      : "home.docker.unreachable",
-                )}
-              />
-            }
-          />
-          {HOME_SERVICES.map((name) => (
-            <Row
-              key={name}
-              term={t(`home.service.${name}` as const)}
-              definition={<ServiceLine service={home.services[name]} t={t} />}
-            />
-          ))}
-        </dl>
-        {home.home != null && (
-          <p className="text-13 text-ink-3">
-            {t("home.path")} <Mono className="text-ink-2">{home.home.path}</Mono>
-            <span aria-hidden> · </span>
-            {t("home.version")} <Mono className="text-ink-2">{home.home.version}</Mono>
-          </p>
-        )}
-      </section>
-
-      <section className="flex flex-col gap-4">
-        <Heading title={t("home.section.libraries")} />
-        {home.libraries.length === 0 ? (
-          <p className="text-14 text-ink-2">{t("home.library.none")}</p>
-        ) : (
-          <div className="flex flex-col">
-            {home.libraries.map((library, i) => (
-              <LibraryBlock key={library.name} library={library} first={i === 0} t={t} />
-            ))}
-          </div>
-        )}
-      </section>
+      <MachineStatus home={home} t={t} />
     </>
+  );
+}
+
+function MachineStatus({ home, t }: { home: HomeStatus; t: TFunction }) {
+  const down = HOME_SERVICES.filter((name) => home.services[name]?.up === false);
+  const unchecked = HOME_SERVICES.filter((name) => home.services[name] == null).length;
+  const current = home.libraries.find((library) => library.current);
+  const failed = current?.queue?.failed ?? 0;
+
+  return (
+    <details className="group/machine border-y border-line">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-3 hover:bg-hover focus-visible:outline-offset-4 [&::-webkit-details-marker]:hidden">
+        <ChevronDown size={16} aria-hidden className="shrink-0 text-ink-2 transition-transform duration-120 group-open/machine:rotate-180" />
+        <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-4">
+          <span className="font-serif text-18 text-ink">{t("home.status.title")}</span>
+          {home.docker?.reachable === false ? (
+            <StateWord tone="bad" text={t("home.status.dockerDown")} />
+          ) : down.length > 0 ? (
+            <StateWord tone="bad" text={t("home.status.servicesDown", {
+              services: down.map((name) => t(`home.service.${name}`)).join(", "),
+            })} />
+          ) : unchecked === 0 ? (
+            <StateWord tone="ok" text={t("home.status.servicesUp")} />
+          ) : (
+            <span className="text-13 text-ink-2">{t("home.status.servicesUnknown", { unchecked })}</span>
+          )}
+          {current && (
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-13 text-ink-2">
+              <span className="break-words">{current.name}</span>
+              <StateWord
+                tone={current.engine.up ? "ok" : "bad"}
+                text={t(current.engine.up ? "home.library.engineUp" : "home.library.engineDown")}
+              />
+              {failed > 0 && <StateWord tone="bad" text={t("home.library.queueFailed", { failed })} />}
+            </span>
+          )}
+        </span>
+      </summary>
+      <div className="flex flex-col gap-8 border-t border-line pb-6 pt-5">
+        <section className="flex flex-col gap-4">
+          <Heading title={t("home.section.machine")} />
+          <dl className="flex flex-col">
+            <Row
+              term={t("home.docker")}
+              definition={
+                <StateWord
+                  tone={home.docker == null ? "unknown" : home.docker.reachable ? "ok" : "bad"}
+                  text={t(
+                    home.docker == null
+                      ? "home.docker.unknown"
+                      : home.docker.reachable
+                        ? "home.docker.reachable"
+                        : "home.docker.unreachable",
+                  )}
+                />
+              }
+            />
+            {HOME_SERVICES.map((name) => (
+              <Row
+                key={name}
+                term={t(`home.service.${name}` as const)}
+                definition={<ServiceLine service={home.services[name]} t={t} />}
+              />
+            ))}
+          </dl>
+          {home.home != null && (
+            <p className="break-words text-13 text-ink-3">
+              {t("home.path")} <Mono className="break-all text-ink-2">{home.home.path}</Mono>
+              <span aria-hidden> · </span>
+              {t("home.version")} <Mono className="text-ink-2">{home.home.version}</Mono>
+            </p>
+          )}
+        </section>
+
+        <section className="flex flex-col gap-4">
+          <Heading title={t("home.section.libraries")} />
+          {home.libraries.length === 0 ? (
+            <p className="text-14 text-ink-2">{t("home.library.none")}</p>
+          ) : (
+            <div className="flex flex-col">
+              {home.libraries.map((library, i) => (
+                <LibraryBlock key={library.name} library={library} first={i === 0} t={t} />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </details>
   );
 }
 
@@ -136,6 +178,7 @@ function StateWord({ tone, text }: { tone: "ok" | "bad" | "unknown"; text: strin
   return (
     <span
       className={cn(
+        "text-13",
         tone === "ok" ? "text-ok" : tone === "bad" ? "text-danger" : "text-ink-3",
       )}
     >

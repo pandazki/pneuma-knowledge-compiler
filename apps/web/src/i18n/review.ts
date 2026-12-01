@@ -27,6 +27,8 @@ export const review = defineMessages({
 
     "review.readAt": "读于 {time}",
     "review.counts.findings": "{count} 条发现",
+    "review.reportDetails": "检查范围和版本",
+    "review.noFrozenEdition": "该冻结快照没有可供检查的正本版本。",
     "review.counts.base": "{files} 个文件归并为 {subjects} 个主体 · {claims} 条断言 · {edges} 条内链。",
 
     "review.kind.legacy": "存量",
@@ -64,6 +66,8 @@ export const review = defineMessages({
 
     "review.readAt": "Read at {time}",
     "review.counts.findings": "{count} finding{count||s}",
+    "review.reportDetails": "Report scope and edition",
+    "review.noFrozenEdition": "This frozen snapshot has no canonical edition to check.",
     "review.counts.base":
       "{files} file{files||s} folded into {subjects} subject{subjects||s} · {claims} claim{claims||s} · {edges} internal link{edges||s}.",
 

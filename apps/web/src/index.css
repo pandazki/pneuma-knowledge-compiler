@@ -255,9 +255,17 @@
   }
 
   html {
+    --masthead-height: 6rem;
+    scroll-padding-block-start: var(--masthead-height);
     -webkit-text-size-adjust: 100%;
     scrollbar-width: thin;
     scrollbar-color: var(--line-2) transparent;
+  }
+
+  @media (min-width: 40rem) {
+    html {
+      --masthead-height: 3rem;
+    }
   }
 
   body {
@@ -291,6 +299,12 @@
     border-radius: 0;
     outline: none;
     padding: 0;
+  }
+
+  input,
+  textarea,
+  [contenteditable] {
+    caret-color: var(--accent);
   }
 
   input[type="number"] {

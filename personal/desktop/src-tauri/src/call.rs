@@ -5,8 +5,7 @@
 //! them is taste: the panel's content security policy reaches `ipc:` and nothing else, so
 //! it can open neither the engine's loopback port nor the provider's socket; this bundle
 //! declares no microphone purpose, so macOS would kill a webview that asked for one; and
-//! the panel is a 380-point popover that hides the moment it loses focus, which is no place
-//! to hold a conversation.
+//! the panel hides when it loses focus, which would interrupt a conversation.
 use crate::{panel, poller, state::Runtime};
 use serde::Deserialize;
 use tauri::Manager;
@@ -70,7 +69,7 @@ async fn place(app: &tauri::AppHandle) -> Result<(), String> {
         .find(|l| l.status.current)
         .ok_or("Choose the current library in Settings before calling it.")?;
     if !library.status.engine.up {
-        return Err("The engine is down. Start it from Dashboard.".into());
+        return Err("The engine is down. Start it from Library.".into());
     }
     placeable(&runtime.client, library.status.engine.port, &library.tenant).await?;
     // The shell plugin's `open` is deprecated in favour of tauri-plugin-opener. This bundle
@@ -89,7 +88,7 @@ pub fn request(app: &tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         if let Err(reason) = place(&app).await {
             // The tray has no notification of its own, so the panel says it: opened on the
-            // Dashboard, where the engine's state is, with the reason on its message line.
+            // Library, where the engine's state is, with the reason on its message line.
             // A menu item that did nothing would leave the Owner with nothing to fix.
             panel::open_with_notice(&app, Some("dashboard"), Some(reason));
         }
@@ -99,6 +98,60 @@ pub fn request(app: &tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn local_probe(code: u16, body: &str) -> Result<(), String> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let response = format!(
+            "HTTP/1.1 {code} Synthetic\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let byte = socket.read_u8().await.unwrap();
+                request.push(byte);
+            }
+            assert!(request.starts_with(b"GET /v1/users/synthetic-library/call HTTP/1.1\r\n"));
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(2))
+            .build()
+            .unwrap();
+        let result = placeable(&client, port, "synthetic-library").await;
+        tokio::time::timeout(std::time::Duration::from_secs(2), server)
+            .await
+            .unwrap()
+            .unwrap();
+        result
+    }
+
+    #[tokio::test]
+    async fn the_loopback_probe_distinguishes_readiness_and_refusals() {
+        assert_eq!(local_probe(200, r#"{"configured":true}"#).await, Ok(()));
+        assert_eq!(
+            local_probe(
+                200,
+                r#"{"configured":false,"detail":"Synthetic recall unavailable"}"#
+            )
+            .await,
+            Err("Synthetic recall unavailable".into())
+        );
+        assert_eq!(
+            local_probe(404, "{}").await,
+            Err("This engine is older than the voice call; update it and restart.".into())
+        );
+        assert_eq!(
+            local_probe(200, "malformed").await,
+            Err("Engine returned an invalid call document".into())
+        );
+    }
 
     #[test]
     fn the_address_arms_the_call_on_the_librarys_own_loopback_port() {

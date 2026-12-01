@@ -16,13 +16,13 @@
   --raised: #ffffff; /* overlays (popover / dialog / menu) */
   --ink: #20201d; /* primary text */
   --ink-2: #57554e; /* secondary text */
-  --ink-3: #8b887e; /* muted text / placeholder */
+  --ink-3: #68655d; /* muted text / placeholder */
   --line: #e3e1d9; /* hairline rule */
   --line-2: #cfcdc3; /* emphasized divider / control border */
   --accent: #3d5a99; /* blue pencil: links, selection, footnote numbers, focus */
   --accent-ink: #fbfaf7; /* text on an accent ground */
-  --ok: #4a7257;
-  --warn: #94650f;
+  --ok: #466c52;
+  --warn: #875b0e;
   --danger: #a03d2c;
 
   /* Derived (color-mix, no new hex) */
@@ -45,12 +45,13 @@
      and border from its ink by color-mix, exactly as --accent-soft does, so a role is one
      value here and not three. */
   --role-slate: #4b5a6b;
-  --role-amber: #8a6a1f;
+  --role-amber: #795d1b;
   --role-violet: #6a5192;
   --role-teal: #2f6f68;
   --role-rose: #9c4a5c;
   --role-lime: #55702c;
 
+  --scrim: rgb(32 32 29 / 0.32);
   --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.08);
 
   /* Engine Console · pale instrument panel, independently tuned from the paper theme. */
@@ -78,7 +79,7 @@
   --raised: #252529;
   --ink: #e8e6e0;
   --ink-2: #a6a39a;
-  --ink-3: #6f6c65;
+  --ink-3: #9a978e;
   --line: #2c2c31;
   --line-2: #3d3d44;
   --accent: #93a9d6;
@@ -105,6 +106,7 @@
   --role-rose: #d99aa7;
   --role-lime: #a8c473;
 
+  --scrim: rgb(0 0 0 / 0.58);
   --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.5);
 
   /* Engine Console · graphite instrument panel, not a colour inversion. */

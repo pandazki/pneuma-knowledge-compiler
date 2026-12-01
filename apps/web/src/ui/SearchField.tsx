@@ -1,4 +1,4 @@
-import { forwardRef, type InputHTMLAttributes } from "react";
+import { forwardRef, useRef, type InputHTMLAttributes } from "react";
 import { Search, X } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { cn } from "./cn";
@@ -22,6 +22,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
     ref,
   ) {
     const t = useT();
+    const inputRef = useRef<HTMLInputElement | null>(null);
     return (
       <div
         className={cn(
@@ -35,7 +36,11 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
       >
         <Search size={15} aria-hidden className="shrink-0 text-ink-3" />
         <input
-          ref={ref}
+          ref={(element) => {
+            inputRef.current = element;
+            if (typeof ref === "function") ref(element);
+            else if (ref) ref.current = element;
+          }}
           type="search"
           role="searchbox"
           value={value}
@@ -51,8 +56,11 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
           <button
             type="button"
             aria-label={clearLabel ?? t("common.clear")}
-            onClick={() => onChange("")}
-            className="inline-flex size-5 shrink-0 items-center justify-center rounded-1 text-ink-3 hover:bg-hover hover:text-ink"
+            onClick={() => {
+              onChange("");
+              inputRef.current?.focus();
+            }}
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-1 text-ink-3 hover:bg-hover hover:text-ink"
           >
             <X size={13} aria-hidden />
           </button>

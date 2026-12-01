@@ -3,6 +3,18 @@ use serde::Serialize;
 use std::sync::atomic::Ordering;
 use tauri::{image::Image, Emitter, Manager};
 
+const PANEL_WIDTH: f64 = 920.0;
+const MIN_HEIGHT: f64 = 280.0;
+const MAX_HEIGHT: f64 = 820.0;
+const MARGIN: f64 = 8.0;
+#[cfg(not(target_os = "macos"))]
+const FALLBACK_TOP_OFFSET: f64 = 30.0;
+
+fn screen_extent(requested: f64, min: f64, max: f64, available: f64) -> f64 {
+    let ceiling = max.min((available - 2.0 * MARGIN).max(1.0));
+    requested.clamp(min.min(ceiling), ceiling)
+}
+
 pub fn init(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let window = app.get_webview_window("panel").expect("configured panel");
     #[cfg(target_os = "macos")]
@@ -130,11 +142,23 @@ pub fn reveal_panel(app: tauri::AppHandle) -> Result<(), String> {
                     visible.origin.x, visible.origin.y
                 );
                 let frame: NSRect = msg_send![panel, frame];
-                let margin = 8.0;
-                let x = (mouse.x - frame.size.width / 2.0)
-                    .max(visible.origin.x + margin)
-                    .min(visible.origin.x + visible.size.width - frame.size.width - margin);
-                let y = visible.origin.y + visible.size.height - frame.size.height - margin;
+                let width =
+                    screen_extent(PANEL_WIDTH, PANEL_WIDTH, PANEL_WIDTH, visible.size.width);
+                let height = screen_extent(
+                    frame.size.height,
+                    MIN_HEIGHT,
+                    MAX_HEIGHT,
+                    visible.size.height,
+                );
+                if (frame.size.width - width).abs() >= 1.0
+                    || (frame.size.height - height).abs() >= 1.0
+                {
+                    let _: () = msg_send![panel, setContentSize: cocoa::foundation::NSSize::new(width, height)];
+                }
+                let x = (mouse.x - width / 2.0)
+                    .max(visible.origin.x + MARGIN)
+                    .min(visible.origin.x + visible.size.width - width - MARGIN);
+                let y = visible.origin.y + visible.size.height - height - MARGIN;
                 eprintln!("[panel] mouse ({:.0}, {:.0}) → origin ({x:.0}, {y:.0}) on a {:.0}x{:.0} screen", mouse.x, mouse.y, visible.size.width, visible.size.height);
                 let _: () = msg_send![panel, setFrameOrigin: NSPoint::new(x, y)];
             }
@@ -142,12 +166,29 @@ pub fn reveal_panel(app: tauri::AppHandle) -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let size = window.outer_size().map_err(|e| e.to_string())?;
         if let Ok(Some(monitor)) = app.primary_monitor() {
             let scale = monitor.scale_factor();
-            let margin = (8.0 * scale) as i32;
-            let x = monitor.position().x + monitor.size().width as i32 - size.width as i32 - margin;
-            let y = monitor.position().y + (30.0 * scale) as i32;
+            let current = window.inner_size().map_err(|e| e.to_string())?;
+            let width = screen_extent(
+                PANEL_WIDTH,
+                PANEL_WIDTH,
+                PANEL_WIDTH,
+                f64::from(monitor.size().width) / scale,
+            );
+            let height = screen_extent(
+                f64::from(current.height) / scale,
+                MIN_HEIGHT,
+                MAX_HEIGHT,
+                f64::from(monitor.size().height) / scale - (FALLBACK_TOP_OFFSET - MARGIN),
+            );
+            window
+                .set_size(tauri::LogicalSize::new(width, height))
+                .map_err(|e| e.to_string())?;
+            let margin = (MARGIN * scale) as i32;
+            let x = monitor.position().x + monitor.size().width as i32
+                - (width * scale) as i32
+                - margin;
+            let y = monitor.position().y + (FALLBACK_TOP_OFFSET * scale) as i32;
             window
                 .set_position(tauri::PhysicalPosition::new(x, y))
                 .map_err(|e| e.to_string())?;
@@ -266,14 +307,22 @@ pub fn update_icon(app: &tauri::AppHandle, health: Health) {
 #[tauri::command]
 pub fn fit_panel(app: tauri::AppHandle, height: f64) -> Result<(), String> {
     eprintln!("[panel] fit requested for content {height:.0}");
-    let height = height.clamp(280.0, 820.0);
     #[cfg(target_os = "macos")]
     {
+        use cocoa::base::{id, nil};
         use cocoa::foundation::{NSPoint, NSRect};
         use objc::{msg_send, sel, sel_impl};
         let panel = crate::native_panel::pointer(&app)?;
         unsafe {
             let frame: NSRect = msg_send![panel, frame];
+            let screen: id = msg_send![panel, screen];
+            let available = if screen == nil {
+                MAX_HEIGHT + 2.0 * MARGIN
+            } else {
+                let visible: NSRect = msg_send![screen, visibleFrame];
+                visible.size.height
+            };
+            let height = screen_extent(height, MIN_HEIGHT, MAX_HEIGHT, available);
             if (frame.size.height - height).abs() < 1.0 {
                 return Ok(());
             }
@@ -289,14 +338,49 @@ pub fn fit_panel(app: tauri::AppHandle, height: f64) -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
     {
         if let Some(window) = app.get_webview_window("panel") {
+            let scale = window.scale_factor().unwrap_or(1.0);
             let width = window
-                .outer_size()
-                .map(|s| s.width as f64 / window.scale_factor().unwrap_or(1.0))
-                .unwrap_or(920.0);
+                .inner_size()
+                .map(|s| f64::from(s.width) / scale)
+                .unwrap_or(PANEL_WIDTH);
+            let available = app
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map(|m| {
+                    f64::from(m.size().height) / m.scale_factor() - (FALLBACK_TOP_OFFSET - MARGIN)
+                })
+                .unwrap_or(MAX_HEIGHT + 2.0 * MARGIN);
+            let height = screen_extent(height, MIN_HEIGHT, MAX_HEIGHT, available);
             window
                 .set_size(tauri::LogicalSize::new(width, height))
                 .map_err(|e| e.to_string())?;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panel_dimensions_keep_the_preferred_size_when_there_is_room() {
+        assert_eq!(
+            screen_extent(PANEL_WIDTH, PANEL_WIDTH, PANEL_WIDTH, 1440.0),
+            920.0
+        );
+        assert_eq!(screen_extent(190.0, MIN_HEIGHT, MAX_HEIGHT, 1000.0), 280.0);
+        assert_eq!(screen_extent(1100.0, MIN_HEIGHT, MAX_HEIGHT, 1000.0), 820.0);
+    }
+
+    #[test]
+    fn panel_dimensions_fit_a_smaller_display() {
+        assert_eq!(
+            screen_extent(PANEL_WIDTH, PANEL_WIDTH, PANEL_WIDTH, 800.0),
+            784.0
+        );
+        assert_eq!(screen_extent(820.0, MIN_HEIGHT, MAX_HEIGHT, 640.0), 624.0);
+        assert_eq!(screen_extent(820.0, MIN_HEIGHT, MAX_HEIGHT, 240.0), 224.0);
+    }
 }

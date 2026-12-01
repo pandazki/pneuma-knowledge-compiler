@@ -30,6 +30,11 @@ export function citationKey(citation: CitationLocatorLike): string {
   return `${citation.sourceId}:${citation.blockStart ?? ""}-${citation.blockEnd ?? ""}`;
 }
 
+/** Display an inclusive locator without changing its zero-based block addresses. */
+export function citationRangeLabel(start: number, end = start): string {
+  return end === start ? `b${start}` : `b${start}–b${end}`;
+}
+
 /** Stable 1-based numbers for a document-level citation ledger. */
 export function buildCitationNumbers(
   citations: CitationLocatorLike[],

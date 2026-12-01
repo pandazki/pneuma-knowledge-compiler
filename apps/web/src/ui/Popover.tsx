@@ -29,9 +29,10 @@ export function Popover({
         <PopoverPrimitive.Content
           side={side}
           align={align}
-          sideOffset={4}
+          sideOffset={6}
+          collisionPadding={8}
           className={cn(
-            "z-50 rounded-3 border border-line bg-raised p-3 shadow-overlay",
+            "z-50 max-h-[var(--radix-popover-content-available-height)] max-w-[var(--radix-popover-content-available-width)] overflow-y-auto rounded-3 border border-line bg-raised p-3 shadow-overlay",
             contentClassName,
           )}
         >

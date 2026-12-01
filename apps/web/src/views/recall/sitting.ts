@@ -49,9 +49,10 @@ export interface SittingWrites {
 export function openSitting(
   epoch: () => number,
   writes: SittingWrites,
+  active: () => boolean = () => true,
 ): SittingWrites & { current(): boolean } {
   const mine = epoch();
-  const current = () => epoch() === mine;
+  const current = () => epoch() === mine && active();
   /** One write, dropped once the epoch has moved. Same rule for all of them. */
   const guard =
     <A extends unknown[]>(write: (...args: A) => void) =>

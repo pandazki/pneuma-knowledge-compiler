@@ -29,7 +29,7 @@ export function Tabs({ value, onChange, tabs, className, contentClassName, ...re
     <RadixTabs.Root value={value} onValueChange={onChange} className={className}>
       <RadixTabs.List
         aria-label={rest["aria-label"]}
-        className="flex shrink-0 items-stretch gap-1 border-b border-line"
+        className="flex shrink-0 flex-wrap items-stretch gap-1 border-b border-line"
       >
         {tabs.map((tab) => (
           <RadixTabs.Trigger
@@ -37,10 +37,10 @@ export function Tabs({ value, onChange, tabs, className, contentClassName, ...re
             value={tab.value}
             disabled={tab.disabled}
             className={cn(
-              "-mb-px h-9 border-b-2 border-transparent px-3 text-14 text-ink-2",
+              "-mb-px min-h-9 border-b-2 border-transparent px-3 py-1.5 text-14 font-medium text-ink-2",
               "transition-colors duration-120 ease-out",
-              "hover:not-disabled:not-data-[state=active]:text-ink",
-              "data-[state=active]:border-accent data-[state=active]:font-medium data-[state=active]:text-ink",
+              "hover:not-disabled:not-data-[state=active]:bg-hover hover:not-disabled:not-data-[state=active]:text-ink",
+              "data-[state=active]:border-accent data-[state=active]:bg-accent-soft data-[state=active]:text-ink",
               "disabled:cursor-not-allowed disabled:opacity-45",
             )}
           >

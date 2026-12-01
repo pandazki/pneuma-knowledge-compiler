@@ -41,6 +41,7 @@ export function ArchiveInventoryDrawer({
   const [inventory, setInventory] = useState<ArchiveInventory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState<ArchiveProposalSeeds | null>(null);
+  const [queued, setQueued] = useState<string | null>(null);
   // One inventory belongs to ONE library. A listing for the user the reader just left must
   // never land on the user they are looking at, however slow the wire was — see
   // `lib/requestGuard.ts`.
@@ -84,13 +85,19 @@ export function ArchiveInventoryDrawer({
     <>
       <Drawer
         open={open}
-        onOpenChange={onOpenChange}
+        onOpenChange={(next) => {
+          if (!next) setQueued(null);
+          onOpenChange(next);
+        }}
         side="right"
         title={t("archive.inventory.title")}
         contentClassName="w-[min(34rem,100vw)]"
       >
-        <div className="flex flex-col gap-5 p-5">
+        <div className="flex flex-col gap-5 p-4 sm:p-5">
           <p className="text-13 text-ink-2">{t("archive.inventory.description")}</p>
+          {queued && <p role="status" className="rounded-2 border border-line bg-surface p-3 text-13 text-ink-2">
+            {t("archive.queued", { job: queued })}
+          </p>}
 
           {error && (
             <ErrorState
@@ -110,58 +117,59 @@ export function ArchiveInventoryDrawer({
 
           {documents.length > 0 && (
             <section>
-              <p className="text-12 uppercase tracking-wide text-ink-3">
+              <h3 className="text-14 font-medium text-ink">
                 {t("archive.inventory.documents", { count: documents.length })}
-              </p>
+              </h3>
               <ul className="mt-1 divide-y divide-line border-t border-line">
                 {documents.map((doc) => {
                   // The facts are what the RECORD says, and the service nests them
                   // under `record` — the row itself is about the moved copy.
                   const facts = recordFactsLine(doc.record, i18n);
                   return (
-                  <li key={doc.path} className="flex items-start gap-2.5 py-2">
-                    <FileText size={14} aria-hidden className="mt-1 shrink-0 text-ink-3" />
-                    <div className="min-w-0 flex-1">
-                      <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                        <span className="text-14 text-ink">{doc.title || doc.live_path}</span>
-                        {/* The facts line below states the volume count in words; the badge
-                            is what a service that ships no record facts still says. */}
-                        {!facts && (doc.volumes ?? 0) > 0 && (
-                          <Badge>
-                            {t("archive.inventory.volumes", { count: doc.volumes ?? 0 })}
-                          </Badge>
+                    <li key={doc.path} className="flex items-start gap-2.5 py-3">
+                      <FileText size={14} aria-hidden className="mt-1 shrink-0 text-ink-3" />
+                      <div className="min-w-0 flex-1">
+                        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                          <span className="min-w-0 break-words text-14 font-medium text-ink">{doc.title || doc.live_path}</span>
+                          {/* The facts line below states the volume count in words; the badge
+                              is what a service that ships no record facts still says. */}
+                          {!facts && (doc.volumes ?? 0) > 0 && (
+                            <Badge>
+                              {t("archive.inventory.volumes", { count: doc.volumes ?? 0 })}
+                            </Badge>
+                          )}
+                        </p>
+                        <Mono className="mt-0.5 block break-all text-12 text-ink-2">
+                          {doc.path}
+                        </Mono>
+                        {/* Where the page used to be is not empty: the record stands there,
+                            stating the same facts this row states. */}
+                        {doc.record_path && (
+                          <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-12 text-ink-2">
+                            <span>{t("archive.record.at")}</span>
+                            <Mono className="break-all text-12">{doc.record_path}</Mono>
+                          </p>
                         )}
-                      </p>
-                      <Mono className="mt-0.5 block break-all text-12 text-ink-3">
-                        {doc.path}
-                      </Mono>
-                      {/* Where the page used to be is not empty: the record stands there,
-                          stating the same facts this row states. */}
-                      {doc.record_path && (
-                        <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-12 text-ink-3">
-                          <span>{t("archive.record.at")}</span>
-                          <Mono className="break-all text-12">{doc.record_path}</Mono>
-                        </p>
-                      )}
-                      {facts && <p className="mt-0.5 text-12 text-ink-3">{facts}</p>}
-                      {doc.archived_on && (
-                        <p className="mt-0.5 text-12 text-ink-3">
-                          {t("archive.inventory.archivedOn", {
-                            date: fmtDay(doc.archived_on),
-                          })}
-                        </p>
-                      )}
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        setRestoring({ documents: [doc.path], sources: [] })
-                      }
-                    >
-                      {t("archive.action.restore")}
-                    </Button>
-                  </li>
+                        {facts && <p className="mt-0.5 text-12 text-ink-2">{facts}</p>}
+                        {doc.archived_on && (
+                          <p className="mt-0.5 text-12 text-ink-2">
+                            {t("archive.inventory.archivedOn", {
+                              date: fmtDay(doc.archived_on),
+                            })}
+                          </p>
+                        )}
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t("archive.inventory.restoreItem", { title: doc.title || doc.live_path })}
+                        onClick={() =>
+                          setRestoring({ documents: [doc.path], sources: [] })
+                        }
+                      >
+                        {t("archive.action.restore")}
+                      </Button>
+                    </li>
                   );
                 })}
               </ul>
@@ -170,23 +178,23 @@ export function ArchiveInventoryDrawer({
 
           {sources.length > 0 && (
             <section>
-              <p className="text-12 uppercase tracking-wide text-ink-3">
+              <h3 className="text-14 font-medium text-ink">
                 {t("archive.inventory.sources", { count: sources.length })}
-              </p>
+              </h3>
               <ul className="mt-1 divide-y divide-line border-t border-line">
                 {sources.map((source) => (
-                  <li key={source.source_id} className="flex items-start gap-2.5 py-2">
+                  <li key={source.source_id} className="flex items-start gap-2.5 py-3">
                     <Database size={14} aria-hidden className="mt-1 shrink-0 text-ink-3" />
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                        <span className="text-14 text-ink">{source.title}</span>
+                        <span className="min-w-0 break-words text-14 font-medium text-ink">{source.title}</span>
                         <Badge>{source.kind}</Badge>
                       </p>
-                      <Mono className="mt-0.5 block break-all text-12 text-ink-3">
+                      <Mono className="mt-0.5 block break-all text-12 text-ink-2">
                         {source.source_id}
                       </Mono>
                       {source.archived_at && (
-                        <p className="mt-0.5 text-12 text-ink-3">
+                        <p className="mt-0.5 text-12 text-ink-2">
                           {t("archive.inventory.archivedOn", {
                             date: fmtDateTime(source.archived_at),
                           })}
@@ -196,6 +204,7 @@ export function ArchiveInventoryDrawer({
                     <Button
                       size="sm"
                       variant="ghost"
+                      aria-label={t("archive.inventory.restoreItem", { title: source.title || source.source_id })}
                       onClick={() =>
                         setRestoring({ documents: [], sources: [source.source_id] })
                       }
@@ -214,7 +223,10 @@ export function ArchiveInventoryDrawer({
         userId={userId}
         seeds={restoring}
         onClose={() => setRestoring(null)}
-        onQueued={() => void load()}
+        onQueued={(jobId) => {
+          setQueued(jobId);
+          void load();
+        }}
       />
     </>
   );
@@ -235,7 +247,7 @@ function RestoreDialog({
   userId: string;
   seeds: ArchiveProposalSeeds | null;
   onClose: () => void;
-  onQueued: () => void;
+  onQueued: (jobId: string) => void;
 }) {
   const key = useMemo(
     () => (seeds ? `${userId}:${[...seeds.documents, ...seeds.sources].join("|")}` : ""),

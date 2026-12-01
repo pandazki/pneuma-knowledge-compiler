@@ -24,11 +24,11 @@ export const archive = defineMessages({
     "archive.dialog.archive.title": "归档",
     "archive.dialog.unarchive.title": "从归档恢复",
     "archive.dialog.archive.description":
-      "归档是「移动」，不是删除：文档连同它的历史一起移到 archive/ 下，来源保留全部原文块，引用仍然可以精确定位。默认之后的检索不再读到它们。",
+      "将选中的资料移出默认检索。原文、历史和引用仍可访问。",
     "archive.dialog.unarchive.description":
-      "把它们移回正本：文档回到原路径，来源清掉归档时间，检索重新读到它们。",
-    "archive.dialog.planning": "正在计算这一步会牵连到什么…",
-    "archive.dialog.planFailed": "无法计算归档方案",
+      "将选中的文档和来源恢复到默认检索。",
+    "archive.dialog.planning": "正在计算文档与来源的依赖关系…",
+    "archive.dialog.planFailed": "无法计算方案",
 
     "archive.group.seeds": "你指定的",
     "archive.group.cascade.archive": "将一并归档",
@@ -37,7 +37,7 @@ export const archive = defineMessages({
     // 这一组两个方向都会用到：从文档出发时是「还被别的在用文档引用的来源」，从来源出发时
     // 是「只有部分断言依赖它的文档」。所以这句只说共同的那件事，具体依据写在每条旁边。
     "archive.group.related.note":
-      "这些都还牵着你指定范围以外的东西，各自的依据写在下面；勾选会把它们也作为起点重新计算。",
+      "勾选可纳入方案。需要时会重新计算依赖关系。",
     "archive.group.empty": "没有牵连到别的东西。",
 
     "archive.item.document": "文档",
@@ -56,7 +56,13 @@ export const archive = defineMessages({
     "archive.reason.alreadyLive": "已经在正本里",
     "archive.reason.andMore": "{shown} 等 {count} 篇",
 
-    "archive.note.label": "备注",
+    "archive.note.archive": "归档理由",
+    "archive.note.unarchive": "恢复理由",
+    "archive.note.quote": "归档记录会引用你填写的文字。",
+    "archive.records": "原路径上留下的记录",
+    "archive.item.excluded": "已从本次操作中排除",
+    "archive.confirm.pending": "正在提交决定…",
+    "archive.inventory.restoreItem": "恢复 {title}…",
     // 两个动作留下的是两种痕迹：归档写进留痕页，恢复只是把页面移回来。同一句提示会让恢复
     // 对话框问一个它不会记下的问题。
     "archive.note.placeholder.archive": "为什么归档——留给以后翻到这一条的人。",
@@ -65,7 +71,7 @@ export const archive = defineMessages({
     // 者写理由——归档的理由要以 `owner-dialogue/v1` 源的形式记进 L0，那是"拥有者说的话"。
     "archive.note.suggested.archive": "归档：{titles}",
     "archive.note.suggested.unarchive": "取消归档：{titles}",
-    "archive.note.required": "写一句理由——留痕引用的是你自己的话。",
+    "archive.note.required": "请填写确认这项决定的理由。",
 
     "archive.record.badge": "归档记录",
     "archive.record.preview": "原路径上会留下",
@@ -96,14 +102,14 @@ export const archive = defineMessages({
     // 这串哈希就是「过期」的判据：方案是对着这一版正本算的。不标出来，下面那条过期提示
     // 说的「正本又变了」便无处可指。
     "archive.plan.libraryRef": "基于正本",
-    "archive.stale.title": "这份方案已经过期",
+    "archive.stale.title": "知识库已更新",
     "archive.stale.body":
-      "自这份方案计算之后，正本又发生了变化——它预览的是另一个知识库的状态。重新计算一次再确认。",
+      "正本已经更新。请重新计算依赖关系后再确认。输入的理由会保留，仍在方案中的项目也会保留你做出的排除选择。",
     "archive.stale.replan": "重新计算",
     "archive.confirmFailed": "确认失败",
 
     "archive.inventory.title": "归档",
-    "archive.inventory.description": "已经移出应答范围的文档与来源。它们仍然完整，仍可被精确引用。",
+    "archive.inventory.description": "已移出默认检索的文档和来源。恢复后将重新进入默认检索。",
     "archive.inventory.open": "归档",
     "archive.inventory.openAria": "查看归档里有什么",
     "archive.inventory.documents": "文档 · {count}",
@@ -138,18 +144,18 @@ export const archive = defineMessages({
     "archive.dialog.archive.title": "Archive",
     "archive.dialog.unarchive.title": "Restore from the archive",
     "archive.dialog.archive.description":
-      "Archiving MOVES: a document goes under archive/ with its history, a source keeps every block, and every citation still resolves. What changes is that retrieval stops reading them by default.",
+      "Move the selected documents and sources out of default retrieval. History and citations stay accessible.",
     "archive.dialog.unarchive.description":
-      "Move them back: documents return to their live paths, sources lose their archive timestamp, and retrieval reads them again.",
-    "archive.dialog.planning": "Working out what this pulls with it…",
-    "archive.dialog.planFailed": "Could not work out what to archive",
+      "Return the selected documents and sources to default retrieval.",
+    "archive.dialog.planning": "Checking document and source dependencies…",
+    "archive.dialog.planFailed": "Could not calculate the plan",
 
     "archive.group.seeds": "You named",
     "archive.group.cascade.archive": "Will also be archived",
     "archive.group.cascade.unarchive": "Will also be restored",
     "archive.group.related": "Related, not selected",
     "archive.group.related.note":
-      "Each of these is still tied to something outside what you named — the reason beside it says what. Ticking one re-plans with it as another starting point.",
+      "Select an item to include it. The plan recalculates dependencies when needed.",
     "archive.group.empty": "Nothing else follows from this.",
 
     "archive.item.document": "Document",
@@ -168,7 +174,13 @@ export const archive = defineMessages({
     "archive.reason.alreadyLive": "already live",
     "archive.reason.andMore": "{shown} and {count} more",
 
-    "archive.note.label": "Note",
+    "archive.note.archive": "Archive reason",
+    "archive.note.unarchive": "Restore reason",
+    "archive.note.quote": "The live record will quote what you enter.",
+    "archive.records": "Records left at the live paths",
+    "archive.item.excluded": "Excluded from this change",
+    "archive.confirm.pending": "Sending your decision…",
+    "archive.inventory.restoreItem": "Restore {title}…",
     // The two actions leave two different traces — an archive writes its reason onto the
     // record, a restore only moves the page back — so one placeholder would have the
     // restore dialog ask a question it does not keep an answer for.
@@ -180,7 +192,7 @@ export const archive = defineMessages({
     // sentence they never typed standing there would be indistinguishable from one they did.
     "archive.note.suggested.archive": "Archived: {titles}",
     "archive.note.suggested.unarchive": "Restored: {titles}",
-    "archive.note.required": "Say why — the record quotes your own words.",
+    "archive.note.required": "Enter a reason to confirm this change.",
 
     "archive.record.badge": "Archived record",
     "archive.record.preview": "What stays at the live path",
@@ -216,15 +228,15 @@ export const archive = defineMessages({
     // The hash IS the staleness test: the plan was computed against this canonical
     // HEAD. Unlabelled, the warning below has nothing to point at.
     "archive.plan.libraryRef": "Planned against",
-    "archive.stale.title": "This plan is out of date",
+    "archive.stale.title": "The library has changed",
     "archive.stale.body":
-      "Canonical has moved since this plan was computed, so it previews a library state that no longer exists. Plan it again before confirming.",
+      "Recalculate the dependencies before confirming. Your reason and exclusions carry forward for items still in the plan.",
     "archive.stale.replan": "Re-plan",
     "archive.confirmFailed": "Confirm failed",
 
     "archive.inventory.title": "Archive",
     "archive.inventory.description":
-      "The documents and sources moved out of the answering set. They are whole, and they still answer when addressed.",
+      "Documents and sources outside default retrieval. Restore them to bring them back into search.",
     "archive.inventory.open": "Archive",
     "archive.inventory.openAria": "See what is in the archive",
     "archive.inventory.documents": "Documents · {count}",

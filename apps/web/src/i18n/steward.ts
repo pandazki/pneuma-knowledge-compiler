@@ -10,6 +10,11 @@ import { defineMessages } from "./define";
  */
 export const steward = defineMessages({
   zh: {
+    "steward.conversation.intro": "让管家查阅资料、解释出处，或继续处理这座知识库。",
+    "steward.conversation.session": "会话信息",
+    "steward.conversation.empty": "可以问最近增加了哪些资料、某条结论依据什么，或者请管家继续维护知识库。",
+    "steward.conversation.activity": "查看执行记录（{count} 项）",
+    "steward.conversation.speaker": "管家",
     "steward.item.succeeded": "已完成",
     "steward.item.failed": "执行失败",
     "steward.item.stoppedShort": "已停止",
@@ -27,6 +32,7 @@ export const steward = defineMessages({
     "steward.description": "与知识库管家对话。",
 
     "steward.status.live": "会话进行中",
+    "steward.transcript": "与管家的对话",
     "steward.status.idle": "尚未开始",
     "steward.status.exited": "会话已结束",
     "steward.status.connecting": "连接中…",
@@ -43,6 +49,8 @@ export const steward = defineMessages({
     "steward.compose.attach": "附上图片",
     "steward.compose.removeImage": "移除 {name}",
     "steward.compose.pastedImage": "粘贴的图片",
+    "steward.compose.reading": "正在读取图片…",
+    "steward.compose.refused.read": "无法读取 {name}，未附上。",
     "steward.compose.refused.type": "{name} 不是 PNG / JPEG / WebP / GIF，没有附上。",
     "steward.compose.refused.size": "{name} 超过 {size} MiB，没有附上。",
     "steward.compose.refused.count": "一条消息最多 {max} 张图片，{name} 没有附上。",
@@ -74,6 +82,11 @@ export const steward = defineMessages({
     "steward.moved": "库变了：版次、工序和来源已经刷新。",
   },
   en: {
+    "steward.conversation.intro": "Ask the Steward to find evidence, explain a source, or work on the library.",
+    "steward.conversation.session": "Session details",
+    "steward.conversation.empty": "Ask what recently arrived, what supports a claim, or what needs attention in the library.",
+    "steward.conversation.activity": "View tool activity ({count})",
+    "steward.conversation.speaker": "Steward",
     "steward.item.succeeded": "Completed",
     "steward.item.failed": "Command failed",
     "steward.item.stoppedShort": "Stopped",
@@ -92,6 +105,7 @@ export const steward = defineMessages({
       "Talk with your library’s Steward.",
 
     "steward.status.live": "session running",
+    "steward.transcript": "Steward conversation",
     "steward.status.idle": "not started",
     "steward.status.exited": "session ended",
     "steward.status.connecting": "connecting…",
@@ -109,6 +123,8 @@ export const steward = defineMessages({
     "steward.compose.attach": "Attach images",
     "steward.compose.removeImage": "Remove {name}",
     "steward.compose.pastedImage": "pasted image",
+    "steward.compose.reading": "Reading images…",
+    "steward.compose.refused.read": "Could not read {name}.",
     "steward.compose.refused.type": "{name} is not a PNG, JPEG, WebP or GIF — not attached.",
     "steward.compose.refused.size": "{name} is over {size} MiB — not attached.",
     "steward.compose.refused.count":

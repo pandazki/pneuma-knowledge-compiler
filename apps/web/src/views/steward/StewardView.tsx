@@ -24,7 +24,7 @@
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Bot, Check, ChevronRight, CircleAlert, CircleMinus, CircleX, Gauge, LoaderCircle, Phone, RotateCcw } from "lucide-react";
+import { Bot, Check, ChevronRight, CircleAlert, CircleMinus, CircleX, Gauge, LoaderCircle, Phone, RotateCcw, Settings2 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { useT } from "@/lib/useT";
 import {
@@ -54,18 +54,23 @@ import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
 import { EmptyState } from "@/ui/EmptyState";
+import { Drawer } from "@/ui/Drawer";
 import { Dialog } from "@/ui/Dialog";
 import { Mono } from "@/ui/Mono";
-import { ScrollRegion } from "@/ui/ScrollRegion";
+import { ConversationScroll } from "@/views/_shared/ConversationScroll";
 import { Tooltip } from "@/ui/Tooltip";
 import { CallSurface } from "./CallSurface";
-import { StewardComposer } from "./StewardComposer";
+import { StewardComposer, useStewardAttachments } from "./StewardComposer";
 import { StewardMarkdown } from "./StewardMarkdown";
 import { StewardDetails } from "./StewardDetails";
 
 export default function StewardView() {
-  const t = useT();
   const currentUser = useApp((s) => s.currentUser);
+  return <StewardSession key={currentUser} currentUser={currentUser} />;
+}
+
+function StewardSession({ currentUser }: { currentUser: string | null }) {
+  const t = useT();
   const setView = useApp((s) => s.setView);
   const libraryChanged = useApp((s) => s.libraryChanged);
   const viewParams = useApp((s) => s.viewParams);
@@ -74,16 +79,20 @@ export default function StewardView() {
   const [status, setStatus] = useState<StewardStatus | null>(null);
   // The call is its own feature on its own endpoint: an engine that predates it answers 404
   // and this stays null, which is the whole of "the button is not there".
-  const [callStatus, setCallStatus] = useState<CallStatus | null>(null);
+  const [callProbe, setCallProbe] = useState<{ userId: string; status: CallStatus | null } | null>(null);
+  const callStatus = callProbe && callProbe.userId === currentUser ? callProbe.status : null;
   const [callOpen, setCallOpen] = useState(false);
   const [callArmed, setCallArmed] = useState(false);
+  const [sessionOpen, setSessionOpen] = useState(false);
   const [socketState, setSocketState] = useState<LiveContextSocketStatus>("connecting");
+  const [hasSnapshot, setHasSnapshot] = useState(false);
+  const connected = socketState === "open" && hasSnapshot;
   const [conversation, setConversation] = useState<StewardState>(emptyConversation);
   const [draft, setDraft] = useState("");
-  const [images, setImages] = useState<StewardImage[]>([]);
+  const attachments = useStewardAttachments();
+  const clearAttachments = attachments.clear;
   const [zoomed, setZoomed] = useState<StewardImage | null>(null);
   const socketRef = useRef<StewardSocket | null>(null);
-  const tailRef = useRef<HTMLDivElement | null>(null);
 
   // The status read is what draws the page before a socket exists: a deployment with no
   // coding agent must show its empty state without opening one.
@@ -104,8 +113,8 @@ export default function StewardView() {
     if (!currentUser) return;
     let live = true;
     getCallStatus(currentUser)
-      .then((s) => live && setCallStatus(s))
-      .catch(() => live && setCallStatus(null));
+      .then((status) => live && setCallProbe({ userId: currentUser, status }))
+      .catch(() => live && setCallProbe({ userId: currentUser, status: null }));
     return () => {
       live = false;
     };
@@ -126,9 +135,13 @@ export default function StewardView() {
   useEffect(() => {
     if (!currentUser || status == null || !status.configured) return;
     setConversation(emptyConversation());
+    setHasSnapshot(false);
     const socket = new StewardSocket(
       currentUser,
-      (frame) => setConversation((c) => reduce(c, frame as StewardFrame)),
+      (frame) => {
+        setConversation((c) => reduce(c, frame as StewardFrame));
+        if (frame.type === "snapshot") setHasSnapshot(true);
+      },
       (s) => setSocketState(s),
     );
     socketRef.current = socket;
@@ -146,24 +159,21 @@ export default function StewardView() {
     setConversation((c) => clearInvalidations(c));
   }, [conversation.invalidations, libraryChanged]);
 
-  useEffect(() => {
-    tailRef.current?.scrollIntoView({ block: "end" });
-  }, [conversation.seq]);
-
-  const send = useCallback(() => {
+  const send = useCallback((images: StewardImage[]) => {
+    const state = useApp.getState();
+    if (!connected || !currentUser || state.currentUser !== currentUser || state.lens !== "owner") return false;
     const text = draft.trim();
-    if ((!text && images.length === 0) || !socketRef.current) return;
-    socketRef.current.say(text, images);
+    if (!socketRef.current?.say(text, images)) return false;
     setConversation((c) => ownerSaid(c, text, images));
     setDraft("");
-    setImages([]);
-  }, [draft, images]);
+    return true;
+  }, [connected, currentUser, draft]);
 
   const restart = useCallback(() => {
     socketRef.current?.startAgain();
     setConversation(emptyConversation());
-    setImages([]);
-  }, []);
+    clearAttachments();
+  }, [clearAttachments]);
 
   const endSession = useCallback(() => {
     socketRef.current?.end();
@@ -173,59 +183,50 @@ export default function StewardView() {
   // engine that never promised the feature, and an unconfigured one says why on the button.
   const showCall = callOpen && callStatus?.configured === true && currentUser != null;
 
+  const connection = conversation.exited ? t("steward.status.exited")
+    : connected ? t("steward.status.live")
+    : socketState === "closed" ? t("steward.status.closed")
+    : t("steward.status.connecting");
   const header = (
     <PageHeader
       title={t("steward.title")}
-      description={t("steward.description")}
+      description={t("steward.conversation.intro")}
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          {status?.configured && (
-            <>
-              <Badge
-                tone={conversation.exited ? "warn" : socketState === "open" ? "ok" : "neutral"}
-              >
-                {conversation.exited
-                  ? t("steward.status.exited")
-                  : socketState === "open"
-                    ? t("steward.status.live")
-                    : socketState === "connecting"
-                      ? t("steward.status.connecting")
-                      : t("steward.status.closed")}
-              </Badge>
-              <Tooltip content={t("steward.status.backend", {
-                label: status.label || status.backend, protocol: status.protocol,
-              })}>
-                <span tabIndex={0} className="rounded-1 text-12 text-ink-2">
-                  {status.label || status.backend}
-                </span>
-              </Tooltip>
-            </>
-          )}
-          {/* The call stands beside the text session whatever the Steward's own state is:
-              it answers from the library and needs no harness at all. */}
           {callStatus != null && !showCall && (
-            <CallButton
-              status={callStatus}
-              onOpen={() => {
-                setCallOpen(true);
-                setCallArmed(false);
-              }}
-            />
+            <CallButton status={callStatus} onOpen={() => { setCallOpen(true); setCallArmed(false); }} />
           )}
-          {status?.configured && !conversation.exited && (
-            <Button size="sm" variant="ghost" onClick={endSession}>
-              {t("steward.end")}
+          {status?.configured && (
+            <Button size="sm" variant="ghost" aria-expanded={sessionOpen} onClick={() => setSessionOpen(true)}>
+              <Settings2 size={14} aria-hidden />{t("steward.conversation.session")}
             </Button>
           )}
         </div>
       }
     />
   );
+  const sessionControls = status?.configured && (
+    <Drawer open={sessionOpen} onOpenChange={setSessionOpen} side="right" title={t("steward.conversation.session")}>
+      <div className="flex flex-col gap-3 px-4 py-4">
+        <Badge tone={conversation.exited ? "warn" : connected ? "ok" : "neutral"}>{connection}</Badge>
+        <p className="text-14 text-ink-2">
+          {t("steward.status.backend", { label: status.label || status.backend, protocol: status.protocol })}
+        </p>
+        {conversation.agentSessionId && <Mono className="break-all text-12 text-ink-3">
+          {t("steward.status.session", { id: conversation.agentSessionId })}
+        </Mono>}
+        {!conversation.exited && <div>
+          <Button size="sm" onClick={() => { endSession(); setSessionOpen(false); }}>{t("steward.end")}</Button>
+        </div>}
+      </div>
+    </Drawer>
+  );
 
   if (showCall) {
     return (
       <div className="flex h-full min-h-0 flex-col">
         <CallSurface
+          key={currentUser}
           userId={currentUser}
           status={callStatus}
           armed={callArmed}
@@ -269,16 +270,34 @@ export default function StewardView() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {header}
+      {sessionControls}
+      {status?.configured && !conversation.exited && !connected && (
+        <p className="mb-2 text-13 text-ink-2" role="status">{connection}</p>
+      )}
       {notConfigured !== "" && (
         <Callout tone="warn" title={t("steward.empty.title")} className="mb-4">
           {t("steward.empty.detail", { detail: notConfigured })}
         </Callout>
       )}
-      <ScrollRegion className="min-h-0 flex-1">
-        <ol className="flex flex-col gap-3 pr-2">
-          {conversation.items.map((item) => (
-            <li key={item.id}>
-              <ConversationItem item={item} onZoomImage={setZoomed} />
+      <ConversationScroll revision={conversation.seq} label={t("steward.transcript")}>
+        {conversation.items.length === 0 && !conversation.exited && (
+          <p className="mx-auto max-w-[68ch] py-6 text-14 text-ink-2">{t("steward.conversation.empty")}</p>
+        )}
+        <ol className="mx-auto flex w-full max-w-[68ch] flex-col gap-4 pr-1">
+          {conversationEntries(conversation.items).map((entry) => entry.kind === "activity" ? (
+            <li key={entry.steps[0].id}>
+              <details className="border-y border-line py-2">
+                <summary className="cursor-pointer text-13 text-ink-2">
+                  {t("steward.conversation.activity", { count: entry.steps.length })}
+                </summary>
+                <ul className="mt-2 flex min-w-0 flex-col gap-1.5">
+                  {entry.steps.map((step) => <li key={step.id}><StepRow step={step} /></li>)}
+                </ul>
+              </details>
+            </li>
+          ) : (
+            <li key={entry.item.id}>
+              <ConversationItem item={entry.item} onZoomImage={setZoomed} />
             </li>
           ))}
           {conversation.busy && !conversation.exited && (
@@ -298,17 +317,16 @@ export default function StewardView() {
             </div>
           </Callout>
         )}
-        <div ref={tailRef} />
-      </ScrollRegion>
-      <div className="mt-3 border-t border-line pt-3">
+      </ConversationScroll>
+      <div className="mx-auto mt-3 w-full max-w-[68ch] border-t border-line pt-3">
         <StewardComposer
           draft={draft}
           onDraftChange={setDraft}
-          images={images}
-          onImagesChange={setImages}
+          attachments={attachments}
           onSend={send}
           disabled={conversation.exited}
-          queueing={willQueue(conversation, draft, images.length)}
+          connected={connected}
+          queueing={willQueue(conversation, draft, attachments.entries.length)}
           working={conversation.busy}
         />
       </div>
@@ -380,6 +398,24 @@ function CallButton({ status, onOpen }: { status: CallStatus; onOpen: () => void
   );
 }
 
+type ConversationEntry =
+  | { kind: "message"; item: StewardItem }
+  | { kind: "activity"; steps: [StepItem, ...StepItem[]] };
+
+function conversationEntries(items: StewardItem[]): ConversationEntry[] {
+  const entries: ConversationEntry[] = [];
+  for (const item of items) {
+    if (item.kind !== "step" || item.failed || item.stopped) {
+      entries.push({ kind: "message", item });
+      continue;
+    }
+    const last = entries[entries.length - 1];
+    if (last?.kind === "activity") last.steps.push(item);
+    else entries.push({ kind: "activity", steps: [item] });
+  }
+  return entries;
+}
+
 function ConversationItem({
   item,
   onZoomImage,
@@ -420,7 +456,10 @@ function ConversationItem({
     );
   }
   if (item.kind === "text") {
-    return <StewardMarkdown text={item.text} />;
+    return <article className="flex min-w-0 flex-col gap-1.5">
+      <h2 className="text-12 font-medium text-ink-2">{t("steward.conversation.speaker")}</h2>
+      <StewardMarkdown text={item.text} />
+    </article>;
   }
   if (item.kind === "usage") {
     const entries = usageEntries(item.usage);
