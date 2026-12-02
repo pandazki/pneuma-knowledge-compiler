@@ -17,7 +17,7 @@ COPY packages/pneuma-knowledge-service/pyproject.toml packages/pneuma-knowledge-
 COPY packages/pneuma-knowledge-eval/pyproject.toml packages/pneuma-knowledge-eval/
 COPY packages/pneuma-knowledge-strategies/pyproject.toml packages/pneuma-knowledge-strategies/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --all-packages --no-install-project
+    uv sync --frozen --all-packages --no-install-workspace
 
 # Source (includes infra/schema.sql and runnable example/ops modules).
 COPY . .

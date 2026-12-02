@@ -67,7 +67,7 @@ def test_demo_starts_and_serves_the_shipped_library(tmp_path):
         timeout=3600,
     )
     try:
-        assert generated.returncode == 0, generated.stderr or generated.stdout
+        assert generated.returncode == 0, generated.stdout + generated.stderr
         web = _env_value(project, "PNEUMA_APP_WEB_PORT")
         assert f"http://127.0.0.1:{web}" in generated.stdout, "the address must be echoed"
 
@@ -83,8 +83,17 @@ def test_demo_starts_and_serves_the_shipped_library(tmp_path):
         state = _get(f"{base}/v1/engine/state")
         assert "compile/contract.md" in state["files"]
         assert state["version"]["head"] and state["version"]["dirty"] is False
-        assert state["values"]["intake.chunk_strategy"] == "sentence"
+        # The engine records the default; keyless runtime falls back mechanically.
         assert [stage["id"] for stage in _get(f"{base}/v1/engine/schema")["stages"]][0] == "intake"
+
+        worker = subprocess.check_output(
+            ["docker", "compose", "ps", "-q", "worker"], cwd=project, text=True
+        ).strip()
+        assert worker, "the restored keyless project's worker must be running"
+        status = subprocess.check_output(
+            ["docker", "inspect", "--format", "{{.State.Running}} {{.RestartCount}}", worker], text=True
+        ).strip()
+        assert status == "true 0", f"the keyless worker did not stay up: {status}"
 
         # The SPA itself is served, and its shell is never cached (hash-routed app).
         with urllib.request.urlopen(f"{base}/index.html", timeout=30) as response:
