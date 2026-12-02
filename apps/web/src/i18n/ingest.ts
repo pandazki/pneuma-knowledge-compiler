@@ -62,7 +62,7 @@ export const ingest = defineMessages({
     "ingest.tabs.owner": "所有者陈述",
 
     // --- 所有者陈述（`owner-dialogue/v1`）------------------------------------------
-    "ingest.owner.title": "所有者陈述 Owner statement",
+    "ingest.owner.title": "所有者陈述",
     "ingest.owner.description":
       "所有者只通过对管理代理说话来影响知识库。一次订正、一条指示、一点补充，都以普通来源的身份进来：逐字进 L0，一轮一块，像一条聊天消息那样被引用，只能搭一次普通编译的车、过同一道引用门禁进入正本。这里没有绕开门禁的写入通道。",
     "ingest.owner.step1": "写下这次对话",

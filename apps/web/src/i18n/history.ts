@@ -9,7 +9,7 @@ import { defineMessages } from "./define";
  */
 export const history = defineMessages({
   zh: {
-    "history.title": "版次 History",
+    "history.title": "变更版次",
     "history.description": "查看知识库每一次可追溯的内容变化。",
     "history.descriptionCount":
       "{count} 个版次，按编译时间倒序。运行任务请前往「工序 Process」查看。",

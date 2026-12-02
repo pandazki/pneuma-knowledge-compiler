@@ -28,7 +28,7 @@ export const steward = defineMessages({
     "steward.usage.cacheWrite": "缓存写入",
     "steward.usage.reasoning": "推理 token",
     "steward.usage.total": "总 token",
-    "steward.title": "管家 Steward",
+    "steward.title": "管家",
     "steward.description": "与知识库管家对话。",
 
     "steward.status.live": "会话进行中",

@@ -221,8 +221,13 @@ test("one term per concept: the retired wordings are gone from both columns", ()
 
 test("the decided terms are pinned, so a rename cannot drift one surface at a time", () => {
   const pins = {
-    // W1 — preserve the Canonical label and use the page title for the engine entry.
-    "nav.view.library": ["正本 Canonical", "Canonical"],
+    // A navigation or page title is displayed in the active interface language.
+    "nav.view.library": ["正本", "Canonical"],
+    "library.title": ["正本", "Canonical"],
+    "steward.title": ["管家", "Steward"],
+    "history.title": ["变更版次", "History"],
+    "evolve.title": ["结构演化", "Evolve"],
+    "ingest.owner.title": ["所有者陈述", "Owner statement"],
     "nav.view.engine_console": ["引擎控制台", "Engine console"],
     // W3 — occurred_on is the source's own date, on both surfaces that print it.
     "common.sourceSpan.metadata.occurredOn": ["来源日期", "Source date"],

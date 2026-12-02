@@ -32,14 +32,14 @@ export const nav = defineMessages({
     "nav.view.recall": "检索与提问",
     "nav.view.ask": "专题简报",
     "nav.view.live_context": "即时上下文",
-    "nav.view.attention": "复盘 · Fold",
-    "nav.view.steward": "管家 Steward",
+    "nav.view.attention": "复盘",
+    "nav.view.steward": "管家",
     // The top-bar entry (components/StewardEntry.tsx). Short, because it stands beside the
     // library selector rather than in the contents, where a chapter's full name belongs.
     "nav.steward.label": "管家",
     "nav.steward.title": "和管家说话",
     "nav.view.consultations": "问答记录",
-    "nav.view.library": "正本 Canonical",
+    "nav.view.library": "正本",
     "nav.view.lens": "结构对照",
     "nav.view.review": "质量检查",
     "nav.view.history": "变更版次",
