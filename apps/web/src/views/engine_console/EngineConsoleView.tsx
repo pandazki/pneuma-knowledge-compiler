@@ -1,37 +1,35 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, RotateCcw } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
 import type { EngineHistoryEntry, EngineSchema, EngineState, EngineValue } from "@/engine/types";
 import { getHistory, getSchema, getState } from "@/engine/api";
 import { useEngineDraft } from "@/engine/draft";
-import { effectiveValues, knobRef, pathFromError, pendingChanges, pickLocalized } from "@/lib/engineConsole";
-import { useLocale, useT } from "@/lib/useT";
+import { effectiveValues, knobRef, pathFromError, pendingChanges } from "@/lib/engineConsole";
+import { useT } from "@/lib/useT";
 import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
 import { EmptyState } from "@/ui/EmptyState";
 import { ErrorState } from "@/ui/ErrorState";
+import { SkeletonText } from "@/ui/Skeleton";
 import { EngineOverview } from "./EngineOverview";
-import { Select } from "@/ui/Select";
-import { PipelineMap } from "./PipelineMap";
+import { PipelineReference } from "./PipelineReference";
 import { PromptStudio } from "./PromptStudio";
 import { RawFileRepair } from "./RawFileRepair";
 import { ReviewSheet } from "./ReviewSheet";
 import { StageInspector } from "./StageDrawer";
-import { accessRouteState, accessRouteStatusKey } from "./pipelinePresentation";
+import { VersionTimeline } from "./VersionTimeline";
 
-const desktopMap = typeof window === "undefined" ? null : window.matchMedia("(min-width: 64rem)");
-const showDesktopMap = () => desktopMap?.matches ?? true;
-function watchDesktopMap(onChange: () => void) {
-  desktopMap?.addEventListener("change", onChange);
-  return () => desktopMap?.removeEventListener("change", onChange);
+function requestError(reason: unknown) {
+  return reason instanceof Error ? reason.message : String(reason);
 }
 
 export default function EngineConsoleView() {
   const t = useT();
-  const locale = useLocale();
-  const desktop = useSyncExternalStore(watchDesktopMap, showDesktopMap, () => true);
-  const inspectorId = useId();
-  const stagePickerRef = useRef<HTMLButtonElement>(null);
-  const returningFromStudio = useRef(false);
+  const stageHeading = useRef<HTMLHeadingElement>(null);
+  const configurationHeading = useRef<HTMLHeadingElement>(null);
+  const stageOpener = useRef<HTMLElement | null>(null);
+  const studioOpener = useRef<HTMLButtonElement | null>(null);
+  const pipelineSummary = useRef<HTMLElement>(null);
   const draft = useEngineDraft();
   const [schema, setSchema] = useState<EngineSchema | null>(null);
   const [schemaError, setSchemaError] = useState<string | null>(null);
@@ -56,20 +54,20 @@ export default function EngineConsoleView() {
         setSchema(nextSchema.value);
         setSchemaError(null);
       } else {
-        setSchemaError((nextSchema.reason as Error).message);
+        setSchemaError(requestError(nextSchema.reason));
       }
       if (nextState.status === "fulfilled") {
         setState(nextState.value);
         setStateError(null);
       } else {
         setState(null);
-        setStateError((nextState.reason as Error).message);
+        setStateError(requestError(nextState.reason));
       }
       if (nextHistory.status === "fulfilled") {
         setHistory(nextHistory.value);
         setHistoryError(null);
       } else {
-        setHistoryError((nextHistory.reason as Error).message);
+        setHistoryError(requestError(nextHistory.reason));
       }
       setLoading(false);
     });
@@ -89,163 +87,156 @@ export default function EngineConsoleView() {
   );
   const values = useMemo<Record<string, EngineValue>>(() => {
     if (state) return effectiveValues(state, draft);
-    if (!schema) return {};
     return Object.fromEntries(
-      schema.stages.flatMap((stage) =>
-        stage.knobs
-          .filter((knob) => knob.type !== "document")
-          .map((knob) => [knobRef(stage.id, knob.key), knob.default as EngineValue]),
+      (schema?.stages ?? []).flatMap((stage) =>
+        stage.knobs.flatMap((knob) => {
+          const value = knob.default;
+          return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+            ? [[knobRef(stage.id, knob.key), value]]
+            : [];
+        }),
       ),
     );
   }, [draft, schema, state]);
-  const selectedStage =
-    schema?.stages.find((stage) => stage.id === selectedStageId) ?? null;
-  const promptStage = schema?.stages.find((stage) => stage.id === "prompts") ?? null;
+  const selectedStage = schema?.stages.find((stage) => stage.id === selectedStageId);
+  const promptStage = schema?.stages.find((stage) => stage.id === "prompts");
+  const studio = studioOpen && promptStage && state;
   const refresh = useCallback(() => setReload((value) => value + 1), []);
   const initialLoading = loading && !schema && !state && history.length === 0;
 
-  useEffect(() => {
-    if (!studioOpen && returningFromStudio.current) {
-      returningFromStudio.current = false;
-      stagePickerRef.current?.focus();
-    }
-  }, [studioOpen]);
-
-  function openStage(id: string | null, focus: "stage" | "picker" = "stage") {
+  function openStage(id: string, opener: HTMLElement | null) {
+    stageOpener.current = opener;
     setSelectedStageId(id);
+    requestAnimationFrame(() => stageHeading.current?.focus());
+  }
+
+  function closeStage() {
+    setSelectedStageId(null);
     requestAnimationFrame(() => {
-      if (focus === "picker") {
-        stagePickerRef.current?.focus();
-        return;
+      const opener = stageOpener.current;
+      if (opener?.isConnected) {
+        opener.focus();
+        if (document.activeElement === opener) return;
       }
-      const heading = document.getElementById(inspectorId)?.querySelector<HTMLElement>("h2");
-      if (heading) {
-        heading.tabIndex = -1;
-        heading.focus();
-      }
+      configurationHeading.current?.focus();
     });
   }
 
-  const navigation = (
-        <div className="engine-workbench__navigation">
-          {schema && schema.stages.length > 0 && (
-            <Select
-              label={t("engineConsole.stage.picker")}
-              value={selectedStage?.id ?? "overview"}
-              triggerRef={stagePickerRef}
-              aria-details={inspectorId}
-              onChange={(value) => openStage(value === "overview" ? null : value, "picker")}
-              options={[
-                { value: "overview", label: t("engineConsole.overview.title") },
-                ...schema.stages.map((stage) => ({ value: stage.id, label: pickLocalized(stage.title, locale) })),
-              ]}
-            />
-          )}
-          {schema && schema.stages.length > 0 && (
-            <details className="engine-workbench__map" open={mapOpen} onToggle={(event) => setMapOpen(event.currentTarget.open)}>
-              <summary>{t("engineConsole.workspace.pipeline")} <ChevronDown size={15} aria-hidden /></summary>
-              {mapOpen && (
-                desktop ? (
-                  <div className="engine-workbench__canvas">
-                    <PipelineMap schema={schema} values={values} state={state} editedRefs={editedRefs} selectedStageId={selectedStageId} onSelect={openStage} />
-                    <div className="engine-console__legend" aria-hidden>
-                      <span><i />{t("engineConsole.map.active")}</span>
-                      <span><i />{t("engineConsole.map.inactive")}</span>
-                      <span><i />{t("engineConsole.map.access")}</span>
-                    </div>
-                  </div>
-                ) : (
-                  <dl className="engine-workbench__routes">
-                    {(schema.access_routes ?? []).map((route) => (
-                      <div key={route.id}>
-                        <dt>{pickLocalized(route.title, locale)}</dt>
-                        <dd>
-                          <p>{t(accessRouteStatusKey(accessRouteState(route, values), Boolean(route.condition)))}</p>
-                          <p>{pickLocalized(route.summary, locale)}</p>
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                )
-              )}
-            </details>
-          )}
-        </div>
+  function openStudio(opener: HTMLButtonElement) {
+    studioOpener.current = opener;
+    setStudioOpen(true);
+  }
 
-  );
-
-  if (initialLoading) return <EngineConsoleLoading />;
+  function closeStudio() {
+    setStudioOpen(false);
+    requestAnimationFrame(() => studioOpener.current?.focus());
+  }
 
   return (
     <div className="engine-console engine-console--guided">
-      {studioOpen && promptStage && state ? (
+      <div className="engine-workbench" hidden={Boolean(studio)}>
+        <div className="mx-auto w-full max-w-content px-4 py-6 sm:px-8">
+          <PageHeader
+            title={t("nav.view.engine_console")}
+            description={t("engineConsole.workspace.intro")}
+            actions={changes.length > 0 ? (
+              <>
+                <Badge tone="warn">{t("engineConsole.draft.count", { count: changes.length })}</Badge>
+                <Button size="sm" variant="ghost" onClick={draft.clear}>{t("engineConsole.draft.clear")}</Button>
+                <Button size="sm" variant="primary" onClick={() => setReviewOpen(true)}>
+                  {t("engineConsole.draft.review")}
+                </Button>
+              </>
+            ) : undefined}
+          />
+
+          {initialLoading ? (
+            <div aria-busy aria-label={t("engineConsole.loading")} role="status">
+              <SkeletonText lines={5} className="max-w-measure" />
+            </div>
+          ) : (
+            <>
+              {schemaError && !schema && <ErrorState error={schemaError} onRetry={refresh} />}
+              {schema?.stages.length === 0 && (
+                <EmptyState icon={RotateCcw} title={t("engineConsole.map.empty")} />
+              )}
+
+              <div hidden={selectedStage !== undefined}>
+                <EngineOverview
+                  schema={schema}
+                  state={state}
+                  stateError={stateError}
+                  headingRef={configurationHeading}
+                  onInspect={openStage}
+                  onRepair={() => setRepairOpen(true)}
+                  pipeline={schema && schema.stages.length > 0 && (
+                    <details className="engine-workbench__disclosure" onToggle={(event) => setMapOpen(event.currentTarget.open)}>
+                      <summary ref={pipelineSummary}>
+                        {t("engineConsole.workspace.pipeline")}
+                        <ChevronDown size={15} aria-hidden />
+                      </summary>
+                      {mapOpen && (
+                        <PipelineReference
+                          schema={schema}
+                          values={values}
+                          state={state}
+                          editedRefs={editedRefs}
+                          selectedStageId={selectedStageId}
+                          onSelect={(id) => {
+                            if (id === null) return;
+                            const focused = document.activeElement;
+                            const summary = pipelineSummary.current;
+                            const opener = focused instanceof HTMLElement && summary?.parentElement?.contains(focused)
+                              ? focused
+                              : summary;
+                            openStage(id, opener);
+                          }}
+                        />
+                      )}
+                    </details>
+                  )}
+                  versions={
+                    <VersionTimeline
+                      history={history}
+                      state={state}
+                      pendingCount={changes.length}
+                      error={historyError}
+                      onRetry={refresh}
+                      onLoadDraft={(files) => {
+                        draft.replaceWithFiles(files);
+                        setReviewOpen(true);
+                      }}
+                    />
+                  }
+                />
+              </div>
+              {selectedStage && (
+                <StageInspector
+                  key={selectedStage.id}
+                  stage={selectedStage}
+                  state={state}
+                  history={history}
+                  stateError={stateError}
+                  headingRef={stageHeading}
+                  onClose={closeStage}
+                  onRepair={() => setRepairOpen(true)}
+                  onOpenPromptStudio={openStudio}
+                />
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {studioOpen && promptStage && state && (
         <PromptStudio
           stage={promptStage}
           state={state}
           pendingCount={changes.length}
           pendingOverlayKeys={pendingOverlayKeys}
-          onBack={() => {
-            returningFromStudio.current = true;
-            setStudioOpen(false);
-          }}
+          onBack={closeStudio}
           onReview={() => setReviewOpen(true)}
         />
-      ) : (
-      <div className="engine-workbench">
-        <header className="engine-workbench__header">
-          <div>
-            <h1>{t("engineConsole.workspace.title")}</h1>
-            <p>{t("engineConsole.workspace.intro")}</p>
-          </div>
-          {changes.length > 0 && (
-            <div className="engine-workbench__draft">
-              <Badge tone="warn">{t("engineConsole.draft.count", { count: changes.length })}</Badge>
-              <Button size="sm" variant="ghost" onClick={draft.clear}>{t("engineConsole.draft.clear")}</Button>
-              <Button size="sm" variant="primary" disabled={!schema || !state} onClick={() => setReviewOpen(true)}>
-                {t("engineConsole.draft.review")}
-              </Button>
-            </div>
-          )}
-        </header>
-
-        {schemaError && !schema && <ErrorState error={schemaError} onRetry={refresh} />}
-        {schema?.stages.length === 0 && (
-          <EmptyState icon={RotateCcw} title={t("engineConsole.map.empty")} description={t("engineConsole.map.emptyHint")} />
-        )}
-
-        {selectedStage && navigation}
-        <aside id={inspectorId} className="engine-inspector" aria-label={t("engineConsole.inspector.aria")}>
-          {selectedStage ? (
-            <StageInspector
-              key={selectedStage.id}
-              stage={selectedStage}
-              state={state}
-              history={history}
-              stateError={stateError}
-              onClose={() => openStage(null, "picker")}
-              onRepair={() => setRepairOpen(true)}
-              onOpenPromptStudio={() => setStudioOpen(true)}
-            />
-          ) : (
-            <EngineOverview
-              schema={schema}
-              state={state}
-              history={history}
-              stateError={stateError}
-              historyError={historyError}
-              pendingCount={changes.length}
-              onInspect={openStage}
-              navigation={navigation}
-              onRepair={() => setRepairOpen(true)}
-              onLoadVersionDraft={(files) => {
-                draft.replaceWithFiles(files);
-                setReviewOpen(true);
-              }}
-            />
-          )}
-        </aside>
-
-      </div>
       )}
 
       {schema && state && (
@@ -264,29 +255,6 @@ export default function EngineConsoleView() {
         onOpenChange={setRepairOpen}
         onApplied={refresh}
       />
-    </div>
-  );
-}
-
-function EngineConsoleLoading() {
-  const t = useT();
-  return (
-    <div className="engine-console" aria-busy aria-label={t("engineConsole.loading")}>
-      <div className="engine-console__workspace">
-        <div className="engine-console__loading-canvas">
-          <div className="engine-console__loading-node" />
-          <div className="engine-console__loading-node" />
-          <div className="engine-console__loading-node" />
-        </div>
-        <aside className="engine-inspector">
-          <div className="engine-inspector__header" />
-          <div className="engine-inspector__section">
-            <div className="h-3 w-3/4 animate-pulse rounded-1 bg-line" />
-            <div className="mt-3 h-3 w-full animate-pulse rounded-1 bg-line" />
-            <div className="mt-2 h-3 w-5/6 animate-pulse rounded-1 bg-line" />
-          </div>
-        </aside>
-      </div>
     </div>
   );
 }

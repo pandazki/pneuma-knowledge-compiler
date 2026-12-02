@@ -11,9 +11,11 @@ import { useEngineDraft } from "@/engine/draft";
 import {
   buildApplyPayload,
   pendingChanges,
+  pickLocalized,
+  knobRef,
   type PendingChange,
 } from "@/lib/engineConsole";
-import { useT } from "@/lib/useT";
+import { useLocale, useT } from "@/lib/useT";
 import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
@@ -21,6 +23,7 @@ import { Drawer } from "@/ui/Drawer";
 import { Mono } from "@/ui/Mono";
 import { TextField } from "@/ui/TextField";
 import { EffectBadge, statesI2 } from "./badges";
+import { settingValueLabel } from "./settingLabels";
 import { DiffBlock } from "./DiffBlock";
 
 const LABEL_MAX = 60;
@@ -145,6 +148,7 @@ export function ReviewSheet({
               {changes.map((change) => (
                 <ChangeRow
                   key={change.kind === "overlay" ? change.catalogKey : change.key}
+                  schema={schema}
                   change={change}
                   currentContent={state.files[change.path] ?? ""}
                   proposedContent={payload.find((file) => file.path === change.path)?.content}
@@ -183,33 +187,39 @@ export function ReviewSheet({
   );
 }
 
-function fmtValue(v: unknown): string {
-  if (v == null) return "—";
-  if (typeof v === "object") return JSON.stringify(v);
-  return String(v);
-}
-
 function ChangeRow({
+  schema,
   change,
   currentContent,
   proposedContent,
 }: {
+  schema: EngineSchema;
   change: PendingChange;
   currentContent: string;
   proposedContent?: string;
 }) {
   const t = useT();
+  const locale = useLocale();
   const [showDiff, setShowDiff] = useState(false);
+  const stage = schema.stages.find((item) => item.file === change.path);
+  const knob = stage?.knobs.find((item) => knobRef(stage.id, item.key) === change.key);
+  const title = knob ? pickLocalized(knob.label, locale) : stage ? pickLocalized(stage.title, locale) : change.key;
+  function formatValue(value: unknown): string {
+    if (value == null) return "—";
+    if (typeof value === "boolean") return t(value ? "engineConsole.value.on" : "engineConsole.value.off");
+    if (typeof value === "object") return JSON.stringify(value);
+    if (knob?.type === "enum" && stage) return settingValueLabel(stage.id, knob.key, String(value), t);
+    return String(value);
+  }
+
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-      <Mono className="text-12 text-ink">{change.key}</Mono>
-      {change.path !== change.key && <Mono className="text-12 text-ink-3">{change.path}</Mono>}
-      <span className="min-w-0 flex-1 truncate text-13 text-ink-2">
+    <li className="flex min-w-0 flex-col items-start gap-1.5 px-3 py-3">
+      <strong className="text-14 font-medium text-ink">{title}</strong>
+      <span className="max-w-full break-words text-14 text-ink-2">
         {change.kind === "knob" && (
           <>
-            <Mono className="text-12">{fmtValue(change.oldValue)}</Mono>
-            {" → "}
-            <Mono className="text-12 text-ink">{fmtValue(change.newValue)}</Mono>
+            {formatValue(change.oldValue)} <span aria-hidden>→</span>{" "}
+            <span className="font-medium text-ink">{formatValue(change.newValue)}</span>
           </>
         )}
         {change.kind === "document" && t("engineConsole.review.document")}
@@ -224,10 +234,13 @@ function ChangeRow({
           </>
         )}
       </span>
-      {change.apply && <EffectBadge apply={change.apply} showLabel />}
+      <div className="flex max-w-full flex-wrap items-center gap-x-2 text-12 text-ink-3">
+        {change.apply && <EffectBadge apply={change.apply} showLabel />}
+        <code className="break-all">{change.path}</code>
+      </div>
       {(change.kind === "file" || change.kind === "document") && proposedContent != null && (
         <details
-          className="min-w-0 basis-full"
+          className="min-w-0 w-full"
           onToggle={(event) => setShowDiff(event.currentTarget.open)}
         >
           <summary className="cursor-pointer text-12 text-accent">

@@ -481,15 +481,18 @@ a real one, over a real engine, with a real library behind it.
 
 ## Console UI
 
-A top-level view in `apps/web`: the pipeline map from `stages` + `edges` (conditional edges
-dimmed when their condition is off, so toggling the challenge switch visibly wires and unwires
-that part of the machine), stage cards with live values, origin badges and apply-semantics
-badges, the contract as a document node with an editor and history, the Prompt Studio, and a
-draft → review effects → apply(label) flow landing in a git timeline. Below 1024px, a
-stage selector sits above the inspector in the page flow. A disclosure shows the same access
-levels, scope and state as the map. Desktop keeps its interactive map and side inspector.
+The Engine Console groups settings by what the owner wants to change, including answers and personalisation,
+source processing and compilation, or models and prompts. Each row opens the corresponding
+schema stage. Answer style and format appear together. Retrieval budgets and other advanced
+controls have their own disclosure. Edits remain in a draft. Review shows the current value,
+the proposed value and when the change takes effect. Applying a labelled draft creates a
+version in the engine history.
 
-The studio is entered from the prompts stage node and takes the whole canvas: surface list
+The pipeline reference lists the connections between stages and the parallel access levels
+at reading size. Both come from the engine schema. On wide screens the owner can also open
+the interactive map, inspect a route or jump to a stage.
+
+The prompts stage opens the full Prompt Studio. Its surface list is
 grouped by lifecycle on the left, the assembled preview in the centre (toggling framework
 wording against effective wording, segments delimited, overridden ones tinted, placeholders
 as chips), and the segment editor on the right — human explanation, which surfaces share this
