@@ -21,7 +21,7 @@ export const home = defineMessages({
     "modelLane.notice.title": "没有密钥，这个质检工具用不了",
     "modelLane.notice.why": "本机这个知识库没有配置 API 密钥，模型通道跑不起来。配置密钥：",
     "modelLane.notice.retrieval": "日常检索不在这里：让管家去读这个知识库。",
-    "modelLane.notice.goSteward": "去管家 Steward",
+    "modelLane.notice.goSteward": "去管家",
 
     "home.picker.choose": "选择知识库",
     "home.picker.switchAria": "切换知识库",

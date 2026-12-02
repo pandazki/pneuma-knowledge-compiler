@@ -50,7 +50,7 @@ export const overview = defineMessages({
     "overview.flow.aria": "生产流程：来源、编译、正本、取用",
     "overview.flow.enter": "进入本篇",
     "overview.flow.countNote":
-      "计数来自当前选中用户的实时数据；未选择用户或尚无数据时显示 —。取用是读取知识库的方式，本身没有可计数的对象，版次与快照的数目在「版次 History」。",
+      "计数来自当前选中用户的实时数据；未选择用户或尚无数据时显示 —。取用是读取知识库的方式，本身没有可计数的对象，版次与快照的数目在「变更版次」。",
 
     "overview.flow.sources.name": "来源",
     "overview.flow.sources.caption": "source 按原貌入库，可定位",

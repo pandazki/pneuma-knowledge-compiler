@@ -51,8 +51,8 @@ export const process = defineMessages({
     "process.job.sourceUntitled": "（标题加载中）",
 
     "process.patch.prefix": "此版次",
-    "process.patch.suffix": "在「版次 History」查看。",
-    "process.patch.goHistory": "去版次 History",
+    "process.patch.suffix": "在「变更版次」查看。",
+    "process.patch.goHistory": "去变更版次",
 
     "process.enqueued.title": "已入队",
     "process.enqueued.none": "没有待编译的 source（全部已消化）。",

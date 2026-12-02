@@ -15,7 +15,7 @@ import { defineMessages } from "./define";
  */
 export const evolve = defineMessages({
   zh: {
-    "evolve.title": "演化 Evolve",
+    "evolve.title": "结构演化",
     "evolve.description": "演化时间线 · 审阅重组如何搬移断言（claim）、归属族与路径模板。",
     "evolve.descriptionShort": "演化提案的评审台与归属族累积轴。",
     "evolve.trigger": "触发演化",
