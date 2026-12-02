@@ -8,19 +8,15 @@ nothing more, and because every compile waits on its own source's derived work, 
 lane idled behind it: 542 jobs pending, nothing finished for half an hour, until a person
 restarted the engine.
 
-It stops and starts the repository's own compose Qdrant (`infra/docker-compose.yml`, service
-`qdrant`) and nothing else, and only when the configured URL points at that container's
-published port. Anything else — no docker, the stack not running, a URL aimed elsewhere —
-skips with the reason.
+It only changes containers allocated by scripts/test_middleware.py, after checking
+the disposable project labels and the exact loopback port mapping. Other stacks skip.
 """
 
 from __future__ import annotations
 
 import asyncio
 import re
-import shutil
 import subprocess
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -32,32 +28,16 @@ from pneuma_knowledge_service.job_lanes import DERIVED_LANE
 from pneuma_knowledge_service.wiring import executor_for
 from pneuma_knowledge_service.workers import compile_worker
 
+from disposable_middleware import disposable_container
 from conftest import _hostport
 
-COMPOSE = Path(__file__).resolve().parents[4] / "infra" / "docker-compose.yml"
-
-
-def _compose(*args: str) -> str:
-    out = subprocess.run(
-        ["docker", "compose", "-f", str(COMPOSE), *args],
-        capture_output=True, text=True, timeout=30,
-    )
-    return out.stdout.strip() if out.returncode == 0 else ""
-
-
-def _compose_qdrant(url: str) -> str:
-    """The compose Qdrant container id, when the URL is aimed at it; "" otherwise."""
-    if shutil.which("docker") is None:
-        return ""
-    try:
-        container = _compose("ps", "-q", "qdrant")
-        published = _compose("port", "qdrant", "6333")
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    if not container or not published:
-        return ""
-    _host, port = _hostport(url, 6333)
-    return container if published.rsplit(":", 1)[-1] == str(port) else ""
+@pytest.fixture(autouse=True)
+def outage_container(settings):
+    container = disposable_container("qdrant", settings.qdrant_url, 6333)
+    postgres = disposable_container("postgres", settings.pg_dsn, 5432)
+    if not container or not postgres:
+        pytest.skip("outage tests require middleware allocated by scripts/test_middleware.py")
+    return container
 
 
 async def _statuses(store: PostgresStore, user, *job_ids: str) -> list[str]:  # noqa: ANN001
@@ -68,11 +48,9 @@ async def _statuses(store: PostgresStore, user, *job_ids: str) -> list[str]:  # 
 
 
 async def test_the_worker_rides_out_a_qdrant_outage_under_an_episodes_job(
-    settings, user, qdrant, monkeypatch, capsys
+    settings, user, qdrant, monkeypatch, capsys, outage_container
 ):
-    container = _compose_qdrant(settings.qdrant_url)
-    if not container:
-        pytest.skip("middleware unreachable: the compose qdrant container is not running here")
+    container = outage_container
     pg_host, pg_port = _hostport(settings.pg_dsn, 5432)
     store = PostgresStore(settings.pg_dsn, application_name="pkc-test-qdrant-outage")
     try:
@@ -85,6 +63,8 @@ async def test_the_worker_rides_out_a_qdrant_outage_under_an_episodes_job(
     monkeypatch.setattr(compile_worker, "INFRA_BACKOFF_START_S", 0.5)
     monkeypatch.setattr(compile_worker, "INFRA_BACKOFF_MAX_S", 2.0)
     monkeypatch.setattr(compile_worker, "IDLE_SWEEP_S", 0.1)
+    # Each pytest case owns a new event loop; locks cannot cross those loops.
+    monkeypatch.setattr(compile_worker, "_CLAIM_GATE", asyncio.Lock())
     compile_worker._INFRA_INTERRUPTIONS.clear()
     compile_worker._IN_FLIGHT.clear()
 

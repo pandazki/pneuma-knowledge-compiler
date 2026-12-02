@@ -24,8 +24,7 @@
  *    is gone, §4.3). The console parses, orders and renders; the numbers are the numbers
  *    `pkc lens` and `pkc library review` print.
  *
- * Runtime-import-free by design, so it transpiles standalone for its test, and — apart from
- * the reader's locale — language-free: it returns keys and numbers, the view owns the words.
+ * The view translates the keys that these readings return.
  */
 import type { Locale } from "./i18n";
 

@@ -13,26 +13,18 @@
  * 3. "Listed is not selected" is a group, not a filter: a source another live document still
  *    cites stays on screen with the documents that kept it.
  *
- * The i18n lookup is injected — the module is transpiled standalone here — and the fake
- * returns the key plus its params, which is also how a wrong key would show.
+ * The injected lookup exposes the key and parameters sent by the presenter.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { transformWithEsbuild } from "vite";
+import { loadWebModules } from "./loadWebModules.mjs";
 
-async function load(path) {
-  const url = new URL(path, import.meta.url);
-  const text = await readFile(url, "utf8");
-  const transformed = await transformWithEsbuild(text, url.pathname, {
-    loader: "ts",
-    format: "esm",
-    target: "es2022",
-  });
-  return import(
-    `data:text/javascript;base64,${Buffer.from(transformed.code).toString("base64")}`
-  );
-}
+const [proposal, { makeGuard }, { translate }] = await loadWebModules(
+  new URL("../src/views/archive/proposal.ts", import.meta.url),
+  new URL("../src/lib/requestGuard.ts", import.meta.url),
+  new URL("../src/lib/i18n.ts", import.meta.url),
+);
 
 const {
   CITED_BY_SHOWN,
@@ -55,10 +47,7 @@ const {
   toggleItem,
   settleConfirm,
   withSeed,
-} = await load("../src/views/archive/proposal.ts");
-// The real guard, not a stand-in: the point of the confirm test below is that both of the
-// dialog's per-user requests answer to the SAME rule.
-const { makeGuard } = await load("../src/lib/requestGuard.ts");
+} = proposal;
 
 const i18n = { t: (key, params) => (params ? `${key} ${JSON.stringify(params)}` : key) };
 
@@ -520,39 +509,8 @@ test("the facts line states the span first, then the four counts, in one order",
   );
 });
 
-/**
- * The REAL copy, both locales — because the point of this line is that the console and the
- * record page say one sentence rather than two.
- *
- * The bundle is loaded the way `i18n.test.mjs` loads one (inline the `defineMessages`
- * identity so the file is self-contained), and the interpolation here is the plain
- * `{name}` substitution the four facts keys need: none of them inflects for number any
- * more, because the record page it mirrors is written by a channel with no model in it and
- * cannot inflect either.
- */
-const archiveMessages = await (async () => {
-  const url = new URL("../src/i18n/archive.ts", import.meta.url);
-  const text = (await readFile(url, "utf8")).replace(
-    /^import \{[^}]*\} from "\.\/define";$/m,
-    "const defineMessages = (bundle) => bundle;",
-  );
-  const transformed = await transformWithEsbuild(text, url.pathname, {
-    loader: "ts",
-    format: "esm",
-    target: "es2022",
-  });
-  const mod = await import(
-    `data:text/javascript;base64,${Buffer.from(transformed.code).toString("base64")}`
-  );
-  return mod.archive;
-})();
-
 const realI18n = (locale) => ({
-  t: (key, params) =>
-    Object.entries(params ?? {}).reduce(
-      (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
-      archiveMessages[locale][key],
-    ),
+  t: (key, params) => translate(locale, key, params),
 });
 
 test("the console's facts line is the record page's own line, word for word", () => {

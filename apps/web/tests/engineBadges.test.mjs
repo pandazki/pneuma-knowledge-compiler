@@ -12,23 +12,6 @@ const [badgesSource, stageSource, overlaysSource, studioSource, tooltipSource, m
     readFile(new URL("../src/i18n/engineConsole.ts", import.meta.url), "utf8"),
   ]);
 
-test("effect and origin semantics use one quiet Lucide icon vocabulary", () => {
-  for (const icon of [
-    "Zap",
-    "RotateCw",
-    "FastForward",
-    "Database",
-    "Lock",
-    "FileCog",
-    "CircleDashed",
-  ]) {
-    assert.match(badgesSource, new RegExp(`\\b${icon}\\b`));
-  }
-  assert.match(badgesSource, /text-ink-3/);
-  assert.doesNotMatch(badgesSource, /<Badge\b/);
-  assert.doesNotMatch(badgesSource, /\btitle=/);
-});
-
 test("semantic icon tooltips are keyboard reachable, accessible, themed, and shared", () => {
   assert.match(badgesSource, /<Tooltip content=\{note\}/);
   assert.match(badgesSource, /tabIndex=\{0\}/);

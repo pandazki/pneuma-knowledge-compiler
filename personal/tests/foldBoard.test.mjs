@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const web = new URL('../../../personal/src/pkc_personal/attention/web/', import.meta.url);
+const web = new URL('../src/pkc_personal/attention/web/', import.meta.url);
 const boardSource = await readFile(new URL('board.js', web), 'utf8');
 const visualsSource = await readFile(new URL('visuals.js', web), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));

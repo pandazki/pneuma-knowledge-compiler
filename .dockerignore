@@ -1,9 +1,9 @@
 .git
-.venv
+**/.venv
 # Root-anchored — must NOT match examples/data/preset (the shipped demo bundles).
 /data
 examples/opc/data
-apps/web/node_modules
+**/node_modules
 apps/web/dist
 **/__pycache__
 **/*.pyc
@@ -14,3 +14,8 @@ apps/web/dist
 .env.*
 !.env.example
 *.log
+
+# Operator inputs and temporary verification artifacts stay outside image builds.
+/local
+/.audit
+/personal/desktop/src-tauri/target

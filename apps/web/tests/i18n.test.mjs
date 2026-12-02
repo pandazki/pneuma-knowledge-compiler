@@ -1,96 +1,36 @@
-/**
- * The i18n safety net.
- *
- * `defineMessages` already makes zh/en key parity a compile-time fact, so these tests cover
- * what the type system cannot see: a key declared in two bundles (one of them silently dead),
- * a namespace file that exists but was never wired into the catalogue, an English value that
- * is still Chinese, and the locale-resolution / enum-fallback ladders.
- *
- * Loading strategy: every file under src/i18n imports nothing but `./define`, whose
- * `defineMessages` is the identity function — so each bundle is made self-contained by
- * inlining that helper. lib/i18n.ts then gets the assembled catalogue injected in place of
- * its `@/i18n` imports, which means the real `translate` / `resolveLocale` code runs against
- * the real dictionary.
- */
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { test } from "node:test";
-import { transformWithEsbuild } from "vite";
+import { loadWebModules } from "./loadWebModules.mjs";
 
 const I18N_DIR = new URL("../src/i18n/", import.meta.url);
-
-async function importTs(sourceText, pathname) {
-  const transformed = await transformWithEsbuild(sourceText, pathname, {
-    loader: "ts",
-    format: "esm",
-    target: "es2022",
-  });
-  const url = `data:text/javascript;base64,${Buffer.from(transformed.code).toString("base64")}`;
-  return import(url);
-}
 
 const namespaces = (await readdir(I18N_DIR))
   .filter((name) => name.endsWith(".ts") && name !== "define.ts" && name !== "index.ts")
   .map((name) => name.slice(0, -3))
   .sort();
 
-/** name → { zh, en } */
-const bundles = new Map();
-for (const name of namespaces) {
-  const url = new URL(`${name}.ts`, I18N_DIR);
-  const text = (await readFile(url, "utf8")).replace(
-    /^import \{[^}]*\} from "\.\/define";$/m,
-    "const defineMessages = (bundle) => bundle;",
-  );
-  const mod = await importTs(text, url.pathname);
-  const bundle = mod[name];
-  assert.ok(bundle, `${name}.ts must export a bundle named \`${name}\``);
-  bundles.set(name, bundle);
-}
-
-const MESSAGES = { zh: {}, en: {} };
-for (const bundle of bundles.values()) {
-  Object.assign(MESSAGES.zh, bundle.zh);
-  Object.assign(MESSAGES.en, bundle.en);
-}
-
-const indexSource = await readFile(new URL("index.ts", I18N_DIR), "utf8");
-
-const libUrl = new URL("../src/lib/i18n.ts", import.meta.url);
-const libSource = (await readFile(libUrl, "utf8"))
-  .replace(
-    /^import \{ MESSAGES, type MessageKey \} from "@\/i18n";$/m,
-    `const MESSAGES = ${JSON.stringify(MESSAGES)};\ntype MessageKey = string;`,
-  )
-  .replace(
-    /^import \{ LOCALES, type Locale \} from "@\/i18n\/define";$/m,
-    'const LOCALES = ["zh", "en"];\ntype Locale = "zh" | "en";',
-  );
-const { resolveLocale, translate, translateOr, intlTag, isLocale, LOCALE_STORAGE_KEY } =
-  await importTs(libSource, libUrl.pathname);
+const [catalogue, translations, ...modules] = await loadWebModules(
+  new URL("../src/i18n/index.ts", import.meta.url),
+  new URL("../src/lib/i18n.ts", import.meta.url),
+  ...namespaces.map((name) => new URL(`${name}.ts`, I18N_DIR)),
+);
+const { BUNDLES, MESSAGES } = catalogue;
+const { resolveLocale, translate, translateOr, intlTag, isLocale, LOCALE_STORAGE_KEY } = translations;
+const bundles = new Map(namespaces.map((name, i) => {
+  const bundle = modules[i][name];
+  assert.ok(bundle, `${name}.ts must export a bundle named ${name}`);
+  return [name, bundle];
+}));
 
 /* ------------------------------------------------------------------ catalogue */
 
-test("the dictionary has bundles, and every namespace file is wired into the catalogue", () => {
-  assert.ok(namespaces.length >= 5, `expected several namespaces, saw ${namespaces.length}`);
-  for (const name of namespaces) {
-    assert.match(
-      indexSource,
-      new RegExp(`import \\{ ${name} \\} from "\\./${name}";`),
-      `${name}.ts is not imported by src/i18n/index.ts`,
-    );
-    assert.match(
-      indexSource,
-      new RegExp(`^  ${name},$`, "m"),
-      `${name} is missing from the BUNDLES list in src/i18n/index.ts`,
-    );
-    for (const locale of ["zh", "en"]) {
-      assert.match(
-        indexSource,
-        new RegExp(`^    \\.\\.\\.${name}\\.${locale},$`, "m"),
-        `${name} is missing from MESSAGES.${locale} in src/i18n/index.ts`,
-      );
-    }
+test("the shipped catalogue includes every namespace and merges each language completely", () => {
+  assert.ok(bundles.size > 0);
+  assert.deepEqual(BUNDLES.map((bundle) => Object.keys(bundle.en).sort()).sort(),
+    [...bundles.values()].map((bundle) => Object.keys(bundle.en).sort()).sort());
+  for (const locale of ["zh", "en"]) {
+    assert.deepEqual(MESSAGES[locale], Object.assign({}, ...[...bundles.values()].map((b) => b[locale])));
   }
 });
 

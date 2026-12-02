@@ -261,14 +261,12 @@ def test_the_worker_states_the_round_s_model_and_effort_rather_than_inheriting_t
     deployment's answer is stated, beside the other settings it already hands over."""
     import inspect
 
-    from pneuma_knowledge_service.coding_agent.round_runner import AgentRoundRunner
     from pneuma_knowledge_service.workers import compile_worker
 
     # `_run_agent_job` is the round's body; `process_agent_job` above it only holds the lane.
     source = inspect.getsource(compile_worker._run_agent_job)
     assert "model=str(ctx.settings.agent_model)" in source
     assert "reasoning_effort=agent_round_effort(ctx.settings, kind)" in source
-    assert "reasoning_effort=self.reasoning_effort" in inspect.getsource(AgentRoundRunner._launch)
 
 
 def test_an_episodes_round_thinks_at_its_own_effort_and_every_other_round_does_not(tmp_path):
@@ -996,10 +994,33 @@ def test_the_worker_hands_its_own_settings_to_the_round_runner():
     assert "settings=ctx.settings" in source
 
 
-def test_the_round_runner_passes_them_through():
-    import inspect
-
+async def test_the_round_runner_passes_settings_model_and_effort_to_the_launcher(tmp_path):
+    from pneuma_knowledge_service.coding_agent.launcher import LaunchResult, _child_env
     from pneuma_knowledge_service.coding_agent.round_runner import AgentRoundRunner
+    from pneuma_knowledge_service.settings import Settings
 
-    assert "settings" in AgentRoundRunner.__dataclass_fields__
-    assert "settings=self.settings" in inspect.getsource(AgentRoundRunner._launch)
+    settings = Settings(_env_file=None, pg_dsn="postgresql://u:p@localhost:1/round")
+    requests = []
+    launched = LaunchResult(exit_code=0, stdout="", stderr="")
+
+    async def capture(request):
+        requests.append(request)
+        return launched
+
+    runner = AgentRoundRunner(
+        manifest=CODEX,
+        project_dir=str(tmp_path),
+        timeout_s=1.0,
+        model="round-model",
+        reasoning_effort="medium",
+        settings=settings,
+        launcher=capture,
+    )
+    result = await runner._launch(
+        system_text=SYSTEM_TEXT, task_text=TASK_TEXT, home=tmp_path, executor="worker:test"
+    )
+    assert result is launched
+    [request] = requests
+    assert request.model == "round-model"
+    assert request.reasoning_effort == "medium"
+    assert _child_env(request)["PNEUMA_KNOWLEDGE_PG_DSN"] == settings.pg_dsn

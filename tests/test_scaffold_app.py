@@ -545,49 +545,7 @@ def test_console_profile_starts_api_worker_and_web_over_this_project():
     assert web["depends_on"] == {"api": {"condition": "service_healthy"}}
 
 
-def test_cli_ask_replays_original_modalities_only_when_the_caller_requests_them():
-    app = (ROOT / "scaffold" / "templates" / "app.py").read_text(encoding="utf-8")
-    ask = app[app.index("async def _ask(") : app.index("async def _status()")]
-    assert 'include_original_images = "image" in include_original_modalities' in ask
-    assert "media=ctx.media if include_original_images else None" in ask
-    assert 'image_mode="native" if include_original_images else "caption"' in ask
-    assert '"--include-original"' in app
-    assert 'choices=["image"]' in app
-
-
-def test_cli_ask_exposes_fast_context_composition_without_new_lane_names():
-    app_text = (ROOT / "scaffold" / "templates" / "app.py").read_text(encoding="utf-8")
-    ask = app_text[app_text.index("async def _ask(") : app_text.index("async def _status()")]
-    assert "evidence_strategy=evidence_strategy or settings.recall_evidence_strategy" in ask
-    assert "answer_format=answer_format or settings.recall_answer_format" in ask
-    assert "selection_reasoning_effort=settings.recall_selection_reasoning_effort or None" in ask
-    assert '"--evidence-strategy"' in app_text
-    assert 'choices=["ranked", "select", "all"]' in app_text
-    assert "all_context_chars=settings.recall_all_context_chars" in ask
-    assert '"--answer-format"' in app_text
-    assert 'choices=["text", "structured"]' in app_text
-
-
-def test_cli_ask_hands_the_lane_whichever_selector_the_project_configured():
-    """A generated project is the other place `fast_recall` is called from, and a knob the
-    API reads while the driver does not is a project that quietly answers differently."""
-    app_text = (ROOT / "scaffold" / "templates" / "app.py").read_text(encoding="utf-8")
-    ask = app_text[app_text.index("async def _ask(") : app_text.index("async def _status()")]
-    assert "evidence_scorer=ctx.get_evidence_scorer()" in ask
-    assert "select_score_floor=settings.recall_select_score_floor" in ask
-    assert "evidence_selection_timeout=settings.recall_selection_timeout_s" in ask
-
-
-def test_cli_ask_accepts_an_explicit_historical_as_of():
-    app_text = (ROOT / "scaffold" / "templates" / "app.py").read_text(encoding="utf-8")
-    ask = app_text[app_text.index("async def _ask(") : app_text.index("async def _status()")]
-    assert "as_of: datetime | None = None" in ask
-    assert "question_time = as_of or datetime.now(timezone.utc)" in ask
-    assert "as_of=question_time" in ask
-    assert "as_of=parse_as_of(args.as_of)" in ask
-    assert '"--as-of"' in app_text
-    assert "timezone-aware ISO 8601" in app_text
-
+def test_question_time_requires_a_valid_timezone_aware_timestamp():
     assert app.parse_as_of("2025-06-20T21:00:00Z").isoformat() == (
         "2025-06-20T21:00:00+00:00"
     )
@@ -1073,9 +1031,10 @@ def _stub_ask_environment(monkeypatch, *, documents=()):
 
     skill = _Skill()
     calls["skill"] = skill
+    calls["settings"] = _Settings()
     monkeypatch.setattr(app, "write_run_report", lambda kind, payload: calls.update(report=payload))
     monkeypatch.setattr(app, "load_contract_skill", lambda: skill)
-    monkeypatch.setattr(app, "build_settings", lambda base_version="": _Settings())
+    monkeypatch.setattr(app, "build_settings", lambda base_version="": calls["settings"])
     monkeypatch.setattr(app, "user_id", lambda: "u-test")
 
     async def fake_build_context(_settings):
@@ -1220,20 +1179,72 @@ async def test_ask_refuses_the_fast_lane_knobs_under_deep(monkeypatch):
         await app._ask("q", deep=True, answer_format="structured")
 
 
-def test_cli_ask_wires_the_deep_flag_through_the_real_parser(monkeypatch):
-    seen: dict = {}
+@pytest.mark.parametrize("deep", [False, True])
+@pytest.mark.parametrize("images", [False, True])
+async def test_ask_passes_original_images_only_when_requested(monkeypatch, deep, images):
+    calls = _stub_ask_environment(monkeypatch)
+    await app._ask("q", deep=deep, include_original_modalities=("image",) if images else ())
+    kwargs = calls["deep" if deep else "fast"][2]
+    assert kwargs["media"] == (calls["ctx"].media if images else None)
+    assert kwargs["image_mode"] == ("native" if images else "caption")
+
+
+@pytest.mark.parametrize("override", [False, True])
+async def test_fast_ask_uses_project_composition_and_accepts_question_overrides(monkeypatch, override):
+    calls = _stub_ask_environment(monkeypatch)
+    settings = calls["settings"]
+    settings.recall_evidence_strategy = "select"
+    settings.recall_answer_format = "structured"
+    settings.recall_all_context_chars = 12345
+    settings.recall_selection_reasoning_effort = "medium"
+    settings.recall_select_score_floor = 0.73
+    settings.recall_selection_timeout_s = 7.5
+    scorer = object()
+    monkeypatch.setattr(calls["ctx"], "get_evidence_scorer", lambda: scorer)
+    await app._ask("q", **({"evidence_strategy": "all", "answer_format": "text"} if override else {}))
+    kwargs = calls["fast"][2]
+    assert kwargs["evidence_strategy"] == ("all" if override else "select")
+    assert kwargs["answer_format"] == ("text" if override else "structured")
+    assert kwargs["all_context_chars"] == 12345
+    assert kwargs["selection_reasoning_effort"] == "medium"
+    assert kwargs["evidence_scorer"] is scorer
+    assert kwargs["select_score_floor"] == 0.73
+    assert kwargs["evidence_selection_timeout"] == 7.5
+
+
+@pytest.mark.parametrize("deep", [False, True])
+def test_cli_ask_dispatches_parsed_options_to_the_lane(monkeypatch, deep):
+    seen = {}
+
+    async def capture(question, **kwargs):
+        seen.update(question=question, **kwargs)
+        return 3, {}
+
     monkeypatch.setattr(app, "ensure_framework", lambda: None)
-    monkeypatch.setattr(app, "cmd_ask", lambda args: seen.update(vars(args)) or 0)
-    monkeypatch.setattr(sys, "argv", ["app.py", "ask", "--deep", "who signed off?"])
-    assert app.main() == 0
-    assert seen["deep"] is True and seen["question"] == "who signed off?"
+    monkeypatch.setattr(app, "_ask", capture)
+    options = (["--deep"] if deep else ["--evidence-strategy", "ranked", "--answer-format", "structured"])
+    monkeypatch.setattr(sys, "argv", [
+        "app.py", "ask", "who signed off?", *options, "--sources", "--style", "conversational",
+        "--as-of", "2025-06-20T21:00:00+08:00", "--include-original", "image",
+    ])
+    assert app.main() == 3
+    assert seen == {
+        "question": "who signed off?", "deep": deep, "show_sources": True,
+        "style": "conversational", "evidence_strategy": None if deep else "ranked",
+        "answer_format": None if deep else "structured",
+        "as_of": app.parse_as_of("2025-06-20T21:00:00+08:00"),
+        "include_original_modalities": ("image",),
+    }
 
-    monkeypatch.setattr(sys, "argv", ["app.py", "ask", "who signed off?"])
-    assert app.main() == 0
-    assert seen["deep"] is False
 
-    src = APP_PATH.read_text(encoding="utf-8")
-    assert "deep=args.deep" in src, "cmd_ask must pass the flag to the lane selector"
+@pytest.mark.parametrize("option,value", [
+    ("--include-original", "audio"), ("--evidence-strategy", "unknown"), ("--answer-format", "unknown"),
+])
+def test_cli_ask_rejects_unsupported_choices_before_dispatch(monkeypatch, option, value):
+    monkeypatch.setattr(sys, "argv", ["app.py", "ask", "q", option, value])
+    with pytest.raises(SystemExit) as refusal:
+        app.main()
+    assert refusal.value.code == 2
 
 
 # ─────────────────────────────────────── the base model spec, when a coding agent compiles
@@ -1824,3 +1835,4 @@ async def test_answer_report_retains_degradation_and_question_time(monkeypatch, 
     assert "Degraded: answer_format_degraded=invalid_citations" in capsys.readouterr().out
     assert calls["report"]["answer_format_degraded"] == "invalid_citations"
     assert calls["report"]["as_of"] == at.isoformat()
+    assert calls["fast"][2]["as_of"] == at

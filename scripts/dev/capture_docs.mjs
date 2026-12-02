@@ -88,7 +88,8 @@ try {
     await page.goto(`${origin}/?locale=${locale}&theme=${theme}#/steward`);
     await page.getByRole('textbox').waitFor();
     await page.getByRole('textbox').fill(f.question);
-    await page.getByRole('textbox').press('Enter');
+    // The composer mounts before its socket snapshot arrives; click waits for readiness.
+    await page.getByRole('button',{name:locale==='zh'?'发送':'Send',exact:true}).click();
     await page.getByText(locale==='zh'?'这是一段合成的文档演示对话。':'This is a synthetic documentation conversation.',{exact:false}).waitFor();
     await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(250);
     const file=`steward-${locale}-${theme}.png`;await page.screenshot({path:path.join(output,file)});captures.push(file);console.log(file);

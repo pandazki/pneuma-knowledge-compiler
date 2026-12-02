@@ -1,51 +1,18 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { transformWithEsbuild } from "vite";
+import { loadWebModules } from "./loadWebModules.mjs";
 
-const sourceUrl = new URL("../src/lib/citations.ts", import.meta.url);
-const sourceText = await readFile(sourceUrl, "utf8");
-const transformed = await transformWithEsbuild(sourceText, sourceUrl.pathname, {
-  loader: "ts",
-  format: "esm",
-  target: "es2022",
-});
-const moduleUrl = `data:text/javascript;base64,${Buffer.from(transformed.code).toString("base64")}`;
-const { buildCitationNumbers, citationKey, presentCitationSource } = await import(moduleUrl);
+const [citations, { intlTag, translateOr }] = await loadWebModules(
+  new URL("../src/lib/citations.ts", import.meta.url),
+  new URL("../src/lib/i18n.ts", import.meta.url),
+);
 
-/**
- * The wording is injected (the module stays import-free so it can be transpiled on its own),
- * so the tests supply the two locales they care about. The tables mirror src/i18n — the merged
- * catalogue's own integrity is covered by tests/i18n.test.mjs.
- */
+const { buildCitationNumbers, citationKey, presentCitationSource } = citations;
+
 function i18nFor(locale) {
-  const table = {
-    zh: {
-      "enum.citationKind.email": "邮件",
-      "common.citation.capturedTitle": "{capturedAt} 的{kind}",
-      "common.citation.untitled": "未命名{kind}",
-      "common.citation.missingTitle": "原始标题缺失",
-      "common.citation.sourceNoun": "来源",
-    },
-    en: {
-      "enum.citationKind.email": "Email",
-      "common.citation.capturedTitle": "{kind} captured {capturedAt}",
-      "common.citation.untitled": "Untitled {kind}",
-      "common.citation.missingTitle": "Original title missing",
-      "common.citation.sourceNoun": "source",
-    },
-  }[locale];
   return {
-    intlTag: locale === "zh" ? "zh-CN" : "en-CA",
-    tOr: (key, fallback, params) => {
-      const template = table[key];
-      if (template === undefined) return fallback;
-      return params
-        ? template.replace(/\{(\w+)\}/g, (whole, name) =>
-            name in params ? String(params[name]) : whole,
-          )
-        : template;
-    },
+    intlTag: intlTag(locale),
+    tOr: (key, fallback, params) => translateOr(locale, key, fallback, params),
   };
 }
 

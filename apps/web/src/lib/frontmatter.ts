@@ -16,8 +16,6 @@
  * hands the reader the one word the design reserves for something else. So the two legacy
  * spellings are given their decided words HERE, at the render face, and nowhere else: no byte
  * on disk changes, no other key is touched, and the value keeps its own text.
- *
- * Import-free by design, so it transpiles standalone for its test.
  */
 
 /** The legacy on-disk key a closed volume carries: the open volume it was cut out of. */
@@ -66,9 +64,7 @@ export function frontmatterInline(value: unknown): string {
 export type FrontmatterFieldKind = "chips" | "path" | "plain";
 
 /**
- * The two message keys this module can ask for, spelled as literals rather than imported:
- * the module stays import-free (so it transpiles standalone for its test), and `tsc` still
- * checks them against the dictionary at every call site that passes one to `t()`.
+ * Callers that pass these keys to `t()` get compile-time dictionary checks.
  */
 export type FrontmatterLabelKey = "library.frontmatter.volumeOf";
 export type FrontmatterValueKey = "library.frontmatter.closedVolume";

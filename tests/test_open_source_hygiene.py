@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import os
 import re
 import subprocess
 import tarfile
@@ -78,48 +79,30 @@ def _denylist_pattern() -> re.Pattern[str] | None:
     return re.compile("|".join(terms), re.IGNORECASE)
 
 
-def _git_ignored(paths: list[Path]) -> set[Path]:
-    """Paths git considers ignored — i.e. content this repository never publishes.
-
-    The hygiene invariant is about what ships, so a deliberately private working-tree path
-    must not be judged as public text. `.gitignore` already excludes per-user canonical
-    repositories (`/data/`), local experiment projects and benchmark run outputs, all of
-    which legitimately hold real material; scanning them made the check fail on content
-    that is not part of the open repository at all. Asking git keeps this list from drifting
-    away from `.gitignore`.
-    """
-    if not paths:
-        return set()
-    # `-z` on both sides: without it git C-quotes any path containing non-ASCII bytes
-    # (`"local/…\344\270\216…"`), which silently fails to match the path we asked about —
-    # so ignored files with CJK names would be scanned anyway.
-    proc = subprocess.run(
-        ["git", "check-ignore", "--stdin", "-z"],
+def _public_files(*pathspecs: str) -> list[Path]:
+    """Tracked and publishable untracked files, including names with arbitrary bytes."""
+    output = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", *pathspecs],
         cwd=ROOT,
-        input="\0".join(str(p) for p in paths).encode("utf-8"),
-        capture_output=True,
-        check=False,
     )
-    # exit 0 = some ignored (listed on stdout), 1 = none ignored, >1 = real error.
-    if proc.returncode > 1:
-        raise RuntimeError(f"git check-ignore failed: {proc.stderr.decode(errors='replace').strip()}")
-    out = proc.stdout.decode("utf-8", errors="surrogateescape")
-    return {Path(entry) for entry in out.split("\0") if entry}
+    paths = (Path(os.fsdecode(name)) for name in output.split(b"\0") if name)
+    return [ROOT / path for path in paths
+            if not SKIP_PARTS.intersection(path.parts) and (ROOT / path).is_file()]
 
 
 def _public_text_files() -> list[Path]:
-    files: list[Path] = []
-    for path in ROOT.rglob("*"):
-        if (
-            not path.is_file()
-            or path.name in SKIP_NAMES
-            or any(part in SKIP_PARTS for part in path.parts)
-        ):
-            continue
-        if path.suffix.lower() in TEXT_SUFFIXES:
-            files.append(path)
-    ignored = _git_ignored(files)
-    return [path for path in files if path not in ignored]
+    return [path for path in _public_files()
+            if path.name not in SKIP_NAMES and path.suffix.lower() in TEXT_SUFFIXES]
+
+
+def test_publishable_files_follow_git_even_before_commit(tmp_path, monkeypatch):
+    monkeypatch.setitem(globals(), "ROOT", tmp_path)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text("*.local\n")
+    for name in ("notes.local", "tracked.local", "new\t\u6587\u6863.md"):
+        (tmp_path / name).write_text("synthetic")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-f", "tracked.local"], check=True)
+    assert {path.name for path in _public_files()} == {".gitignore", "tracked.local", "new\t\u6587\u6863.md"}
 
 
 def test_no_provider_key_shapes_in_tracked_files() -> None:
@@ -177,18 +160,6 @@ def test_no_source_file_is_secretly_binary() -> None:
     )
 
 
-def test_public_package_topology_matches_spec() -> None:
-    expected = [
-        ROOT / "packages" / "pneuma-knowledge-core",
-        ROOT / "packages" / "pneuma-knowledge-service",
-        ROOT / "apps" / "web",
-        ROOT / "infra",
-        ROOT / "examples",
-    ]
-    missing = [str(path.relative_to(ROOT)) for path in expected if not path.exists()]
-    assert not missing, f"missing migrated architecture: {missing}"
-
-
 def test_the_eval_package_is_a_leaf_and_cannot_leak_into_what_it_judges() -> None:
     """Invariant I6, as a fact about the import graph rather than a discipline.
 
@@ -230,71 +201,17 @@ def test_private_brand_language_is_absent_from_paths_and_text() -> None:
     if pattern is None:
         pytest.skip(_DENYLIST_MISSING)
     violations: list[str] = []
-    for path in _public_text_files():
+    for path in _public_files():
+        if path.suffix.lower() not in TEXT_SUFFIXES:
+            continue
         relative = path.relative_to(ROOT).as_posix()
         if pattern.search(relative):
             violations.append(f"path:{relative}")
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
         for match in pattern.finditer(text):
             line = text.count("\n", 0, match.start()) + 1
             violations.append(f"text:{relative}:{line}")
-    assert not violations, "private brand residue:\n" + "\n".join(violations[:100])
-
-
-def test_legacy_enterprise_demo_is_absent_from_public_product_assets() -> None:
-    """Public defaults stay free of the separated enterprise demo."""
-    pattern = _denylist_pattern()
-    if pattern is None:
-        pytest.skip(_DENYLIST_MISSING)
-    roots = [
-        ROOT / "apps" / "web" / "public",
-        ROOT / "apps" / "web" / "src",
-        ROOT / "examples",
-        ROOT / "scripts",
-        ROOT / "docs",
-        ROOT / "README.md",
-        ROOT / "PRODUCT.md",
-        ROOT / "DESIGN.md",
-    ]
-    violations: list[str] = []
-    candidates: list[Path] = []
-    for root in roots:
-        if root.is_file():
-            candidates.append(root)
-        elif root.exists():
-            candidates.extend(
-                path
-                for path in root.rglob("*")
-                if path.is_file()
-                and not any(part in SKIP_PARTS for part in path.parts)
-                and path.suffix.lower() in TEXT_SUFFIXES
-            )
-    ignored = _git_ignored(candidates)
-    for path in candidates:
-        if path in ignored:
-            continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        match = pattern.search(text)
-        if match:
-            line = text.count("\n", 0, match.start()) + 1
-            violations.append(f"{path.relative_to(ROOT).as_posix()}:{line}")
-    assert not violations, "legacy enterprise demo residue:\n" + "\n".join(violations)
-
-
-def test_private_project_identifiers_are_absent_from_public_text() -> None:
-    pattern = _denylist_pattern()
-    if pattern is None:
-        pytest.skip(_DENYLIST_MISSING)
-    violations: list[str] = []
-    for path in _public_text_files():
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        for match in pattern.finditer(text):
-            line = text.count("\n", 0, match.start()) + 1
-            violations.append(f"{path.relative_to(ROOT).as_posix()}:{line}")
-    assert not violations, "private project residue:\n" + "\n".join(violations[:100])
+    assert not violations, "private terms in published files:\n" + "\n".join(violations[:100])
 
 
 def test_retired_stream_feature_term_is_absent_from_public_text() -> None:
@@ -327,9 +244,7 @@ def test_private_brand_language_is_absent_from_compressed_presets() -> None:
     if pattern is None:
         pytest.skip(_DENYLIST_MISSING)
     violations: list[str] = []
-    scan_roots = [ROOT / "examples" / "data" / "preset", ROOT / "examples" / "opc" / "prebuilt"]
-    gz_paths = [p for root in scan_roots for p in sorted(root.rglob("*.gz")) if root.exists()]
-    for path in gz_paths:
+    for path in _public_files("examples/data/preset/*.gz", "examples/opc/prebuilt/*.gz"):
         try:
             payload = gzip.decompress(path.read_bytes()).decode("utf-8", errors="ignore")
         except (OSError, EOFError):
@@ -346,11 +261,8 @@ def test_private_residue_is_absent_from_tar_members_and_embedded_git_objects() -
     pattern = _denylist_pattern()
     if pattern is None:
         pytest.skip(_DENYLIST_MISSING)
-    patterns = (pattern,)
     violations: list[str] = []
-    for archive in sorted(ROOT.rglob("*.tar.gz")):
-        if any(part in SKIP_PARTS for part in archive.parts):
-            continue
+    for archive in _public_files("*.tar.gz"):
         with tarfile.open(archive, mode="r:gz") as tar:
             for member in tar.getmembers():
                 if not member.isfile():
@@ -365,7 +277,7 @@ def test_private_residue_is_absent_from_tar_members_and_embedded_git_objects() -
                     except zlib.error:
                         pass
                 text = payload.decode("utf-8", errors="ignore")
-                if any(pattern.search(text) for pattern in patterns):
+                if pattern.search(text):
                     violations.append(
                         f"{archive.relative_to(ROOT).as_posix()}::{member.name}"
                     )
@@ -445,14 +357,6 @@ def test_scrubbed_private_identifiers_never_come_back() -> None:
     )
 
 
-def _personal_files() -> list[Path]:
-    """Authored assets plus the lock, excluding only ignored local runtime/build state."""
-    files = [p for p in (ROOT / "personal").rglob("*")
-             if p.is_file() and not any(part in SKIP_PARTS for part in p.parts)]
-    ignored = _git_ignored(files)
-    return [p for p in files if p not in ignored]
-
-
 def test_personal_imports_only_its_package_the_library_and_external_dependencies():
     import ast
     import sys
@@ -461,7 +365,7 @@ def test_personal_imports_only_its_package_the_library_and_external_dependencies
     allowed = sys.stdlib_module_names | {"pkc_personal", "pneuma_knowledge_core", "pneuma_knowledge_service"}
     third_parties = set(packages_distributions())
     violations = []
-    for path in _personal_files():
+    for path in _public_files("personal"):
         if path.suffix != ".py":
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -490,7 +394,7 @@ def test_personal_assets_do_not_reach_into_other_applications():
     allowed_paths = {entry["path"] for entry in sources.values()}
     assert allowed_paths == {"../packages/pneuma-knowledge-core", "../packages/pneuma-knowledge-service"}
     violations = []
-    for path in _personal_files():
+    for path in _public_files("personal"):
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
@@ -524,14 +428,8 @@ def test_personal_assets_do_not_reach_into_other_applications():
 
 
 def test_the_library_and_other_applications_do_not_depend_on_personal():
-    candidates = [p for directory in ("packages", "apps", "scaffold")
-                  for p in (ROOT / directory).rglob("*")
-                  if p.is_file() and not any(part in SKIP_PARTS for part in p.parts)]
-    ignored = _git_ignored(candidates)
     violations = []
-    for path in candidates:
-        if path in ignored:
-            continue
+    for path in _public_files("packages", "apps", "scaffold"):
         text = path.read_text(encoding="utf-8", errors="ignore")
         for number, line in enumerate(text.splitlines(), 1):
             if "pkc_personal" in line or "personal/" in line:

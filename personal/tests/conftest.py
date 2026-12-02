@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pkc_personal import home as home_module, library as library_module, setup as setup_module
+from pkc_personal import home as home_module, infra, library as library_module, setup as setup_module
 from pkc_personal.home import Home
 from pkc_personal.library import pkc_script
 
@@ -26,6 +26,8 @@ def home(tmp_path, monkeypatch):
     for key in list(os.environ):
         if key.startswith("PNEUMA_KNOWLEDGE_"):
             monkeypatch.delenv(key)
+    # Unit homes never probe or write to a service accidentally listening on test ports.
+    monkeypatch.setattr(infra, "tcp_port_open", lambda *_: False)
     ports = itertools.count(24000)
     probe = lambda count: [next(ports) for _ in range(count)]
     monkeypatch.setattr(home_module, "probe_free_ports", probe)

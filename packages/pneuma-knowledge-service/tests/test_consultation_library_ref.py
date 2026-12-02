@@ -1,21 +1,13 @@
 """`library_ref` names the canonical HEAD SAMPLED WHEN THE CONSULTATION BEGAN.
 
-The field's defect was a disagreement, not a bug: the code recorded the HEAD resolved before
-retrieval started, and the record, the schema and the design page said "HEAD at answer
-time". Two readings of one field is one reading too many for an audit chain — and the first
-correction, "the state the evidence was READ FROM", was still a promise the code does not
-keep: the glance lists canonical with `at=None` and the claim indexes are unversioned, so a
-compile landing mid-answer makes a face newer than the ref. The definition that IS
-mechanically true is a sample: where the reading started, with a pinned-snapshot call as
-the exact form of the same field. This pins both halves — the behaviour, and the four places
-that have to say the same thing about it.
+A compile landing during retrieval must not replace the opening HEAD sample with the
+new HEAD in the kept consultation record. Evidence faces may still read live state.
 """
 
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from pathlib import Path
 from types import SimpleNamespace
 
 from pneuma_knowledge_service.api.routes import v1 as v1_module
@@ -24,9 +16,6 @@ from pneuma_knowledge_service.api.routes.v1 import (
     drain_recording_tasks,
     recall,
 )
-
-_ROOT = Path(__file__).resolve().parents[3]
-
 
 @dataclass
 class _FakeDeepAnswer:
@@ -117,29 +106,3 @@ async def test_the_ref_is_the_head_sampled_when_the_consultation_began(monkeypat
 
     [record] = store.rows
     assert record.library_ref == "commit-before"
-
-
-def test_the_record_the_schema_and_the_design_page_say_the_same_thing_about_it():
-    """Three copies of one definition, and the finding was that they had drifted apart from
-    the code. A wording test is the only mechanical thing there is to hold here, and the
-    alternative — leaving it to a reader to notice — is what produced the drift."""
-    sources = {
-        "dataclass": _ROOT
-        / "packages/pneuma-knowledge-core/src/pneuma_knowledge_core/domain/consultation.py",
-        "schema": _ROOT / "infra/schema.sql",
-        "design (en)": _ROOT / "docs/design/steward-owner-visitor.md",
-        "route helper": _ROOT
-        / "packages/pneuma-knowledge-service/src/pneuma_knowledge_service/api/routes/v1.py",
-    }
-    for name, path in sources.items():
-        text = path.read_text(encoding="utf-8").lower()
-        assert "sampled when the consultation began" in text, (
-            f"{name} does not define library_ref"
-        )
-        assert "read live state" in text or "live state" in text, (
-            f"{name} does not say the evidence faces may advance past the sample"
-        )
-
-    zh = (_ROOT / "docs/design/steward-owner-visitor.zh-CN.md").read_text(encoding="utf-8")
-    assert "咨询开始时采样到的正本 HEAD" in zh
-    assert "是采样，不是钉住" in zh

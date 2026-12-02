@@ -70,7 +70,6 @@ from ..skills import skill_for_user
 from ..wiring import (
     CONNECTION_ROLE,
     AppContext,
-    build_chat_model_for,
     build_context,
     connection_role_as,
     can_build_chat_model,
@@ -770,12 +769,14 @@ async def persist_compile_result(
 
 async def process_job(
     ctx: AppContext,
-    chat_model: BaseChatModel,
+    chat_model: BaseChatModel | None,
     skill: SkillVersion,
     user_id: UserId,
     job: object,
 ) -> CompileResult:
     """Run one claimed compile job to completion (commit + events + digest, or abort)."""
+    if chat_model is None:
+        chat_model = ctx.get_chat_model("compile")
     payload = getattr(job, "payload", {}) or {}
     job_id = getattr(job, "job_id")
     inputs = await compile_inputs(ctx, user_id, job, chat_model=chat_model)
@@ -2283,10 +2284,8 @@ async def run_forever(settings: Settings | None = None) -> None:
         ctx = await build_context(settings)
     try:
         executor = executor_for(settings, "compile")
-        # An agent executor has no chat model to build, and building one would raise: what runs
-        # the round is a harness under the Owner's subscription, and the worker's part is to
-        # leave its jobs alone (§9). Every other kind of job is drained as before.
-        chat_model = None if executor.is_agent else build_chat_model_for(settings, "compile")
+        # Compile resolves its model only after claiming a compile job. An idle or
+        # derived-only worker needs no model credentials; agent rounds need no chat model.
         # No single global skill: each job loads its user's own composed skill (skill=None).
         print(
             f"[compile-worker] executor={executor.kind} model={executor.spec} "
@@ -2318,7 +2317,7 @@ async def run_forever(settings: Settings | None = None) -> None:
         # that died mid-job (killed during an LLM call), which would otherwise block its
         # user's queue forever.
         await requeue_orphaned_jobs(ctx)
-        await drain_forever(ctx, chat_model)
+        await drain_forever(ctx, None)
     except (KeyboardInterrupt, asyncio.CancelledError):
         print("[compile-worker] stopped")
     finally:

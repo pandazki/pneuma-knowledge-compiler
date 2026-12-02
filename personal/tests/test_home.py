@@ -161,6 +161,7 @@ def test_credentials_refuse_invalid_content(home, key, value):
 
 
 def test_environment_precedence_and_no_model_specs(home, make_library, monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     library = make_library()
     home.set_credential("OPENROUTER_API_KEY", "file-key")
     home.set_credential("PNEUMA_KNOWLEDGE_MEILI_KEY", "credential-meili")

@@ -15,9 +15,8 @@
  *    road a click on the rail does, and the three view files never learn the concept exists.
  * 3. The rail keeps its entries and marks them — the map of the console must not change with
  *    the state of a credential.
- * 4. **Without a home, nothing is locked.** Every project deployment renders byte for byte
- *    as it did before this existed, and the rail's existing lens assertions are re-run here
- *    against the same table to say so.
+ * 4. **Without a home, nothing is locked.** The behavioral lock checks cover project
+ *    deployments; tests/hashRoutes.test.mjs owns the shared rail/lens declaration.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -50,11 +49,11 @@ const {
 );
 
 const lensesUrl = await compile(new URL("../src/lib/lenses.ts", import.meta.url));
-const { LENSES, ROUTED_VIEWS, isViewVisible } = await import(lensesUrl);
+const { ROUTED_VIEWS } = await import(lensesUrl);
 
-// Only TocNav's exported table and lens filter are wanted; React and the project aliases are
+// Only TocNav's exported table is wanted; React and the project aliases are
 // stripped rather than resolved, exactly as tests/hashRoutes.test.mjs does it.
-const { TOC, tocForLens } = await import(
+const { TOC } = await import(
   await compile(new URL("../src/components/TocNav.tsx", import.meta.url), (code) =>
     code
       .split("\n")
@@ -207,41 +206,9 @@ test("the rail marks the three entries and removes none of them", () => {
   }
 });
 
-test("with no home the rail is the table it always was — the lens declaration, unchanged", () => {
-  // The same assertion tests/hashRoutes.test.mjs makes, re-run from the side of this feature:
-  // nothing here may subtract a row on a console that never had a home.
-  const railViews = (groups) => groups.flatMap((group) => group.items).map((item) => item.view);
-  for (const lens of LENSES) {
-    assert.deepEqual(
-      railViews(tocForLens(lens)),
-      railViews(TOC).filter((view) => isViewVisible(view, lens)),
-      `the ${lens} rail diverged from the declaration`,
-    );
-  }
-  assert.deepEqual(tocForLens("owner"), TOC, "the owner's rail is the chapter table itself");
-});
-
 /* ------------------------------------------------------------------- the home view says it once */
 
 test("the Home view's key row states what a missing key costs, and only when it is missing", () => {
   assert.match(homeViewSource, /!library\.key && \(/);
   assert.match(homeViewSource, /t\("home\.library\.keyModelLanes"\)/);
-});
-
-test("every string this feature needs is declared in both languages", () => {
-  const keys = [
-    "home.library.keyModelLanes",
-    "nav.modelLane.badge",
-    "nav.modelLane.title",
-    "modelLane.notice.what",
-    "modelLane.notice.title",
-    "modelLane.notice.why",
-    "modelLane.notice.retrieval",
-    "modelLane.notice.goSteward",
-  ];
-  for (const key of keys) {
-    const declared = [...i18nHomeSource.matchAll(new RegExp(`"${key.replace(/\./g, "\\.")}":`, "g"))];
-    assert.equal(declared.length, 2, `${key} must be declared once in zh and once in en`);
-  }
-  assert.ok(i18nHomeSource.includes('"model lanes: quality tools, off without a key"'));
 });

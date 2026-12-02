@@ -1,34 +1,12 @@
-/**
- * The display formatters, pinned.
- *
- * `lib/format` reads its locale off `lib/i18n`, which imports the assembled dictionary — so
- * that import is stubbed with the two facts this file actually needs (the Intl tags and the
- * grouping function), exactly as `i18n.test.mjs` stubs the catalogue.
- */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { transformWithEsbuild } from "vite";
+import { loadWebModules } from "./loadWebModules.mjs";
 
-const formatUrl = new URL("../src/lib/format.ts", import.meta.url);
-const stub = `
-const TAGS = { zh: "zh-CN", en: "en-CA" };
-const activeLocale = () => "en";
-const intlTag = (locale = "en") => TAGS[locale];
-const groupNumber = (n, locale) => (Number.isFinite(n) ? n.toLocaleString(TAGS[locale]) : "—");
-`;
-const source = (await readFile(formatUrl, "utf8")).replace(
-  /^import \{[^}]*\} from "\.\/i18n";$/m,
-  `${stub}\ntype Locale = "zh" | "en";`,
+const [format] = await loadWebModules(
+  new URL("../src/lib/format.ts", import.meta.url),
 );
-const transformed = await transformWithEsbuild(source, formatUrl.pathname, {
-  loader: "ts",
-  format: "esm",
-  target: "es2022",
-});
-const moduleUrl = `data:text/javascript;base64,${Buffer.from(transformed.code).toString("base64")}`;
-const { fmtCount, fmtDay, fmtDateTime, fmtMoment, fmtMoney, squish, usageLine } =
-  await import(moduleUrl);
+
+const { fmtCount, fmtDay, fmtDateTime, fmtMoment, fmtMoney, squish, usageLine } = format;
 
 test("counts are grouped per locale, and nothing else is", () => {
   assert.equal(fmtCount(5832, "en"), "5,832");

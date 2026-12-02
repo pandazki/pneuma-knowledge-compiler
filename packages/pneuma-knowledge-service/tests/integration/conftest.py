@@ -9,6 +9,8 @@ import uuid
 from urllib.parse import urlparse
 
 import pytest
+
+from disposable_middleware import disposable_container
 from pneuma_knowledge_core.domain.ids import UserId
 from pneuma_knowledge_service.adapters.meilisearch import MeiliLexicalIndex
 from pneuma_knowledge_service.adapters.postgres import PostgresStore
@@ -34,7 +36,16 @@ def _hostport(url: str, default_port: int) -> tuple[str | None, int | None]:
 
 @pytest.fixture(scope="session")
 def settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    for service, url, port in (
+        ("postgres", settings.pg_dsn, 5432),
+        ("qdrant", settings.qdrant_url, 6333),
+        ("meilisearch", settings.meili_url, 7700),
+        ("rustfs", settings.media_s3_endpoint_url, 9000),
+    ):
+        if not disposable_container(service, url, port):
+            pytest.skip("integration tests require scripts/test_middleware.py disposable middleware")
+    return settings
 
 
 # Test users all carry one of these id prefixes; the teardown reaps them from every

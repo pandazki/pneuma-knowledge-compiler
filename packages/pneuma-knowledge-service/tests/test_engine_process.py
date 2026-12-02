@@ -53,7 +53,6 @@ def engine(monkeypatch):
 async def test_no_worker_constructs_no_chat_model(engine, monkeypatch):
     model = Mock(side_effect=AssertionError("no chat model should be constructed"))
     monkeypatch.setattr(wiring, "_build_from_name", model)
-    monkeypatch.setattr(compile_worker, "build_chat_model_for", model)
     settings = Settings(_env_file=None)
     task = asyncio.create_task(engine_process.run_engine(settings, port=18001, worker=False))
     try:
@@ -182,15 +181,50 @@ async def test_worker_uses_supplied_settings_and_closes_on_startup_cancel(monkey
     ctx.aclose.assert_awaited_once()
 
 
-async def test_worker_closes_context_when_model_construction_fails(monkeypatch):
-    ctx = SimpleNamespace(aclose=AsyncMock())
+async def test_idle_worker_needs_no_model_credentials(monkeypatch):
+    model = Mock(side_effect=AssertionError("an idle worker needs no model"))
+    ctx = SimpleNamespace(aclose=AsyncMock(), get_chat_model=model)
     monkeypatch.setattr(compile_worker, "build_context", AsyncMock(return_value=ctx))
-    monkeypatch.setattr(
-        compile_worker, "build_chat_model_for", Mock(side_effect=ValueError("invalid model"))
+    monkeypatch.setattr(wiring, "_build_from_name", model)
+    requeue = AsyncMock()
+    drain = AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(compile_worker, "requeue_orphaned_jobs", requeue)
+    monkeypatch.setattr(compile_worker, "drain_forever", drain)
+    await compile_worker.run_forever(
+        Settings(_env_file=None, llm_model="openrouter:test/model")
     )
-    with pytest.raises(ValueError, match="invalid model"):
-        await compile_worker.run_forever(Settings(_env_file=None, llm_model="openrouter:test/model"))
+    requeue.assert_awaited_once_with(ctx)
+    drain.assert_awaited_once_with(ctx, None)
+    model.assert_not_called()
     ctx.aclose.assert_awaited_once()
+
+
+async def test_compile_job_reports_missing_model_credentials():
+    model = Mock(side_effect=ValueError("missing model credentials"))
+    ctx = SimpleNamespace(get_chat_model=model)
+    with pytest.raises(ValueError, match="missing model credentials"):
+        await compile_worker.process_job(ctx, None, None, "synthetic-owner", object())
+    model.assert_called_once_with("compile")
+
+
+@pytest.mark.parametrize("supplied", [True, False])
+async def test_compile_job_uses_supplied_or_context_model(monkeypatch, supplied):
+    model = object()
+    ctx = SimpleNamespace(get_chat_model=Mock(return_value=model))
+    inputs = AsyncMock(side_effect=RuntimeError("reached compile inputs"))
+    monkeypatch.setattr(compile_worker, "compile_inputs", inputs)
+    job = SimpleNamespace(job_id="synthetic-job", payload={})
+    with pytest.raises(RuntimeError, match="reached compile inputs"):
+        await compile_worker.process_job(
+            ctx, model if supplied else None, None, "synthetic-owner", job
+        )
+    inputs.assert_awaited_once_with(
+        ctx, "synthetic-owner", job, chat_model=model
+    )
+    if supplied:
+        ctx.get_chat_model.assert_not_called()
+    else:
+        ctx.get_chat_model.assert_called_once_with("compile")
 
 
 @pytest.mark.parametrize("failure", [RuntimeError("startup failed"), asyncio.CancelledError()])

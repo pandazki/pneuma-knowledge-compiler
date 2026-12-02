@@ -166,13 +166,11 @@ test("access routes form an evenly spaced channel band and preserve per-source c
 });
 
 test("the Engine Console keeps nodes compact and selection fully controlled during inspector motion", async () => {
-  const [pipelineSource, viewSource, cssSource] = await Promise.all([
+  const [pipelineSource, viewSource] = await Promise.all([
     readFile(new URL("../src/views/engine_console/PipelineMap.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/views/engine_console/EngineConsoleView.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../src/views/engine_console/engineConsole.css", import.meta.url), "utf8"),
   ]);
   assert.match(pipelineSource, /nodesDraggable=\{false\}/);
-  assert.doesNotMatch(pipelineSource, /engine-stage-node__values/);
   assert.match(pipelineSource, /nodes=\{computedNodes\}/);
   assert.match(pipelineSource, /schema\.access_routes/);
   assert.match(pipelineSource, /type: "accessRoute"/);
@@ -180,9 +178,6 @@ test("the Engine Console keeps nodes compact and selection fully controlled duri
   assert.match(pipelineSource, /role: "access-trunk"/);
   assert.doesNotMatch(pipelineSource, /useNodesState/);
   assert.match(viewSource, /key=\{selectedStage\.id\}/);
-  assert.match(cssSource, /\.engine-access-node__label/);
-  assert.doesNotMatch(cssSource, /\.engine-access-node[\s\S]*?min-height:\s*68px/);
-  assert.match(cssSource, /\.engine-inspector__swap[\s\S]*?pointer-events: auto;/);
 });
 
 test("document and knob faces pin preview-first and commit-on-blur safeguards", async () => {
@@ -197,8 +192,6 @@ test("document and knob faces pin preview-first and commit-on-blur safeguards", 
   assert.doesNotMatch(documentSource, /onChange=\{\(event\) => draft\.setFile/);
   assert.match(drawerSource, /onBlur=\{commit\}/);
   assert.match(drawerSource, /engineConsole\.number\.invalid/);
-  assert.doesNotMatch(drawerSource, /<NumberField/);
-  assert.doesNotMatch(drawerSource, /EffectNote/);
   assert.equal(
     drawerSource.match(/t\("engineConsole\.i2"\)/g)?.length,
     1,

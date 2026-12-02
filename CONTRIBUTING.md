@@ -4,14 +4,29 @@
 
 Setup and architecture live in the [deployment guide](docs/reference/deployment.md) and [docs/architecture.md](docs/architecture.md); this page is only what you need before opening a PR.
 
-## Two gates before every commit
+## Select checks for a change
 
-```bash
-uv run pytest                      # all four packages
-cd apps/web && pnpm run build      # when you touched the web app
+Run the selector from the repository root. Use the package manager pinned in each JavaScript application's `package.json` and install its dependencies with `pnpm install --frozen-lockfile`. Native tray checks also require the Rust and Tauri prerequisites in the [desktop guide](personal/desktop/README.md).
+
+```sh
+python3 scripts/test_changes.py --list                             # preview local changes
+python3 scripts/test_changes.py --base origin/main                 # branch and working tree
+python3 scripts/test_changes.py apps/web/tests/i18n.test.mjs        # an explicit path
+python3 scripts/test_changes.py --all                              # regular full suite
 ```
 
-The suite is fully keyless: the root conftest registers the reference contracts, embeddings are pinned to a deterministic `fake:384`, chunking to mechanical `sentence`, and Qdrant uses an isolated test collection — nothing touches your app data or any real provider. Integration tests that need real middleware run when Postgres/Qdrant/Meilisearch are reachable and otherwise skip with an explicit "middleware unreachable" reason. Root-level hygiene and scaffold tests live outside the default testpaths: `uv run pytest tests/`.
+The plan names the selected suites and prints their commands. It covers workspace packages, repository and scaffold checks, the personal edition, browser, Fold, tray and collector. For prose under `docs/`, the selector runs repository hygiene checks. For a `conftest.py` change, it selects the pytest suites that load that fixture. Shared or unrecognised inputs use broader coverage. `--quick` defers middleware tests during iteration. Build and type checks are listed separately in `--help`.
+
+The integration runner creates a new Compose project, binds unused loopback ports and removes its containers and volumes afterwards. Use a Docker Compose version that supports the `!override` tag. The root hygiene suite can also use an operator's local `local/hygiene-denylist.txt`. Two checks require an explicit choice:
+
+```sh
+python3 scripts/test_changes.py --include scaffold-docker tests/test_scaffold_demo_docker.py
+PNEUMA_KNOWLEDGE_TEST_LIVE_AGENT=codex python3 scripts/test_changes.py --include live tests/live
+```
+
+The first builds and restores a generated project. The second uses a logged-in agent subscription and consumes quota. See the executable [suite definitions](scripts/test_changes.py) for the current commands and dependencies.
+
+When tests or docs disagree with the program, reproduce the behaviour through its normal entry point. Remove tests that only repeat a source spelling or an already-tested outcome. Link documentation to the implementation for exact values. Keep a behavioural test when it protects a user-visible contract or a data invariant.
 
 ## What a change must preserve
 

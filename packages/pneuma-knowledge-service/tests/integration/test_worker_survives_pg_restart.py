@@ -6,18 +6,14 @@ restarted under it, and the next statement on that connection fails the way the 
 did (`server closed the connection unexpectedly` / `terminating connection due to
 administrator command`).
 
-It restarts the repository's own compose Postgres (`infra/docker-compose.yml`, service
-`postgres`) and nothing else, and only when the configured DSN points at that container's
-published port. Anything else — no docker, the stack not running, a DSN aimed elsewhere —
-skips with the reason.
+It only changes containers allocated by scripts/test_middleware.py, after checking
+the disposable project labels and the exact loopback port mapping. Other stacks skip.
 """
 
 from __future__ import annotations
 
 import asyncio
-import shutil
 import subprocess
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -29,32 +25,15 @@ from pneuma_knowledge_service.job_lanes import DERIVED_LANE
 from pneuma_knowledge_service.wiring import executor_for
 from pneuma_knowledge_service.workers import compile_worker
 
-from conftest import _hostport
-
-COMPOSE = Path(__file__).resolve().parents[4] / "infra" / "docker-compose.yml"
+from disposable_middleware import disposable_container
 
 
-def _compose(*args: str) -> str:
-    out = subprocess.run(
-        ["docker", "compose", "-f", str(COMPOSE), *args],
-        capture_output=True, text=True, timeout=30,
-    )
-    return out.stdout.strip() if out.returncode == 0 else ""
-
-
-def _compose_postgres(dsn: str) -> str:
-    """The compose Postgres container id, when the DSN is aimed at it; "" otherwise."""
-    if shutil.which("docker") is None:
-        return ""
-    try:
-        container = _compose("ps", "-q", "postgres")
-        published = _compose("port", "postgres", "5432")
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    if not container or not published:
-        return ""
-    _host, port = _hostport(dsn, 5432)
-    return container if published.rsplit(":", 1)[-1] == str(port) else ""
+@pytest.fixture(autouse=True)
+def outage_container(settings):
+    container = disposable_container("postgres", settings.pg_dsn, 5432)
+    if not container:
+        pytest.skip("outage tests require middleware allocated by scripts/test_middleware.py")
+    return container
 
 
 async def _statuses(store: PostgresStore, user, *job_ids: str) -> list[str]:  # noqa: ANN001
@@ -64,10 +43,8 @@ async def _statuses(store: PostgresStore, user, *job_ids: str) -> list[str]:  # 
         return []  # the database is still coming back; ask again
 
 
-async def test_the_worker_rides_out_a_postgres_restart(settings, user, monkeypatch, capsys):
-    container = _compose_postgres(settings.pg_dsn)
-    if not container:
-        pytest.skip("middleware unreachable: the compose postgres container is not running here")
+async def test_the_worker_rides_out_a_postgres_restart(settings, user, monkeypatch, capsys, outage_container):
+    container = outage_container
 
     store = PostgresStore(settings.pg_dsn, application_name="pkc-test-outage-worker")
     await store.open()
@@ -75,6 +52,8 @@ async def test_the_worker_rides_out_a_postgres_restart(settings, user, monkeypat
     monkeypatch.setattr(compile_worker, "INFRA_BACKOFF_START_S", 0.5)
     monkeypatch.setattr(compile_worker, "INFRA_BACKOFF_MAX_S", 2.0)
     monkeypatch.setattr(compile_worker, "IDLE_SWEEP_S", 0.1)
+    # Each pytest case owns a new event loop; locks cannot cross those loops.
+    monkeypatch.setattr(compile_worker, "_CLAIM_GATE", asyncio.Lock())
     compile_worker._INFRA_INTERRUPTIONS.clear()
 
     held = asyncio.Event()

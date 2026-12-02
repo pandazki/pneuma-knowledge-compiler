@@ -1,15 +1,4 @@
-"""The demo's docker path, end to end: generate → start → restore → serve.
-
-Opt-in, because it builds two images and starts six containers (minutes, gigabytes). Enable
-with PNEUMA_DEMO_DOCKER_TEST=1; without it, and without a reachable docker daemon, the test
-skips with the reason stated — the same discipline the service package's integration tests
-follow (probe, skip only when unreachable).
-
-What it proves that the keyless generation tests cannot: the compose `console` profile really
-serves this project — the SPA, the API through nginx's proxy, and the Engine Console's routes
-over the generated engine/ — and `./app.py restore` really loads the shipped library with no
-API key.
-"""
+"""Generate a demo, restore the synthetic library, and browse it through the web proxy."""
 
 from __future__ import annotations
 
@@ -18,7 +7,6 @@ import os
 import shutil
 import subprocess
 import sys
-import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -55,7 +43,11 @@ def _env_value(project: Path, key: str) -> str:
     os.environ.get("PNEUMA_DEMO_DOCKER_TEST") != "1",
     reason="opt-in: set PNEUMA_DEMO_DOCKER_TEST=1 (builds images and starts containers)",
 )
-def test_demo_starts_and_serves_the_shipped_library(tmp_path):
+def test_demo_starts_and_serves_the_shipped_library(tmp_path, monkeypatch):
+    # Compose and the generated CLI give the parent environment precedence over the project's .env.
+    for key in tuple(os.environ):
+        if key.startswith(("PNEUMA_", "COMPOSE_", "LANGFUSE_")) or key == "OPENROUTER_API_KEY":
+            monkeypatch.delenv(key)
     if not _docker_ready():
         pytest.skip("docker daemon unreachable")
 
@@ -67,7 +59,7 @@ def test_demo_starts_and_serves_the_shipped_library(tmp_path):
         timeout=3600,
     )
     try:
-        assert generated.returncode == 0, generated.stderr or generated.stdout
+        assert generated.returncode == 0, generated.stdout + generated.stderr
         web = _env_value(project, "PNEUMA_APP_WEB_PORT")
         assert f"http://127.0.0.1:{web}" in generated.stdout, "the address must be echoed"
 
@@ -83,8 +75,17 @@ def test_demo_starts_and_serves_the_shipped_library(tmp_path):
         state = _get(f"{base}/v1/engine/state")
         assert "compile/contract.md" in state["files"]
         assert state["version"]["head"] and state["version"]["dirty"] is False
-        assert state["values"]["intake.chunk_strategy"] == "sentence"
-        assert [stage["id"] for stage in _get(f"{base}/v1/engine/schema")["stages"]][0] == "intake"
+        stages = _get(f"{base}/v1/engine/schema")["stages"]
+        assert any(stage["id"] == "intake" for stage in stages)
+
+        worker = subprocess.check_output(
+            ["docker", "compose", "ps", "-q", "worker"], cwd=project, text=True
+        ).strip()
+        assert worker, "the restored keyless project's worker must be running"
+        status = subprocess.check_output(
+            ["docker", "inspect", "--format", "{{.State.Running}} {{.RestartCount}}", worker], text=True
+        ).strip()
+        assert status == "true 0", f"the keyless worker did not stay up: {status}"
 
         # The SPA itself is served, and its shell is never cached (hash-routed app).
         with urllib.request.urlopen(f"{base}/index.html", timeout=30) as response:

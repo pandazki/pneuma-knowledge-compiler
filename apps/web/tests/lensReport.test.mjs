@@ -11,18 +11,14 @@
  * never invents which commit "previous" means.
  */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { transformWithEsbuild } from "vite";
+import { loadWebModules } from "./loadWebModules.mjs";
 
-const sourceUrl = new URL("../src/lib/lensReport.ts", import.meta.url);
-const sourceText = await readFile(sourceUrl, "utf8");
-const transformed = await transformWithEsbuild(sourceText, sourceUrl.pathname, {
-  loader: "ts",
-  format: "esm",
-  target: "es2022",
-});
-const moduleUrl = `data:text/javascript;base64,${Buffer.from(transformed.code).toString("base64")}`;
+const [report, { lens: lensBundle }] = await loadWebModules(
+  new URL("../src/lib/lensReport.ts", import.meta.url),
+  new URL("../src/i18n/lens.ts", import.meta.url),
+);
+
 const {
   LENS_DIMENSIONS,
   PREVIOUS_AUTO,
@@ -34,28 +30,7 @@ const {
   parseCheckReport,
   parseLensReading,
   previousParam,
-} = await import(moduleUrl);
-
-// The console's own chrome table, loaded the way tests/i18n.test.mjs loads a bundle: the file
-// imports nothing but `./define`, whose `defineMessages` is the identity function.
-const lensBundleUrl = new URL("../src/i18n/lens.ts", import.meta.url);
-const lensBundleText = (await readFile(lensBundleUrl, "utf8")).replace(
-  /^import \{[^}]*\} from "\.\/define";$/m,
-  "const defineMessages = (bundle) => bundle;",
-);
-const lensBundle = (
-  await import(
-    `data:text/javascript;base64,${Buffer.from(
-      (
-        await transformWithEsbuild(lensBundleText, lensBundleUrl.pathname, {
-          loader: "ts",
-          format: "esm",
-          target: "es2022",
-        })
-      ).code,
-    ).toString("base64")}`
-  )
-).lens;
+} = report;
 
 /** One catalogue sentence, spelled as the service spells it. */
 function sentence(key) {
