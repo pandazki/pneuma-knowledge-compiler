@@ -44,7 +44,7 @@ export const nav = defineMessages({
     "nav.view.review": "质量检查",
     "nav.view.history": "变更版次",
     "nav.view.evolve": "结构演化",
-    "nav.view.engine_console": "引擎控制台 Engine Console",
+    "nav.view.engine_console": "引擎控制台",
     "nav.view.profile": "使用者画像",
 
     "nav.offline": "无法连接 pneuma-knowledge 服务，面板已降级。",
@@ -139,7 +139,7 @@ export const nav = defineMessages({
     "nav.view.review": "Quality review",
     "nav.view.history": "Edition history",
     "nav.view.evolve": "Evolution",
-    "nav.view.engine_console": "Engine Console",
+    "nav.view.engine_console": "Engine console",
     "nav.view.profile": "Profile",
 
     "nav.offline": "Cannot reach the pneuma-knowledge service; the panels are degraded.",

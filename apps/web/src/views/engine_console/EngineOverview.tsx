@@ -1,209 +1,188 @@
-import { ArrowRight, ChevronDown, Wrench } from "lucide-react";
-import type { ReactNode } from "react";
-import type { EngineHistoryEntry, EngineSchema, EngineState, EngineValue } from "@/engine/types";
-import { fmtTime } from "@/lib/format";
-import { useT } from "@/lib/useT";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useId, type ReactNode, type Ref } from "react";
+import type { EngineSchema, EngineStage, EngineState } from "@/engine/types";
+import { useLocale, useT, type TFunction } from "@/lib/useT";
 import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
-import { VersionTimeline } from "./VersionTimeline";
+import { settingValueLabel, stageSettingLabel } from "./settingLabels";
 
-export interface EngineOverviewProps {
+interface EngineOverviewProps {
   schema: EngineSchema | null;
   state: EngineState | null;
-  history: EngineHistoryEntry[];
   stateError: string | null;
-  historyError: string | null;
-  pendingCount: number;
+  headingRef: Ref<HTMLHeadingElement>;
+  pipeline: ReactNode;
+  versions: ReactNode;
   onRepair: () => void;
-  onInspect: (stage: string) => void;
-  navigation: ReactNode;
-  onLoadVersionDraft: (files: Record<string, string>) => void;
+  onInspect: (stage: string, opener: HTMLButtonElement) => void;
 }
+
+const taskGroups = [
+  { title: "engineSettings.task.answers", stages: ["recall", "persona"] },
+  { title: "engineSettings.task.knowledge", stages: ["intake", "compile", "challenge", "evolve"] },
+  { title: "engineSettings.task.tools", stages: ["models", "prompts"] },
+] as const;
 
 export function EngineOverview({
   schema,
   state,
-  history,
   stateError,
-  historyError,
-  pendingCount,
+  headingRef,
+  pipeline,
+  versions,
   onRepair,
   onInspect,
-  navigation,
-  onLoadVersionDraft,
 }: EngineOverviewProps) {
   const t = useT();
-  const values = state?.values ?? {};
-  const latest = history[0] ?? null;
-  const overlayStage = schema?.stages.find((stage) =>
-    stage.knobs.some((knob) => knob.type === "overlay_map"),
-  );
-  const overlayKnob = overlayStage?.knobs.find((knob) => knob.type === "overlay_map");
-  const activeOverlays = objectSize(values["prompts.overlays"]);
-  const overlayCoverage = overlayKnob
-    ? t("engineConsole.overview.overlayCoverage", {
-        active: activeOverlays,
-        total: overlayKnob.enum?.length ?? 0,
-      })
-    : t("engineConsole.value.unavailable");
-
-  const macroRows: Array<[Parameters<typeof t>[0], string, string]> = [
-    ["engineConsole.overview.chunking", showValue(values["intake.chunk_strategy"], t), "intake"],
-    [
-      "engineConsole.overview.challenge",
-      state
-        ? t(
-            Boolean(values["challenge.enabled"])
-              ? "engineConsole.overview.challengeOn"
-              : "engineConsole.overview.challengeOff",
-            { rounds: Number(values["challenge.max_rounds"] ?? 0) },
-          )
-        : t("engineConsole.value.unavailable"),
-      "challenge",
-    ],
-    [
-      "engineConsole.overview.evolve",
-      state
-        ? t(
-            Boolean(values["evolve.auto_trigger"])
-              ? "engineConsole.overview.evolveAuto"
-              : "engineConsole.overview.evolveManual",
-            {
-              docs: Number(values["evolve.trigger_topic_docs"] ?? 0),
-              claims: Number(values["evolve.trigger_new_claims"] ?? 0),
-            },
-          )
-        : t("engineConsole.value.unavailable"),
-      "evolve",
-    ],
-    ["engineConsole.overview.answerStyle", showValue(values["recall.answer_style"], t), "recall"],
-    ["engineConsole.overview.compileModel", showValue(values["models.compile"], t), "models"],
-    ["engineConsole.overview.overlays", overlayCoverage, "prompts"],
-  ];
-
-  let modelAvailability: string | null = null;
-  if (state?.keyless) modelAvailability = t("engineConsole.models.keylessNotice");
+  const locale = useLocale();
+  const headingId = useId();
+  const byId = new Map(schema?.stages.map((stage) => [stage.id, stage]));
+  const groups = taskGroups.map(({ title, stages }) => ({
+    title,
+    stages: stages.flatMap((id) => {
+      const stage = byId.get(id);
+      byId.delete(id);
+      return stage ? [stage] : [];
+    }),
+  }));
+  const sections = [...groups, { title: "engineSettings.task.other" as const, stages: [...byId.values()] }]
+    .filter((group) => group.stages.length > 0);
 
   return (
-    <div className="engine-inspector__swap" data-mode="overview">
-      <header className="engine-inspector__header">
-        <div className="engine-inspector__header-copy">
-          <h2>{t("engineConsole.overview.title")}</h2>
-          <p>
-            {state?.version.head
-              ? t("engineConsole.overview.head", { sha: state.version.head.slice(0, 8) })
-              : t("engineConsole.overview.noHead")}
-          </p>
-        </div>
-        <Badge tone={state?.version.dirty ? "warn" : state ? "ok" : "neutral"}>
-          {state
-            ? t(state.version.dirty ? "engineConsole.version.dirtyShort" : "engineConsole.version.cleanShort")
-            : t("engineConsole.value.unavailable")}
-        </Badge>
-      </header>
+    <div className="engine-workbench__overview">
+      {stateError && (
+        <Callout tone="danger" variant="inline">
+          <div className="flex flex-col items-start gap-2">
+            <p>{t("engineConsole.state.error")}</p>
+            <code className="break-all text-12">{stateError}</code>
+            <Button size="sm" variant="default" onClick={onRepair}>
+              {t("engineConsole.repair.open")}
+            </Button>
+          </div>
+        </Callout>
+      )}
 
-      <div className="engine-inspector__body engine-workbench__overview">
-        {stateError && (
-          <section className="engine-inspector__section engine-workbench__warning">
-            <Callout tone="danger" variant="inline">
-              <span className="flex flex-col items-start gap-2">
-                <span className="text-13">{t("engineConsole.state.error")}</span>
-                <code className="break-all text-12">{stateError}</code>
-                <Button size="sm" variant="default" onClick={onRepair}>
-                  <Wrench size={13} aria-hidden />
-                  {t("engineConsole.repair.open")}
-                </Button>
-              </span>
-            </Callout>
-          </section>
-        )}
-
-        {modelAvailability && (
-          <Callout tone="warn" variant="inline" title={t("engineConsole.overview.modelAvailability")}>
-            <p role="status">{modelAvailability}</p>
-          </Callout>
-        )}
-
-        <section className="engine-inspector__section engine-workbench__active">
-          <h3>{t("engineConsole.overview.configHeading")}</h3>
-          <ul className="engine-workbench__values">
-            {macroRows.map(([labelKey, value, stage]) => (
-              <li key={labelKey}>
-                <button type="button" onClick={() => onInspect(stage)}
-                  disabled={!schema?.stages.some((candidate) => candidate.id === stage)}>
-                  <span>{t(labelKey)}</span><strong>{value}</strong><ArrowRight size={15} aria-hidden />
-                </button>
-              </li>
+      {schema && schema.stages.length > 0 && (
+        <div>
+          <div className="engine-workbench__task-groups">
+            {sections.map((group, index) => (
+              <section key={group.title} aria-labelledby={`${headingId}-${index}`}>
+                <h2 id={`${headingId}-${index}`} ref={index === 0 ? headingRef : undefined} tabIndex={-1}
+                  className="engine-workbench__section-title">{t(group.title)}</h2>
+                <ul className="engine-workbench__values">
+                  {group.stages.map((stage) => {
+                    const summary = stageSummary(stage, state, t);
+                    return (
+                      <li key={stage.id}>
+                        <button type="button" onClick={(event) => onInspect(stage.id, event.currentTarget)} data-stage={stage.id}>
+                          <span className="engine-workbench__stage-name">{stageSettingLabel(stage, locale, t)}</span>
+                          <span className="engine-workbench__stage-summary">
+                            {summary.label && <span>{summary.label}</span>}
+                            {summary.literal ? <code>{summary.value}</code> : <span>{summary.value}</span>}
+                          </span>
+                          <ChevronRight size={16} aria-hidden />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             ))}
-          </ul>
-        </section>
+          </div>
+          {state?.keyless && (
+            <p className="engine-workbench__keyless-note" role="status">
+              {t("engineConsole.overview.keyless")}
+            </p>
+          )}
+        </div>
+      )}
 
-        <section className="engine-inspector__section">
-          <h3>{t("engineConsole.overview.statusHeading")}</h3>
-          <dl className="engine-overview__status">
-            <div>
-              <dt>{t("engineConsole.overview.headLabel")}</dt>
-              <dd>{state?.version.head?.slice(0, 12) ?? "—"}</dd>
-            </div>
-            <div>
-              <dt>{t("engineConsole.overview.versionCount")}</dt>
-              <dd>{history.length}</dd>
-            </div>
-            <div>
-              <dt>{t("engineConsole.overview.latestApply")}</dt>
-              <dd>
-                {latest
-                  ? t("engineConsole.overview.latestApplyValue", {
-                      label: latest.label,
-                      at: fmtTime(latest.at),
-                    })
-                  : t("engineConsole.overview.none")}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("engineConsole.overview.overlayCount")}</dt>
-              <dd>{activeOverlays}</dd>
-            </div>
-          </dl>
-        </section>
-
-        {navigation}
-
-        <VersionTimeline
-          history={history}
-          state={state}
-          pendingCount={pendingCount}
-          error={historyError}
-          onLoadDraft={onLoadVersionDraft}
-        />
-
-        <details className="engine-workbench__explainer">
-          <summary>{t("engineConsole.overview.ideaHeading")} <ChevronDown size={15} aria-hidden /></summary>
-          <p className="engine-inspector__prose">{t("engineConsole.overview.idea")}</p>
-          <ul className="engine-overview__principles">
-            <li>{t("engineConsole.overview.principleEvidence")}</li>
-            <li>{t("engineConsole.overview.principleAccess")}</li>
-            <li>{t("engineConsole.overview.principleBoundary")}</li>
-            <li>{t("engineConsole.overview.principleDirectory")}</li>
-          </ul>
+      <div className="engine-workbench__references">
+        {pipeline}
+        <details className="engine-workbench__disclosure">
+          <summary>
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {t("engineConsole.history.title")}
+              {state?.version.dirty && <Badge tone="warn">{t("engineConsole.version.dirtyShort")}</Badge>}
+            </span>
+            <ChevronDown size={15} aria-hidden />
+          </summary>
+          {versions}
         </details>
       </div>
     </div>
   );
 }
 
-function objectSize(value: EngineValue | undefined): number {
-  return value && typeof value === "object" ? Object.keys(value).length : 0;
+interface StageSummary {
+  label?: string;
+  value: string;
+  literal?: boolean;
 }
 
-function showValue(value: EngineValue | undefined, t: ReturnType<typeof useT>): string {
-  if (value == null || value === "") return t("engineConsole.value.inherit");
-  if (typeof value === "boolean") {
-    return t(value ? "engineConsole.value.on" : "engineConsole.value.off");
+function stageSummary(stage: EngineStage, state: EngineState | null, t: TFunction): StageSummary {
+  const values = state?.values ?? {};
+  const unavailable = t("engineConsole.value.unavailable");
+
+  switch (stage.id) {
+    case "intake": {
+      const strategy = values["intake.chunk_strategy"];
+      return {
+        label: t("engineConsole.overview.chunking"),
+        value: typeof strategy === "string" ? settingValueLabel(stage.id, "chunk_strategy", strategy, t) : unavailable,
+      };
+    }
+    case "challenge": {
+      const enabled = values["challenge.enabled"];
+      const rounds = values["challenge.max_rounds"];
+      if (enabled === true && typeof rounds === "number") {
+        return { value: t("engineConsole.overview.challengeOn", { rounds }) };
+      }
+      return { value: typeof enabled === "boolean" ? t(enabled ? "engineConsole.value.on" : "engineConsole.value.off") : unavailable };
+    }
+    case "evolve": {
+      const automatic = values["evolve.auto_trigger"];
+      const docs = values["evolve.trigger_topic_docs"];
+      const claims = values["evolve.trigger_new_claims"];
+      if (automatic === true && typeof docs === "number" && typeof claims === "number") {
+        return { value: t("engineConsole.overview.evolveAuto", { docs, claims }) };
+      }
+      return {
+        value: typeof automatic === "boolean"
+          ? t(automatic ? "engineConsole.overview.evolveAutomatic" : "engineConsole.overview.evolveManual")
+          : unavailable,
+      };
+    }
+    case "recall": {
+      const style = values["recall.answer_style"];
+      const format = values["recall.answer_format"];
+      const display = [typeof style === "string" && settingValueLabel(stage.id, "answer_style", style, t),
+        typeof format === "string" && settingValueLabel(stage.id, "answer_format", format, t)].filter(Boolean);
+      return { value: display.join(" · ") || unavailable };
+    }
+    case "models": {
+      const model = values["models.compile"];
+      return {
+        label: t("engineConsole.overview.compileModel"),
+        literal: typeof model === "string" && model.length > 0,
+        value: model === "" ? t("engineConsole.value.inherit") : typeof model === "string" ? model : unavailable,
+      };
+    }
+    case "prompts": {
+      const knob = stage.knobs.find((candidate) => candidate.type === "overlay_map");
+      const overrides = knob && values[`${stage.id}.${knob.key}`];
+      const active = overrides && typeof overrides === "object" ? Object.keys(overrides).length : 0;
+      if (state && knob?.enum) {
+        return { value: t("engineConsole.overview.overlayCoverage", { active, total: knob.enum.length }) };
+      }
+      return { value: unavailable };
+    }
+    case "compile":
+      return { value: t("engineSettings.task.contractDetail") };
+    case "persona":
+      return { value: t("engineSettings.task.personaDetail") };
+    default:
+      return { value: stage.file, literal: true };
   }
-  if (typeof value === "object") {
-    return t("engineConsole.value.overrides", { count: Object.keys(value).length });
-  }
-  return String(value);
 }

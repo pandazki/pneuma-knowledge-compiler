@@ -297,7 +297,7 @@ test("the studio view owns authoring while the stage face stays an explanatory e
     readFile(new URL("../src/i18n/engineConsole.ts", import.meta.url), "utf8"),
   ]);
   assert.match(entry, /engineConsole\.studio\.open/);
-  assert.match(entry, /onClick=\{onOpen\}/);
+  assert.match(entry, /onOpen\(event\.currentTarget\)/);
   assert.doesNotMatch(entry, /<Select|<TextArea/);
   assert.match(view, /<PromptStudio/);
   assert.match(studio, /useState\(false\)/, "the override editor opens read-only");

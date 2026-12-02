@@ -22,16 +22,18 @@ export interface VersionTimelineProps {
   history: EngineHistoryEntry[];
   state: EngineState | null;
   pendingCount: number;
-  error?: string | null;
+  error: string | null;
+  onRetry: () => void;
   onLoadDraft: (files: Record<string, string>) => void;
 }
 
-/** The overview rail's version ledger; it remains readable when /state is broken. */
+/** Version history remains readable when the current engine state is unavailable. */
 export function VersionTimeline({
   history,
   state,
   pendingCount,
   error,
+  onRetry,
   onLoadDraft,
 }: VersionTimelineProps) {
   const t = useT();
@@ -84,23 +86,22 @@ export function VersionTimeline({
   };
 
   return (
-    <section className="engine-inspector__section">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="m-0 text-13 font-medium text-ink">
-          {t("engineConsole.history.title")}
-        </h3>
-        {state && (
-          <Badge tone={state.version.dirty ? "warn" : "neutral"}>
-            {t(
-              state.version.dirty
-                ? "engineConsole.version.dirtyShort"
-                : "engineConsole.version.cleanShort",
-            )}
-          </Badge>
-        )}
-      </div>
-
-      {error && <p className="mt-2 break-all text-12 text-danger">{error}</p>}
+    <div className="engine-workbench__history">
+      {state?.version.head && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Mono className="text-12 text-ink-2">
+            {t("engineConsole.overview.head", { sha: state.version.head.slice(0, 8) })}
+          </Mono>
+        </div>
+      )}
+      {error && (
+        <Callout tone="danger" variant="inline">
+          <div className="flex flex-col items-start gap-2">
+            <p className="break-all">{error}</p>
+            <Button size="sm" variant="default" onClick={onRetry}>{t("common.retry")}</Button>
+          </div>
+        </Callout>
+      )}
       {!error && history.length === 0 ? (
         <EmptyState
           icon={GitCommitHorizontal}
@@ -108,7 +109,7 @@ export function VersionTimeline({
           className="mt-3"
         />
       ) : (
-        <ol className="engine-history-list mt-2">
+        <ol className="engine-history-list">
           {history.map((entry) => (
             <li key={entry.sha}>
               <button
@@ -231,6 +232,6 @@ export function VersionTimeline({
           </div>
         )}
       </Drawer>
-    </section>
+    </div>
   );
 }

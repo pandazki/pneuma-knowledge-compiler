@@ -21,14 +21,13 @@ test("keyless model unavailability is quiet, conditional, bilingual, and shared 
   assert.match(stage, /state\?\.keyless && stage\.id === "models"/);
   assert.match(stage, /engineConsole\.models\.keylessNotice/);
   assert.match(stage, /engine-inspector__keyless-note" role="status"/);
-  assert.match(overview, /if \(state\?\.keyless\)/);
-  assert.match(overview, /engineConsole\.overview\.modelAvailability/);
-  assert.match(overview, /t\("engineConsole\.models\.keylessNotice"\)/);
+  assert.match(overview, /state\?\.keyless &&/);
+  assert.match(overview, /role="status"[\s\S]*?engineConsole\.overview\.keyless/);
   assert.match(
     messages,
     /当前部署未配置 OPENROUTER_API_KEY——下列模型角色暂不可用（问答、编译、AI 改写需要密钥）；浏览与配置不受影响。/,
   );
   assert.match(messages, /browsing and configuration are unaffected\./);
-  assert.match(css, /\.engine-inspector__keyless-note[\s\S]*?color: var\(--engine-ink-3\)/);
-  assert.match(css, /\.engine-overview__rows > div\[data-keyless\]/);
+  assert.match(css, /\.engine-inspector__keyless-note[\s\S]*?color: var\(--ink-3\)/);
+  assert.match(css, /\.engine-workbench__keyless-note/);
 });

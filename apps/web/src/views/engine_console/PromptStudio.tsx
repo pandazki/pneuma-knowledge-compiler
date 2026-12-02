@@ -218,7 +218,7 @@ export function PromptStudio({
   }
 
   useEffect(() => {
-    if (window.matchMedia(COMPACT_STUDIO_QUERY).matches) backButtonRef.current?.focus();
+    backButtonRef.current?.focus();
   }, []);
 
   useEffect(() => {

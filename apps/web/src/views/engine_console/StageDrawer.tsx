@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useId, useState, type Ref } from "react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import type {
   EngineHistoryEntry,
   EngineKnob,
@@ -17,10 +17,11 @@ import {
 import { useLocale, useT } from "@/lib/useT";
 import { Button } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
-import { IconButton } from "@/ui/IconButton";
+import { Select } from "@/ui/Select";
 import { SegmentedControl } from "@/ui/SegmentedControl";
 import { Switch } from "@/ui/Switch";
 import { TextField } from "@/ui/TextField";
+import { settingValueLabel, stageSettingLabel } from "./settingLabels";
 import { DocumentEditor } from "./ContractEditor";
 import { OverlaysPicker } from "./OverlaysPicker";
 import { EffectBadge, OriginBadge, statesI2 } from "./badges";
@@ -30,29 +31,36 @@ export interface StageInspectorProps {
   state: EngineState | null;
   history: EngineHistoryEntry[];
   stateError: string | null;
+  headingRef: Ref<HTMLHeadingElement>;
   onClose: () => void;
   onRepair: () => void;
-  onOpenPromptStudio: () => void;
+  onOpenPromptStudio: (opener: HTMLButtonElement) => void;
 }
 
-/** The always-present right rail's selected-stage face. */
+const primarySettings: Partial<Record<string, readonly string[]>> = {
+  recall: ["answer_style", "answer_format"],
+  models: ["compile", "recall", "answer", "deep", "embedding"],
+};
+
 export function StageInspector({
   stage,
   state,
   history,
   stateError,
+  headingRef,
   onClose,
   onRepair,
   onOpenPromptStudio,
 }: StageInspectorProps) {
   const t = useT();
   const locale = useLocale();
+  const headingId = useId();
   const document = stage.knobs.some((knob) => knob.type === "document");
   const overlays = stage.knobs.some((knob) => knob.type === "overlay_map");
-  const switches = stage.knobs.filter((knob) => knob.type === "bool");
-  const parameters = stage.knobs.filter(
-    (knob) => knob.type !== "bool" && knob.type !== "document" && knob.type !== "overlay_map",
-  );
+  const settings = stage.knobs.filter((knob) => knob.type !== "document" && knob.type !== "overlay_map");
+  const primaryKeys = primarySettings[stage.id];
+  const common = settings.filter((knob) => !primaryKeys || primaryKeys.includes(knob.key));
+  const advanced = common.length ? settings.filter((knob) => !common.includes(knob)) : [];
   const envPinnedCount = state
     ? stage.knobs.filter(
         (knob) => Boolean(knob.env) && knobResolution(state, stage.id, knob) === "env",
@@ -60,15 +68,16 @@ export function StageInspector({
     : 0;
 
   return (
-    <div className="engine-inspector__swap" data-mode="detail">
+    <section className="engine-stage" aria-labelledby={headingId}>
       <header className="engine-inspector__header">
         <div className="engine-inspector__header-copy">
-          <h2>{pickLocalized(stage.title, locale)}</h2>
-          <p title={stage.file}>{stage.file}</p>
+          <h2 id={headingId} ref={headingRef} tabIndex={-1}>{stageSettingLabel(stage, locale, t)}</h2>
+          <p className="engine-stage__summary">{pickLocalized(stage.summary, locale)}</p>
         </div>
-        <IconButton aria-label={t("engineConsole.overview.back")} onClick={onClose}>
-          <X size={16} aria-hidden />
-        </IconButton>
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          <ArrowLeft size={15} aria-hidden />
+          {t("engineConsole.overview.back")}
+        </Button>
       </header>
 
       <div className="engine-inspector__body">
@@ -78,13 +87,6 @@ export function StageInspector({
             <p>{t("engineConsole.models.keylessNotice")}</p>
           </section>
         )}
-
-        <section className="engine-inspector__section">
-          <p className="engine-inspector__prose">{pickLocalized(stage.summary, locale)}</p>
-          <div className="engine-inspector__meta">
-            <span>{t("engineConsole.stage.docPath", { path: stage.doc })}</span>
-          </div>
-        </section>
 
         {!state && (
           <section className="engine-inspector__section">
@@ -131,51 +133,40 @@ export function StageInspector({
           </>
         )}
 
-        {state && switches.length > 0 && (
-          <KnobGroup
-            title={t("engineConsole.stage.switches")}
-            stage={stage}
-            knobs={switches}
-            state={state}
-          />
+        {state && settings.length > 0 && (
+          <section className="engine-knob-group" aria-label={t("engineSettings.section.primary")}>
+            {(common.length ? common : settings).map((knob) => (
+              <KnobRow key={knob.key} stage={stage} knob={knob} state={state} />
+            ))}
+          </section>
         )}
 
-        {state && parameters.length > 0 && (
-          <KnobGroup
-            title={t("engineConsole.stage.parameters")}
-            stage={stage}
-            knobs={parameters}
-            state={state}
-          />
+        {state && advanced.length > 0 && (
+          <details className="engine-stage__disclosure">
+            <summary>{t("engineSettings.section.advanced")} <ChevronDown size={15} aria-hidden /></summary>
+            {advanced.map((knob) => (
+              <KnobRow key={knob.key} stage={stage} knob={knob} state={state} />
+            ))}
+          </details>
         )}
+
+        <details className="engine-stage__disclosure">
+          <summary>{t("engineSettings.section.source")} <ChevronDown size={15} aria-hidden /></summary>
+          <dl className="engine-stage__sources">
+            <dt>{t("engineConsole.stage.file")}</dt><dd><code>{stage.file}</code></dd>
+            <dt>{t("engineConsole.stage.doc")}</dt><dd><code>{stage.doc}</code></dd>
+            {settings.filter((knob) => knob.env).map((knob) => (
+              <div key={knob.key}>
+                <dt>{pickLocalized(knob.label, locale)}</dt><dd><code>{knob.env}</code></dd>
+              </div>
+            ))}
+          </dl>
+        </details>
 
         {state && statesI2(stage.knobs.map((knob) => knob.apply)) && (
           <p className="engine-inspector__i2-note">{t("engineConsole.i2")}</p>
         )}
       </div>
-    </div>
-  );
-}
-
-function KnobGroup({
-  title,
-  stage,
-  knobs,
-  state,
-}: {
-  title: string;
-  stage: EngineStage;
-  knobs: EngineKnob[];
-  state: EngineState;
-}) {
-  return (
-    <section className="engine-knob-group">
-      <header className="engine-knob-group__header">
-        <h3 className="engine-inspector__group-title">{title}</h3>
-      </header>
-      {knobs.map((knob) => (
-        <KnobRow key={knob.key} stage={stage} knob={knob} state={state} />
-      ))}
     </section>
   );
 }
@@ -195,49 +186,44 @@ function KnobRow({
   const origin = knobResolution(state, stage.id, knob);
   const envPinned = origin === "env";
   const value = knobValue(state, draft, stage.id, knob);
+  const t = useT();
+  const shortHelp = ref === "recall.answer_style" ? t("engineSettings.answerStyleHint")
+    : ref === "recall.answer_format" ? t("engineSettings.answerFormatHint") : null;
 
   return (
     <div className="engine-knob-row">
-      <div
-        className="engine-knob-row__heading"
-        data-wide={knob.type === "enum" || knob.type === "string" || undefined}
-      >
+      <div className="engine-knob-row__copy">
         <div className="engine-knob-row__title">
-          <h4>{pickLocalized(knob.label, locale)}</h4>
-          <div className="engine-knob-row__badges">
-            <OriginBadge origin={origin} />
-            <EffectBadge apply={knob.apply} />
-          </div>
+          <h3>{pickLocalized(knob.label, locale)}</h3>
+          <OriginBadge origin={origin} />
         </div>
-        <div className="engine-knob-row__control">
-          <KnobControl
-            knob={knob}
-            value={value}
-            disabled={envPinned}
-            onChange={(next) => draft.setValue(ref, next)}
-          />
-        </div>
+        <p className="engine-knob-row__description">{shortHelp ?? pickLocalized(knob.description, locale)}</p>
+        {envPinned && <code className="engine-knob-row__env">{knob.env}</code>}
       </div>
-      <p className="engine-knob-row__description">
-        {pickLocalized(knob.description, locale)}
-      </p>
-      {knob.env && <code className="engine-knob-row__env" title={knob.env}>{knob.env}</code>}
+      <div className="engine-knob-row__control">
+        <KnobControl stageId={stage.id} knob={knob} value={value} disabled={envPinned}
+          onChange={(next) => draft.setValue(ref, next)} />
+        <EffectBadge apply={knob.apply} showLabel />
+      </div>
     </div>
   );
 }
 
 function KnobControl({
+  stageId,
   knob,
   value,
   disabled,
   onChange,
 }: {
+  stageId: string;
   knob: EngineKnob;
   value: unknown;
   disabled: boolean;
   onChange: (value: ScalarValue) => void;
 }) {
   const locale = useLocale();
+  const t = useT();
   const label = pickLocalized(knob.label, locale);
   if (knob.type === "bool") {
     return (
@@ -250,15 +236,26 @@ function KnobControl({
     );
   }
   if (knob.type === "enum") {
-    return (
-      <SegmentedControl
-        value={String(value ?? knob.default ?? "")}
-        onChange={onChange}
-        options={(knob.enum ?? []).map((option) => ({ value: option, label: option, disabled }))}
-        aria-label={label}
-        size="sm"
-      />
-    );
+    const selected = String(value ?? knob.default ?? "");
+    const options = (knob.enum ?? []).map((option) => ({
+      value: option,
+      label: settingValueLabel(stageId, knob.key, option, t),
+      disabled,
+    }));
+    if (options.length > 3) {
+      // Radix reserves the empty string for its placeholder. The schema uses it for model defaults.
+      return (
+        <Select
+          aria-label={label}
+          value={`=${selected}`}
+          options={options.map((option) => ({ ...option, value: `=${option.value}` }))}
+          onChange={(encoded) => onChange(encoded.slice(1))}
+          disabled={disabled}
+          wrapperClassName="w-full"
+        />
+      );
+    }
+    return <SegmentedControl value={selected} onChange={onChange} options={options} aria-label={label} />;
   }
   if (knob.type === "int") {
     return (

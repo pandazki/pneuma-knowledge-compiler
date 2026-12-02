@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -109,7 +109,7 @@ export interface PipelineMapProps {
   state: EngineState | null;
   editedRefs: ReadonlySet<string>;
   selectedStageId: string | null;
-  onSelect: (stageId: string | null) => void;
+  onSelect: (stageId: string) => void;
 }
 
 export function PipelineMap({
@@ -123,7 +123,14 @@ export function PipelineMap({
   const locale = useLocale();
   const t = useT();
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
+  const [measurements, setMeasurements] = useState(() => new Map<string, EngineMapNode["measured"]>());
+  const routeDetailId = useId();
+  const routeTrigger = useRef<HTMLElement | null>(null);
   const placements = useMemo(() => placeEngineStages(schema), [schema]);
+  const mainPath = useMemo(
+    () => placements.filter((placement) => placement.lane === "spine"),
+    [placements],
+  );
   const positionById = useMemo(
     () => new Map(placements.map((placement) => [placement.id, placement])),
     [placements],
@@ -155,6 +162,7 @@ export function PipelineMap({
         id: stage.id,
         type: "engineStage",
         position: { x: placement.x, y: placement.y },
+        measured: measurements.get(stage.id),
         selected: stage.id === selectedStageId,
         data: {
           stage,
@@ -166,6 +174,8 @@ export function PipelineMap({
         ariaLabel: t("engineConsole.stage.open", {
           stage: pickLocalized(stage.title, locale),
         }),
+        ariaRole: "button",
+        domAttributes: { "aria-current": stage.id === selectedStageId || undefined },
         draggable: false,
       };
     });
@@ -173,15 +183,22 @@ export function PipelineMap({
     const routeNodes: AccessRouteFlowNode[] = (schema.access_routes ?? []).flatMap((route) => {
       const placement = routePositionById.get(route.id);
       if (!placement) return [];
+      const id = `__access-${route.id}`;
       return [{
-        id: `__access-${route.id}`,
+        id,
         type: "accessRoute",
         position: { x: placement.x, y: placement.y },
+        measured: measurements.get(id),
         selected: route.id === selectedRouteId,
         data: { route, state: accessRouteState(route, values) },
         ariaLabel: t("engineConsole.route.open", {
           route: pickLocalized(route.title, locale),
         }),
+        ariaRole: "button",
+        domAttributes: {
+          "aria-expanded": route.id === selectedRouteId,
+          "aria-controls": route.id === selectedRouteId ? routeDetailId : undefined,
+        },
         draggable: false,
         style: { width: placement.width },
       }];
@@ -191,6 +208,7 @@ export function PipelineMap({
           id: "__access-merge",
           type: "accessMerge",
           position: { x: routeMerge.x - 9, y: routeMerge.y - 9 },
+          measured: measurements.get("__access-merge"),
           data: {},
           draggable: false,
           selectable: false,
@@ -204,6 +222,7 @@ export function PipelineMap({
       id: "__support-area",
       type: "supportArea",
       position: { x: minX - 38, y: support[0].y - 58 },
+      measured: measurements.get("__support-area"),
       data: { title: t("engineConsole.map.supporting") },
       draggable: false,
       selectable: false,
@@ -215,8 +234,10 @@ export function PipelineMap({
   }, [
     editedRefs,
     locale,
+    measurements,
     placements,
     positionById,
+    routeDetailId,
     routePositionById,
     routeMerge,
     schema.edges,
@@ -234,7 +255,7 @@ export function PipelineMap({
         const source = positionById.get(edge.from);
         const target = positionById.get(edge.to);
         const role = edgeVisualRole(edge, schema.edges, placements);
-        const active = isEdgeActive(edge, values);
+        const active = !edge.condition || (state != null && isEdgeActive(edge, values));
         const conditional = edge.condition != null;
         const handles = edgeHandles(source, target, role);
         return {
@@ -252,12 +273,12 @@ export function PipelineMap({
             height: 14,
             color:
               role === "spine"
-                ? "var(--engine-accent)"
+                ? "var(--accent)"
                 : conditional
                   ? active
-                    ? "var(--engine-accent)"
-                    : "var(--engine-ink-3)"
-                  : "var(--engine-line-2)",
+                    ? "var(--accent)"
+                    : "var(--ink-3)"
+                  : "var(--line-2)",
           },
           data: {
             label: pickLocalized(edge.label, locale),
@@ -355,7 +376,7 @@ export function PipelineMap({
             type: MarkerType.ArrowClosed,
             width: 13,
             height: 13,
-            color: "var(--engine-accent)",
+            color: "var(--accent)",
           },
           data: {
             label: "",
@@ -375,6 +396,7 @@ export function PipelineMap({
     routePositionById,
     schema.access_routes,
     schema.edges,
+    state,
     values,
   ]);
 
@@ -384,22 +406,47 @@ export function PipelineMap({
       edges={computedEdges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
-      onNodeClick={(_, node) => {
+      onNodesChange={(changes) => {
+        // Keep measured bounds when the selected node or configuration changes.
+        const resized = changes.flatMap((change) =>
+          change.type === "dimensions" && change.dimensions
+            ? [{ id: change.id, size: change.dimensions }]
+            : [],
+        );
+        if (resized.length === 0) return;
+        setMeasurements((current) => {
+          const next = new Map(current);
+          for (const { id, size } of resized) next.set(id, size);
+          return next;
+        });
+      }}
+      onKeyDownCapture={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const node = event.target;
+        if (!(node instanceof HTMLElement) || !node.matches(".react-flow__node[role=button]")) return;
+        // React Flow's own keyboard handler selects nodes without invoking onNodeClick.
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) node.click();
+      }}
+      onNodeClick={(event, node) => {
         if (node.type === "engineStage") {
           setSelectedRouteId(null);
           onSelect(node.id);
         } else if (node.type === "accessRoute") {
-          onSelect(null);
+          if (event.currentTarget instanceof HTMLElement) routeTrigger.current = event.currentTarget;
           setSelectedRouteId((current) => current === node.data.route.id ? null : node.data.route.id);
         }
       }}
-      onPaneClick={() => {
-        setSelectedRouteId(null);
-        onSelect(null);
-      }}
+      onPaneClick={() => setSelectedRouteId(null)}
       fitView
-      fitViewOptions={{ padding: 0.08, minZoom: 0.4, maxZoom: 0.95 }}
-      minZoom={0.28}
+      fitViewOptions={{
+        nodes: mainPath.length > 0 ? mainPath : undefined,
+        padding: 0.06,
+        minZoom: 0.85,
+        maxZoom: 1,
+      }}
+      minZoom={0.25}
       maxZoom={1.45}
       nodesDraggable={false}
       nodesConnectable={false}
@@ -412,20 +459,26 @@ export function PipelineMap({
       zoomOnPinch
       proOptions={{ hideAttribution: true }}
       aria-label={t("engineConsole.map.aria")}
+      ariaLabelConfig={{
+        "node.a11yDescription.default": t("engineConsole.pipeline.nodeKeyboard"),
+        "controls.fitView.ariaLabel": t("engineConsole.pipeline.fitAll"),
+        "controls.zoomIn.ariaLabel": t("engineConsole.pipeline.zoomIn"),
+        "controls.zoomOut.ariaLabel": t("engineConsole.pipeline.zoomOut"),
+      }}
     >
       <Background
         variant={BackgroundVariant.Dots}
         gap={24}
         size={1.2}
-        color="var(--engine-grid)"
+        color="var(--line)"
       />
       <Controls
         showInteractive={false}
-        fitViewOptions={{ padding: 0.08, minZoom: 0.4, maxZoom: 0.95 }}
+        fitViewOptions={{ padding: 0.08, minZoom: 0.25, maxZoom: 1 }}
         aria-label={t("engineConsole.map.controls")}
       />
       {selectedRoute && (
-        <Panel position="top-right" className="engine-access-detail">
+        <Panel id={routeDetailId} position="top-right" className="engine-access-detail">
           <div>
             <strong>{pickLocalized(selectedRoute.title, locale)}</strong>
             <span>
@@ -435,7 +488,10 @@ export function PipelineMap({
           <IconButton
             size="sm"
             aria-label={t("common.close")}
-            onClick={() => setSelectedRouteId(null)}
+            onClick={() => {
+              setSelectedRouteId(null);
+              routeTrigger.current?.focus();
+            }}
           >
             <X size={14} aria-hidden />
           </IconButton>

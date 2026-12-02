@@ -16,6 +16,7 @@ import { common } from "./common";
 import { collection } from "./collection";
 import { consultations } from "./consultations";
 import { engineConsole } from "./engineConsole";
+import { engineSettings } from "./engineSettings";
 import { enums } from "./enums";
 import { events } from "./events";
 import { evolve } from "./evolve";
@@ -48,6 +49,7 @@ export const BUNDLES = [
   enums,
   consultations,
   engineConsole,
+  engineSettings,
   events,
   service,
   overview,
@@ -78,6 +80,7 @@ export const MESSAGES = {
     ...enums.zh,
     ...consultations.zh,
     ...engineConsole.zh,
+    ...engineSettings.zh,
     ...events.zh,
     ...service.zh,
     ...overview.zh,
@@ -106,6 +109,7 @@ export const MESSAGES = {
     ...enums.en,
     ...consultations.en,
     ...engineConsole.en,
+    ...engineSettings.en,
     ...events.en,
     ...service.en,
     ...overview.en,

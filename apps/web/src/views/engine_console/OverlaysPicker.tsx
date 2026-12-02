@@ -10,7 +10,7 @@ export interface OverlaysPickerProps {
   knob: EngineKnob;
   stage: EngineStage;
   state: EngineState;
-  onOpen: () => void;
+  onOpen: (opener: HTMLButtonElement) => void;
 }
 
 /** The stage inspector now explains the destination; authoring happens in Prompt Studio. */
@@ -30,7 +30,7 @@ export function OverlaysPicker({ knob, stage, state, onOpen }: OverlaysPickerPro
           {t("engineConsole.overlays.count", { active, total })}
         </Badge>
       </div>
-      <button type="button" className="engine-overlays-entry__button" onClick={onOpen}>
+      <button type="button" className="engine-overlays-entry__button" onClick={(event) => onOpen(event.currentTarget)}>
         <span className="engine-overlays-entry__icon" aria-hidden>
           <Braces size={18} />
         </span>
