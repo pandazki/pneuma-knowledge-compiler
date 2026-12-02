@@ -1,7 +1,7 @@
-"""The installer, run for real under a temporary HOME: only Docker is faked.
+"""Real clean install and reinstall, plus isolated shell control-flow cases.
 
-`uv` is the real one and the package is installed from this checkout (`PKC_SOURCE`), so
-what these tests exercise is what the one sentence in the README triggers on a machine.
+Shell-only cases reuse the real installed pkchome and bypass uv resolution.
+Every run uses a temporary HOME and a fake Docker probe.
 """
 
 import json
@@ -29,8 +29,7 @@ pytestmark = [
 ]
 
 
-@pytest.fixture
-def machine(tmp_path):
+def _machine(tmp_path, installed_pkchome=None):
     """A temporary HOME with a Codex harness present and a fake `docker` on PATH."""
     owner = tmp_path / "owner"
     (owner / ".codex").mkdir(parents=True)
@@ -49,6 +48,12 @@ def machine(tmp_path):
         fake.chmod(0o755)
 
     docker(0)
+    if installed_pkchome is not None:
+        # Only package resolution is bypassed; pkchome still renders the real skill.
+        (tools / "pkchome").symlink_to(installed_pkchome)
+        uv = tools / "uv"
+        uv.write_text("#!/bin/sh\nexit 0\n")
+        uv.chmod(0o755)
 
     def run(*arguments: str, expected: int = 0) -> subprocess.CompletedProcess:
         environment = {
@@ -64,9 +69,22 @@ def machine(tmp_path):
         assert completed.returncode == expected, completed.stdout + completed.stderr
         return completed
 
+    run.launcher_directory = tools if installed_pkchome is not None else owner / ".local" / "bin"
     run.home = owner
     run.docker = docker
     return run
+
+
+@pytest.fixture(scope="module")
+def installed_machine(tmp_path_factory):
+    machine = _machine(tmp_path_factory.mktemp("installed-machine"))
+    machine.first = machine()
+    return machine
+
+
+@pytest.fixture
+def machine(tmp_path, installed_machine):
+    return _machine(tmp_path, installed_machine.home / ".local" / "bin" / "pkchome")
 
 
 def _steps(stdout: str) -> list[str]:
@@ -74,9 +92,23 @@ def _steps(stdout: str) -> list[str]:
             and not line.startswith(("skill installed:", "run:", "then:"))]
 
 
-def test_the_installer_installs_the_edition_the_launcher_and_the_skill(machine):
+def _written(home: Path) -> dict:
+    """What the installer itself writes — not uv's own console script, which uv rewrites."""
+    skill = home / ".codex" / "skills" / "pkc-steward"
+    written = {path: path.read_bytes() for path in skill.rglob("*")
+               if path.is_file() and path.name != "skill-version.json"}
+    # The stamp records when it was rendered; the hash is what says it is the same package.
+    version = json.loads((skill / "skill-version.json").read_text(encoding="utf-8"))
+    written["skill"] = {key: value for key, value in version.items() if key != "rendered_at"}
+    written[home / ".local" / "bin" / "pkc"] = (home / ".local" / "bin" / "pkc").read_bytes()
+    written["bin"] = sorted(path.name for path in (home / ".local" / "bin").iterdir())
+    return written
+
+
+def test_real_clean_install_and_reinstall_preserve_the_agent_ready_edition(installed_machine):
+    machine = installed_machine
     home = machine.home
-    first = machine()
+    first = machine.first
 
     # uv put pkchome in the temporary HOME, and the launcher sits beside it.
     launcher = home / ".local" / "bin" / "pkc"
@@ -94,23 +126,6 @@ def test_the_installer_installs_the_edition_the_launcher_and_the_skill(machine):
     assert "skip: no ~/.claude" in first.stdout
     assert "ok: console local build" in first.stdout
 
-
-def _written(home: Path) -> dict:
-    """What the installer itself writes — not uv's own console script, which uv rewrites."""
-    skill = home / ".codex" / "skills" / "pkc-steward"
-    written = {path: path.read_bytes() for path in skill.rglob("*")
-               if path.is_file() and path.name != "skill-version.json"}
-    # The stamp records when it was rendered; the hash is what says it is the same package.
-    version = json.loads((skill / "skill-version.json").read_text(encoding="utf-8"))
-    written["skill"] = {key: value for key, value in version.items() if key != "rendered_at"}
-    written[home / ".local" / "bin" / "pkc"] = (home / ".local" / "bin" / "pkc").read_bytes()
-    written["bin"] = sorted(path.name for path in (home / ".local" / "bin").iterdir())
-    return written
-
-
-def test_a_second_run_changes_nothing_and_says_so(machine):
-    home = machine.home
-    machine()
     before = _written(home)
 
     second = machine()
@@ -120,14 +135,14 @@ def test_a_second_run_changes_nothing_and_says_so(machine):
     assert "skip: pkc launcher already at ~/.local/bin/pkc" in second.stdout
     assert second.stdout.endswith(NEXT_BLOCK)
 
+
+def test_quiet_leaves_only_the_agent_next_steps(machine):
     # --quiet leaves the agent's block and nothing else.
     assert machine("--quiet").stdout == NEXT_BLOCK
 
 
 def test_an_unreachable_docker_stops_with_exit_3_after_the_skill_is_installed(machine):
-    machine()
     skill = machine.home / ".codex" / "skills" / "pkc-steward"
-    shutil.rmtree(skill)
 
     machine.docker(1)
     failed = machine(expected=3)
@@ -139,8 +154,7 @@ def test_an_unreachable_docker_stops_with_exit_3_after_the_skill_is_installed(ma
 
 
 def test_a_pkc_that_is_not_ours_is_refused_rather_than_replaced(machine):
-    machine()
-    launcher = machine.home / ".local" / "bin" / "pkc"
+    launcher = machine.launcher_directory / "pkc"
     launcher.write_text("#!/bin/sh\necho somebody else's command\n")
 
     refused = machine(expected=1)

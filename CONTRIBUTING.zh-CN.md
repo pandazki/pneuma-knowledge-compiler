@@ -4,14 +4,29 @@
 
 环境搭建与架构见 [部署指南](docs/reference/deployment.zh-CN.md) 和 [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)；本页只写发 PR 前需要知道的事。
 
-## 每次提交前的两道门
+## 按改动选择检查
 
-```bash
-uv run pytest                      # 四个包的全部测试
-cd apps/web && pnpm run build      # 动过 web 时
+在仓库根目录运行选测脚本。各 JavaScript 应用使用各自 `package.json` 指定的包管理器版本，先在对应目录执行 `pnpm install --frozen-lockfile`。原生托盘测试还需要[桌面开发指南](personal/desktop/README.zh-CN.md)中的 Rust 和 Tauri 环境。
+
+```sh
+python3 scripts/test_changes.py --list                             # 预览工作树的测试计划
+python3 scripts/test_changes.py --base origin/main                 # 分支提交以及工作树改动
+python3 scripts/test_changes.py apps/web/tests/i18n.test.mjs        # 指定路径
+python3 scripts/test_changes.py --all                              # 常规全量
 ```
 
-测试套件完全零密钥：根 conftest 负责注册参考契约，embedding 钉死为确定性的 `fake:384`、切块钉死为机械 `sentence`、Qdrant 用独立测试 collection——不碰你的应用数据、不打任何真实 provider。需要真实中间件的集成测试在 Postgres/Qdrant/Meilisearch 可达时运行，否则以明确的 "middleware unreachable" 理由跳过。根级卫生与 scaffold 测试在默认 testpaths 之外：`uv run pytest tests/`。
+计划会输出选中的测试类别及命令，覆盖工作区包、仓库与脚手架、个人版、浏览器、Fold、托盘和采集器。共享文件或尚未识别的路径会扩大覆盖范围。迭代中可用 `--quick` 暂缓中间件测试。构建和类型检查的独立选项见 `--help`。
+
+集成测试会创建临时 Compose 项目，绑定空闲回环端口，结束后删除该项目的容器和卷。请使用支持 `!override` 标签的 Docker Compose。仓库卫生测试还可以使用操作员本地的 `local/hygiene-denylist.txt`。以下两项单独选择：
+
+```sh
+python3 scripts/test_changes.py --include scaffold-docker tests/test_scaffold_demo_docker.py
+PNEUMA_KNOWLEDGE_TEST_LIVE_AGENT=codex python3 scripts/test_changes.py --include live tests/live
+```
+
+第一项构建并恢复生成的项目。第二项调用已登录的编程代理，会消耗订阅额度。命令与依赖关系以[选测脚本](scripts/test_changes.py)中的定义为准。
+
+测试、文档和程序不一致时，先从正常入口复现。只重复源码写法或已有行为覆盖的测试可以删除，文档里的精确参数应指向实现。保护用户可见契约和数据不变量的行为测试应当保留。
 
 ## 改动必须保住的东西
 

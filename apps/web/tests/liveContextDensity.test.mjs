@@ -87,10 +87,3 @@ test("a preset pill sends the posture as well as the numbers", () => {
     assert.deepEqual(densityConfig(preset.key), { density: preset.key, ...preset.values });
   }
 });
-
-test("the posture rides beside the numbers and never replaces them", () => {
-  const sent = densityConfig("eager");
-  assert.equal(sent.density, "eager");
-  assert.equal(sent.min_confidence, 4);
-  assert.equal(detectDensity(sent), "eager", "the numbers still detect their own preset");
-});

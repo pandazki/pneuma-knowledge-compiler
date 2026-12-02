@@ -608,15 +608,17 @@ def test_answers_land_in_the_engine_and_resolve_through_the_framework(tmp_path, 
     assert set(resolved.resolution.values()) == {"engine"}
 
 
-def test_the_engine_readme_speaks_the_projects_language(tmp_path):
-    (tmp_path / "zh").mkdir()
-    (tmp_path / "en").mkdir()
-    zh = _generate(tmp_path / "zh", {"language": "zh", "data": {"mode": "none"}})
-    en = _generate(tmp_path / "en", {"language": "en", "data": {"mode": "none"}})
-    assert "引擎" in (zh / "engine" / "README.md").read_text(encoding="utf-8")
-    assert "This directory is the versioned strategy" in (en / "engine" / "README.md").read_text(
-        encoding="utf-8"
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_the_engine_readme_uses_the_shared_localized_template(tmp_path, language):
+    from pneuma_knowledge_service.engine import template_files
+
+    target = _generate(tmp_path, {
+        "language": language, "project_name": "synthetic-project", "data": {"mode": "none"},
+    })
+    expected = template_files.template_text("engine-README", language).replace(
+        "{{PROJECT_NAME}}", "synthetic-project"
     )
+    assert (target / "engine" / "README.md").read_text(encoding="utf-8") == expected
 
 
 def test_refuses_a_non_empty_target(tmp_path):

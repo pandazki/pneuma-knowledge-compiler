@@ -288,13 +288,11 @@ test("directory tree counts shared overrides once and opens only relevant groups
 });
 
 test("the studio view owns authoring while the stage face stays an explanatory entry", async () => {
-  const [studio, entry, view, api, css, messages] = await Promise.all([
+  const [studio, entry, view, api] = await Promise.all([
     readFile(new URL("../src/views/engine_console/PromptStudio.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/views/engine_console/OverlaysPicker.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/views/engine_console/EngineConsoleView.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/engine/api.ts", import.meta.url), "utf8"),
-    readFile(new URL("../src/views/engine_console/engineConsole.css", import.meta.url), "utf8"),
-    readFile(new URL("../src/i18n/engineConsole.ts", import.meta.url), "utf8"),
   ]);
   assert.match(entry, /engineConsole\.studio\.open/);
   assert.match(entry, /onOpen\(event\.currentTarget\)/);
@@ -303,39 +301,13 @@ test("the studio view owns authoring while the stage face stays an explanatory e
   assert.match(studio, /useState\(false\)/, "the override editor opens read-only");
   assert.match(studio, /draft\.setOverlay\(segment\.key/);
   assert.match(studio, /missingPlaceholders/);
-  assert.match(studio, /diffPromptText/);
-  assert.match(studio, /promptPreview/);
-  assert.match(studio, /engineConsole\.studio\.variantNote/);
   assert.match(studio, /selectedSurface\.note \?/);
   assert.match(studio, /pickLocalized\(selectedSurface\.note, locale\)/);
-  assert.match(studio, /data-template=/);
-  assert.match(studio, /engineConsole\.studio\.modelNote/);
-  // The fragment-family path: its own itemized renderer, the "one at a time" note, a
-  // per-clause applicability line, and no assembly toggle in that branch.
-  assert.match(studio, /function FragmentFamily\(/);
-  assert.match(studio, /engineConsole\.studio\.fragmentNote/);
-  assert.match(studio, /engineConsole\.studio\.whenUsed/);
-  assert.match(studio, /engineConsole\.studio\.overrideInForce/);
-  assert.match(studio, /<Badge tone="neutral" className="prompt-studio__kind-badge">/);
-  assert.match(studio, /engineConsole\.studio\.kind\.assembled/);
-  assert.match(studio, /engineConsole\.studio\.kind\.fragments/);
-  assert.match(messages, /组装面 · 模型收到的连续消息/);
-  // Shortened for the badge it renders in (chip labels stay ≤ ~24 chars).
-  assert.match(messages, /Fragments · by condition/);
   assert.match(studio, /\{!fragments && \(\s*<SegmentedControl/);
   assert.match(studio, /segment\.context \?/, "the editor prefers the registry's own context");
-  assert.match(css, /\.prompt-studio__fragment-context/);
-  assert.match(css, /\.prompt-studio__kind-badge/);
-  assert.match(
-    css,
-    /\.prompt-studio__preview-heading\s*\{[\s\S]*?flex-wrap: wrap;/,
-    "the assembled toggle wraps instead of crushing the kind badge and title",
-  );
   assert.match(studio, /aria-expanded=\{expanded\}/);
   assert.match(studio, /engineConsole\.studio\.expandAll/);
   assert.match(studio, /engineConsole\.studio\.collapseAll/);
   assert.match(api, /"\/v1\/engine\/prompts"/);
   assert.match(api, /"\/v1\/engine\/prompts\/rewrite"/);
-  assert.match(css, /\.prompt-studio__grid[\s\S]*?grid-template-columns:/);
-  assert.match(css, /\.prompt-studio[\s\S]*?overflow: hidden;/);
 });

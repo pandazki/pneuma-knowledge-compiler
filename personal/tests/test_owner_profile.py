@@ -6,9 +6,7 @@ things persisting it must never do: overwrite a named Owner, or fail a setup bec
 middleware is not up yet.
 """
 
-import asyncio
 import json
-import secrets
 from types import SimpleNamespace
 
 import pytest
@@ -17,12 +15,7 @@ from pneuma_knowledge_service.persona_profile import is_placeholder
 
 from pkc_personal import infra, library as library_module, status
 from pkc_personal.environment import home_environment
-from pkc_personal.library import Library, create_library, persist_owner_profile
-
-#: The repository's own development stack (`infra/docker-compose.yml`).
-DEV_PG_PORT = 15432
-DEV_PG_PASSWORD = "pneuma_knowledge"
-
+from pkc_personal.library import Library, persist_owner_profile
 
 class FakeStore:
     """Every call the persistence makes, in the order it makes them."""
@@ -125,59 +118,6 @@ def test_pkchome_up_persists_the_profile_of_a_library_created_while_the_stack_wa
         "open", "ensure_schema", "get:lib-notes", "upsert:lib-notes", "aclose"
     ]
     assert Library.load(home, "notes").state.name == library.state.name
-
-
-def test_the_engine_placeholder_reaches_a_real_postgres(home, monkeypatch):
-    """The one integration: an isolated tenant on the development stack, then cleaned up."""
-    if not infra.tcp_port_open("127.0.0.1", DEV_PG_PORT):
-        pytest.skip(f"middleware unreachable: no Postgres on 127.0.0.1:{DEV_PG_PORT}")
-    import psycopg
-
-    from pneuma_knowledge_service.adapters.postgres import PostgresStore
-
-    config = home.config
-    config.infra.ports.postgres = DEV_PG_PORT
-    config.infra.pg_password = DEV_PG_PASSWORD
-    home.save_config(config)
-    monkeypatch.setattr(library_module, "render_library", lambda *_: None)
-    name = f"probe-{secrets.token_hex(6)}"
-    library = create_library(home, name)
-    dsn = home_environment(home, library)["PNEUMA_KNOWLEDGE_PG_DSN"]
-    try:
-        # `create_library` wrote it; the assertion is on the row, not on the return value.
-        async def read():
-            store = PostgresStore(dsn)
-            await store.open()
-            try:
-                return await store.get_user_profile(library.state.tenant)
-            finally:
-                await store.aclose()
-
-        record = asyncio.run(read())
-        assert record is not None and record["user_id"] == library.state.tenant
-        assert is_placeholder(record) is True
-        # A second pass leaves the named Owner alone, and reports that it wrote nothing.
-        assert persist_owner_profile(home, library, only_if_missing=True) is False
-    finally:
-        async def clean():
-            async with await psycopg.AsyncConnection.connect(dsn) as conn:
-                await conn.execute("DELETE FROM user_profiles WHERE user_id = %s",
-                                   (library.state.tenant,))
-                await conn.commit()
-
-        asyncio.run(clean())
-    assert asyncio.run(_absent(dsn, library.state.tenant))
-
-
-async def _absent(dsn, tenant):
-    from pneuma_knowledge_service.adapters.postgres import PostgresStore
-
-    store = PostgresStore(dsn)
-    await store.open()
-    try:
-        return await store.get_user_profile(tenant) is None
-    finally:
-        await store.aclose()
 
 
 def test_status_derives_profile_as_not_done_while_the_engine_file_is_the_placeholder(

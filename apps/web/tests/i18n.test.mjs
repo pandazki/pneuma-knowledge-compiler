@@ -48,13 +48,12 @@ for (const name of namespaces) {
   bundles.set(name, bundle);
 }
 
-const MESSAGES = { zh: {}, en: {} };
-for (const bundle of bundles.values()) {
-  Object.assign(MESSAGES.zh, bundle.zh);
-  Object.assign(MESSAGES.en, bundle.en);
-}
-
-const indexSource = await readFile(new URL("index.ts", I18N_DIR), "utf8");
+const indexUrl = new URL("index.ts", I18N_DIR);
+const indexSource = (await readFile(indexUrl, "utf8"))
+  .replace(/^import \{ ([^}]+) \} from "\.\/(\w+)";$/gm,
+    (_, imported, name) => `const { ${imported} } = ${JSON.stringify({ [name]: bundles.get(name) })};`)
+  .replace(/^export (?:type )?\{[^}]*\} from "\.\/define";$/gm, "");
+const { BUNDLES, MESSAGES } = await importTs(indexSource, indexUrl.pathname);
 
 const libUrl = new URL("../src/lib/i18n.ts", import.meta.url);
 const libSource = (await readFile(libUrl, "utf8"))
@@ -71,26 +70,12 @@ const { resolveLocale, translate, translateOr, intlTag, isLocale, LOCALE_STORAGE
 
 /* ------------------------------------------------------------------ catalogue */
 
-test("the dictionary has bundles, and every namespace file is wired into the catalogue", () => {
-  assert.ok(namespaces.length >= 5, `expected several namespaces, saw ${namespaces.length}`);
-  for (const name of namespaces) {
-    assert.match(
-      indexSource,
-      new RegExp(`import \\{ ${name} \\} from "\\./${name}";`),
-      `${name}.ts is not imported by src/i18n/index.ts`,
-    );
-    assert.match(
-      indexSource,
-      new RegExp(`^  ${name},$`, "m"),
-      `${name} is missing from the BUNDLES list in src/i18n/index.ts`,
-    );
-    for (const locale of ["zh", "en"]) {
-      assert.match(
-        indexSource,
-        new RegExp(`^    \\.\\.\\.${name}\\.${locale},$`, "m"),
-        `${name} is missing from MESSAGES.${locale} in src/i18n/index.ts`,
-      );
-    }
+test("the shipped catalogue includes every namespace and merges each language completely", () => {
+  assert.ok(bundles.size > 0);
+  assert.deepEqual(BUNDLES.map((bundle) => Object.keys(bundle.en).sort()).sort(),
+    [...bundles.values()].map((bundle) => Object.keys(bundle.en).sort()).sort());
+  for (const locale of ["zh", "en"]) {
+    assert.deepEqual(MESSAGES[locale], Object.assign({}, ...[...bundles.values()].map((b) => b[locale])));
   }
 });
 

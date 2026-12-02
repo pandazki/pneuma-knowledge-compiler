@@ -44,6 +44,7 @@ evals/*/scenario.strategist.yaml
 # experiments (raw captures, prepared payloads, prep scripts, derived memory).
 # NEVER shipped — the open repository carries only synthetic fixtures.
 /local/
+/.audit/
 
 # 设计工具的本机工作状态（不随仓库发布）
 .impeccable/

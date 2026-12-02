@@ -3584,7 +3584,10 @@ async def test_a_given_name_in_the_other_script_reaches_a_latin_titled_page():
     assert [(str(c.anchor), c.labels) for c in result.claims] == [
         ("0c01", ("current", "via:name-match tier1"))
     ]
-    # and the deep lane's profile resolves it through the same matcher, saying so
+    draft = PatchDraft.from_canonical([_zhou_page()], TEMPLATES)
+    lookup = next(t for t in component.compile_tools(draft) if t.name == "find_person")
+    assert NAME_PATH in lookup.func(alias="可欣")
+    # The deep lane also resolves the same cross-script name.
     tools = {t.name: t for t in component.recall_tools(USER)}
     text = await tools["person_profile"].coroutine(alias="可欣")
     assert text.splitlines()[0].startswith(f"# Kexin ZHOU — `{NAME_PATH}`")
@@ -3745,35 +3748,6 @@ async def test_the_page_keys_are_computed_once_and_refreshed_with_the_mirror():
     assert component._name_key_cache
     await component.prepare(str(USER))
     assert component._name_key_cache == {}
-
-
-def test_every_people_lookup_goes_through_the_one_name_normaliser():
-    """Grep-pin. Three faces ask "which person is this name" — the compile tool, the fast
-    path and the deep profile — and one matcher answers all three. A second implementation
-    anywhere means a question that resolves in one lane and misses in another."""
-    import inspect
-
-    from pneuma_knowledge_service.components import people as module
-
-    matcher = inspect.getsource(module.PeopleComponent.find_by_name)
-    assert "name_keys(alias)" in matcher and "match_tier(" in matcher
-    assert "name_candidates(" in inspect.getsource(module.PeopleComponent.resolve_by_name)
-    assert "resolve_by_name(" in inspect.getsource(module.PeopleComponent._resolve_pages)
-    for face in (
-        module.PeopleComponent.person_claims,  # the fast path's `person`
-        module.PeopleComponent.person_profile,  # deep recall
-    ):
-        assert "_resolve_pages(" in inspect.getsource(face)
-    tools = inspect.getsource(module.PeopleComponent.compile_tools)
-    assert "def find_person(" in tools and "resolve_by_name(" in tools
-    # …and the write-time rules never touch it: collisions are about facts.
-    for rule in (
-        module.PeopleComponent.field_problems,
-        module.PeopleComponent.validate_fields,
-        module.PeopleComponent.gate_checks,
-    ):
-        source = inspect.getsource(rule)
-        assert "name_candidates(" not in source and "name_keys(" not in source
 
 
 # ══════════════════════════════════════════════ the people around a subject

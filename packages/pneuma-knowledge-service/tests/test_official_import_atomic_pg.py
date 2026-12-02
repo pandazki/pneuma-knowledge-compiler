@@ -1,6 +1,8 @@
 """Official import acknowledges L0 and its jobs as one transaction in an isolated PG DB."""
 
 import asyncio
+
+from integration.disposable_middleware import disposable_container
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -57,6 +59,8 @@ async def isolated_pg():
     # Connect only to the server's maintenance database, then create a dedicated random
     # database. No DDL, fault trigger, source or job touches the configured application DB.
     settings = Settings()
+    if not disposable_container("postgres", settings.pg_dsn, 5432):
+        pytest.skip("integration tests require scripts/test_middleware.py disposable middleware")
     admin_dsn = make_conninfo(settings.pg_dsn, dbname="postgres", connect_timeout=2)
     try:
         admin = await psycopg.AsyncConnection.connect(admin_dsn, autocommit=True)

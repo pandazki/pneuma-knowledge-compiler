@@ -4,36 +4,29 @@ This file guides coding agents (Claude Code, Codex, Cursor, …) working in this
 
 ## What this is
 
-Pneuma Knowledge Compiler turns the raw material of a domain — meetings, documents, chat, email — into an evolvable, citation-backed knowledge base where fabrication is structurally impossible. It is not an agent memory system.
+Pneuma Knowledge Compiler turns meetings, documents, chat and email into a versioned knowledge base. The write gate checks that cited evidence exists and can be addressed. Readers can inspect that evidence to assess the claim.
 
-`docs/architecture.md` is the design authority — read it before anything non-trivial. `docs/guides/compile-contract.md` is the authority on writing compile contracts. Documentation is bilingual: English is primary (`X.md`) with a Chinese mirror (`X.zh-CN.md`) — when you edit one, update the other. Code and comments are English only; legacy Chinese comments are being migrated — do not add new ones.
+Read `docs/architecture.md` for design intent before anything non-trivial. Check the implementation for current behaviour, defaults and commands. `docs/guides/compile-contract.md` is the authority on writing compile contracts. Documentation is bilingual: English is primary (`X.md`) with a Chinese mirror (`X.zh-CN.md`) — when you edit one, update the other. Code and comments are English only; legacy Chinese comments are being migrated — do not add new ones.
 
 ## Commands
 
 ```bash
-# Setup (Python 3.12 + uv + Docker + Node 18+ + pnpm)
+# Setup (Python 3.12+, uv, Docker and the web package’s Node/pnpm toolchain)
 uv sync --all-packages
 docker compose -f infra/docker-compose.yml up -d --wait   # Postgres :15432, Qdrant :16333, Meilisearch :17700, RustFS :19000
-cd apps/web && pnpm install
+(cd apps/web && pnpm install)
 
 # Run locally (three terminals)
 bash scripts/dev-api.sh          # FastAPI on 127.0.0.1:18000, autoreload
 bash scripts/dev-worker.sh       # async index/compile worker (drains the PG job queue)
 cd apps/web && pnpm dev          # Vite on :5173, proxies /v1 to the API
 
-# Tests — fully keyless: the root conftest registers the reference contracts (playing the
-# application's part), and the service conftest pins a deterministic embedding mock
-# (fake:384), mechanical sentence chunking, and an isolated Qdrant test collection.
-uv run pytest                                    # all four packages (root testpaths)
-uv run pytest packages/pneuma-knowledge-core/tests/test_foo.py::test_bar   # single test
-uv run pytest tests/             # repo-hygiene + scaffold tests (NOT in default testpaths)
-
-# Web
-cd apps/web && pnpm run build    # tsc -b && vite build — run before committing web changes
-cd apps/web && pnpm test         # node --test tests/*.test.mjs
+# Choose tests by changed paths, or use --all for the regular full suite.
+python3 scripts/test_changes.py --list
+python3 scripts/test_changes.py --base origin/main
 ```
 
-Real-middleware integration tests run when Postgres/Qdrant/Meilisearch are reachable; image round-trip tests additionally require RustFS. Otherwise they skip with an explicit "middleware unreachable" reason. Real model calls need `.env` (copy from `.env.example`); never commit `.env`.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for isolated integration runs, optional live and Docker checks, and the policy for shrinking redundant tests and docs. Run the web production build before committing web changes. Never commit `.env`.
 
 **Do not hand-edit a user's canonical git library (`data/canonical/<user>/`) and leave it uncommitted.** The git adapter recovers a dirty tree only when its own in-flight marker (`.git/pneuma.inflight`) proves the mess is a dead writer of its own; anything else is somebody's work and is REFUSED, not discarded — the job fails with `canonical_dirty:<paths>` and a request path that commits answers `409 canonical_dirty`. Commit, stash or revert what you changed there and the next run proceeds.
 

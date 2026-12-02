@@ -10,7 +10,7 @@ The design authority for `apps/web`; the `§` references in source comments (`DE
 
 An editor's desk with a galley on it. Paper, ink, hairlines, footnotes. The product's central promise — every claim returns to an exact source span — is a *footnote* in that world: a superscript number in the body, a provenance column in the margin. Three type roles carry the three layers of the product: sans for the editorial shell, serif for reading surfaces, mono for machine text. Structure comes from hairlines and whitespace rather than cards.
 
-The vocabulary that recurs in code and copy: **footnote** (a citation marker), **marginalia** (flags and provenance beside the body), **§ numbering** (chapters and sections), **ruler lines / hairlines** (structure and diagrams), **archive stamp** (read-only, synthetic), **galley** (the compiled view of a source next to its original).
+The vocabulary that recurs in code and copy: **footnote** (a citation marker), **marginalia** (flags and provenance beside the body), **§ numbering** (chapters and sections), **ruler lines / hairlines** (structure and diagrams), **status stamp** (read-only, synthetic), **galley** (the compiled view of a source next to its original).
 
 Why the metaphor holds:
 
@@ -29,43 +29,15 @@ Every colour lives in `src/styles/tokens.css` as CSS custom properties, mapped t
 
 ### 2.1 Colour · light "Paper"
 
-| token | value | use |
-|---|---|---|
-| `--bg` | `#f6f5f1` | page paper ground |
-| `--surface` | `#fbfaf7` | reading surface / panel ground |
-| `--raised` | `#ffffff` | overlays (popover / dialog / menu) |
-| `--ink` | `#20201d` | primary text |
-| `--ink-2` | `#57554e` | secondary text |
-| `--ink-3` | `#6e6b62` | muted text / placeholder |
-| `--line` | `#e3e1d9` | hairline rule |
-| `--line-2` | `#cfcdc3` | emphasized divider / control border |
-| `--accent` | `#3d5a99` | blue pencil: links, selection, footnote numbers, focus |
-| `--accent-ink` | `#fbfaf7` | text on an accent ground |
-| `--ok` | `#4a7257` | a real success state |
-| `--warn` | `#94650f` | a real warning state |
-| `--danger` | `#a03d2c` | a real error state |
+See `src/styles/tokens.css` for current values and semantic token names.
 
-Derived shades come from `color-mix` over the variables above, never from a new hex: `--accent-soft` (accent 10% on bg, selected ground), `--accent-tint` (accent 10% on *transparent*, the focus ground — an overlay, so it lays over whatever ground the focused control already has), `--accent-line` (accent 35%, selected border), `--hover` (ink 4%, as an overlay so it works over any ground), `--active` (ink 7%), and `--ok-soft` / `--warn-soft` / `--danger-soft` (10%).
+Derived shades come from `color-mix` over the existing variables, never from a new hex: `--accent-soft` (accent 10% on bg, selected ground), `--accent-tint` (accent 10% on *transparent*, the focus ground — an overlay, so it lays over whatever ground the focused control already has), `--accent-line` (accent 35%, selected border), `--hover` (ink 4%, as an overlay so it works over any ground), `--active` (ink 7%), and `--ok-soft` / `--warn-soft` / `--danger-soft` (10%).
 
 ### 2.2 Colour · dark "Lightbox"
 
 Not an inversion: the ground is warmer, the ink slightly desaturated, and the hairlines still read as a layer.
 
-| token | value |
-|---|---|
-| `--bg` | `#17171a` |
-| `--surface` | `#1d1d21` |
-| `--raised` | `#252529` |
-| `--ink` | `#e8e6e0` |
-| `--ink-2` | `#a6a39a` |
-| `--ink-3` | `#9a978e` |
-| `--line` | `#2c2c31` |
-| `--line-2` | `#3d3d44` |
-| `--accent` | `#93a9d6` |
-| `--accent-ink` | `#17171a` |
-| `--ok` | `#7fa98c` |
-| `--warn` | `#cfa458` |
-| `--danger` | `#d08574` |
+The dark palette uses the same semantic tokens; current values live in `src/styles/tokens.css`.
 
 The dark derivations sit a few points higher than their light counterparts (12% for the soft grounds, ink 5%/9% for hover/active) because the same ratio reads weaker over a dark ground.
 
@@ -122,7 +94,7 @@ Hash routing is the deep-link contract (`lib/hash.ts`): every view name plus sel
 
 `#/components` is a hidden route (the primitive gallery) and stays out of the contents.
 
-The top bar runs across every view: wordmark, the mobile contents button, and on the right the StewardEntry, the UserPicker (tenant), the SnapshotPicker (live HEAD / frozen answerable snapshots / canonical commits, browse-only), LocaleToggle and ThemeToggle. The **Steward is not a chapter** and is not in the contents: it is who you talk to ABOUT this library, from wherever you are standing, so it stands with the global controls — left of which library is on the bench — and takes its visibility from the same `VIEW_LENSES.steward` declaration the rail would have read. Voice is entered from inside the Steward, with no duplicate phone in the global bar. The call surface owns its controls and never shows the text harness's status; tray/deep links may still open `#/steward?call=1` without starting a call. While a snapshot is pinned, the content column opens with an archive-stamp banner and every mutating control is disabled (§4.3). Below 640px, the masthead puts the wordmark, Contents and Steward on the first row, with library, snapshot and preferences on the second. Sticky page controls use `--masthead-height` for their offset. The first keyboard stop is a localized link-sized skip control to the main content.
+The top bar runs across every view: wordmark, the mobile contents button, and on the right the StewardEntry, the UserPicker (tenant), the SnapshotPicker (live HEAD / frozen answerable snapshots / canonical commits, browse-only), LocaleToggle and ThemeToggle. The **Steward is not a chapter** and is not in the contents: it is who you talk to ABOUT this library, from wherever you are standing, so it stands with the global controls — left of which library is on the bench — and takes its visibility from the same `VIEW_LENSES.steward` declaration the rail would have read. Voice is entered from inside the Steward, with no duplicate phone in the global bar. The call surface owns its controls and never shows the text harness's status; tray/deep links may still open `#/steward?call=1` without starting a call. While a snapshot is pinned, the content column opens with a snapshot banner and every mutating control is disabled (§4.3). Below 640px, the masthead puts the wordmark, Contents and Steward on the first row, with library, snapshot and preferences on the second. Sticky page controls use `--masthead-height` for their offset. The first keyboard stop is a localized link-sized skip control to the main content.
 
 **The home face** is discovered through one optional endpoint. `lib/store.ts` probes `GET /home/status` once at boot (`lib/home.ts` parses it, `lib/useHome.ts` re-probes every 30s while the tab is visible); a 404 — every project deployment — is remembered, never re-asked, and the console renders byte for byte as it does without it. When a personal-edition engine answers (docs/design/single-machine-edition.md §4.12, §10), the tenant picker becomes a switcher over the machine's libraries by NAME (`components/LibraryPicker.tsx` — switching is a navigation to that library's own engine port, carrying the hash route across, since each engine serves this same console), the console's active tenant follows the library that engine serves rather than any persisted id, and the contents rail gains un-numbered device and reflection entries after the library chapters: an owner-only home with collection configuration and read-only health (Docker, the four services, each library's engine, queue, key, skill freshness and five-step cold start). The machine is not a chapter of the library, which is why that entry carries no § number.
 
@@ -150,7 +122,7 @@ Contracts worth stating beyond what the types say:
 - **EmptyState / ErrorState** — the product's only empty and error implementations. Empty copy names the next action; error carries the `ApiError` detail (in mono) and a retry.
 - **Callout** — `tone`: notice (accent) / info (ink-3) / warn / danger; `variant`: `block` or `inline` (the full-width notice under the top bar). A 2px semantic left rule over a neutral ground.
 - **Footnote** — the signature component. A superscript accent `[n]` in the body; hover or focus opens the citation card; a click jumps to the source span (usually through `focusSource(sourceId, { start, end })`).
-- **Mono / Kbd / Badge / Stamp** — machine text with automatic tabular-nums (never for Chinese body text, buttons or dropdowns); key caps; neutral labels in four tones; and the archive stamp (a -2deg outlined seal) reserved for read-only / synthetic / a real status.
+- **Mono / Kbd / Badge / Stamp** — machine text with automatic tabular-nums (never for Chinese body text, buttons or dropdowns); key caps; neutral labels in four tones; and the status stamp (a -2deg outlined seal) reserved for read-only / synthetic / a real status.
 - **SectionRule / DefinitionList** — `§01 ── title ────────` section breaks, used instead of cards, and term/definition rows separated by hairlines.
 - **ScrollRegion** — the single carrier of the scroll charter (§2.5). **The caller owns the height** (`flex-1 min-h-0` inside a pinned pane, `max-h-…` in flow); with no height bound the region never overflows and degrades to ordinary page flow, so a narrow screen reuses the same markup. The component only measures itself and writes the edge state out as `data-fade` (none/top/bottom/both) and `data-overflowing`; the fade and the rail live in CSS.
 
@@ -176,7 +148,7 @@ The ones carrying a design decision:
 | empty | `EmptyState`, copy naming the next action |
 | error | `ErrorState` with the `ApiError` detail and `onRetry` |
 | offline / reconnecting | `Callout variant="inline"` under the top bar (AppShell already handles `usersError`); a WS view also shows connecting/open/closed as words plus a single dot in its header — not a bank of coloured lamps |
-| read-only snapshot | AppShell's archive-stamp banner + every mutation control `disabled` (`currentSnapshot != null`) |
+| read-only snapshot | AppShell's snapshot banner + every mutation control `disabled` (`currentSnapshot != null`) |
 
 Status in general is words plus an ink step, not a traffic light; an unknown machine status renders as its raw name rather than as a blank. The typography of reading surfaces is §2.4. `#/components` is the state matrix in visual form.
 
@@ -194,24 +166,15 @@ Dictionaries live in `src/i18n/`, one namespace file per view, declared through 
 
 ---
 
-## 5. Views
+## 5. View interactions
 
-- **overview** — The library home shows its name, source and claim counts, recent editions and recently added sources. The primary action opens the Steward in the personal edition, search in a project, and intake in an empty library. A frozen version opens into reading. The four access levels are available on demand.
-- **sources** — master-detail: a source catalog on the left (title, kind, block count, digestion state as words and a time, not a lamp); on the right two reading layers. The *source view* restores each contract's native reading syntax (meeting: header, participants, timed transcript; document-library: vault path, frontmatter, tags and backlinks; IM: channel context, dates, thread indent; email: thread header, correspondents, attachments). The *galley* keeps the intake plan, the structure map, normalized blocks (mono block number + serif body) and span highlighting. All four kinds share the same tokens — the difference is information structure, not four colour schemes. An older source missing newer display metadata degrades to its blocks rather than guessing at provider fields. The archive is a filter dimension here whose default is off (`Show archived` re-crawls with `include_archived`), an archived row carries the badge and its date, and under the owner lens the galley offers `Archive…` / `Restore…`.
-- **ingest** — Choose the kind of source, enter its content, review the plan and confirm. The document, Owner statement and five other import contracts have separate drafts and previews. The resulting source can be read directly.
-- **process** — a job ledger, one row per compile (mono job id, kind, status in words, time, snapshot ref); a selected row expands into its sources, detail and lineage (model / provider / tokens as a mono definition list). `compile` is the primary action.
-- **recall** — Choose Find passages, Quick answer or Investigate. The result opens with the submitted question and its answer or passages. Citations open the addressed original blocks. The search field remains available for the next question. Scope, completed results and the submitted question survive a trip to the source. Stage timings, routing and usage can be inspected on demand.
-- **ask** — The shelf lists saved briefings by topic or first source. Open one to read and ask questions, or build a new briefing from a topic or selected sources. Source filters and the character limit open when needed. Each turn keeps its citations and run details.
-- **live_context** — two chains in one view: one-shot SSE (workflow window, focus/kind, a min-confidence Slider → surviving cards + the `GateLedger`) and a long-lived WS (connection state, config, turn append, flush, `want_more`). A card is title + serif body + trigger + confidence as a number, not a gauge.
-- **library** — the document tree on the left; on the right the selected document as a proof: serif body, mono claim anchors, footnote citations, and flags as marginalia. A selected claim deep-links to `#/library/claim/…`. The neighbourhood card (§4.2) is where a thread gets followed. The archive is folded out of the contents into a collapsed section at the foot of the rail (`lib/archive.ts`, the `archive/` prefix and nothing else) — an archived page still opens, and says so on a badge; the owner's header action opens the proposal dialog (`views/archive/`), and the page header's `Archive` opens the inventory of what is in there now.
-- **lens** — the *structure lens*: the whole library read from outside, by a derived, model-free reader in the service (docs/design/structure-lens.md §4). The console computes none of it, which is the point — the reading here is the reading a Steward running `pkc lens` gets. Six sections, one per dimension: walkability, shape, knowledge vs log, liveness, type and structure, demand and supply. Each opens on its **band** as one word (open / thin / broken, even / leaning / collapsing, …) — neutral ink, because a band is a reading and not a state — then the **statement** at reading size, a short **metrics** table carrying the movement since the previous reading (now / before / Δ, an absent number as an em dash), the **direction** (the lever: a contract clause, an evolve, a groom, a review round — never a page), and the evidence. A picker chooses what the previous reading is read at; left alone it sends nothing and the service reads HEAD's parent itself, so the console can never disagree with `pkc lens` about which commit that is. No score, no findings and no list of pages: a finding belongs to the lowest tier that can see it, and the check has its own face. The statement and the direction arrive already rendered in both packs and the console keeps no copy of them; the dimension titles, the band words and the metric labels are the console's own chrome, looked up by a runtime string so an unknown one renders under its own name. Its predecessor `#/graph` redirects here, and old `#/graph/node/<id>` links resolve to the document (or source) the node stood for.
-- **review** — the *check* (docs/design/structure-lens.md §3): the middle tier, what an insider standing at the page can see against the contract and repair in a round of its own — a hub leaving its own children unreachable, a subject named twenty times and never linked, a title that exists twice, plus the legacy instances of faults the gate now refuses at the write. Grouped by PAGE, because that is how the work is done: one document opened, everything about it fixed, rather than a flat list that sends a Steward back to the same file four times. Within a page the report's own order stands (legacy before judgement, a hook fault being unambiguous), and each row is the finding's sentence, its id in mono, its kind, the repairing verb, the other pages it touches and its evidence. The header counts the findings by kind beside the ref and the read time. The one act on the page is the review ROUND: a canonical-lane job the Owner enqueues, answering with its job id and queue state and a way into `process`. Nothing else hands a finding to anybody.
+[README.md](README.md#what-is-available) describes the available views. Routes and lens visibility are declared in `src/lib/lenses.ts` and `src/components/TocNav.tsx`; keep inventories there rather than copying them into this design authority.
 
-- **history** — one ledger over snapshots, jobs and patches (mono ref, time, changed paths, sources consumed, lineage). A patch expands into escalations, flag counts and claim traces; a snapshot row can be opened read-only through the SnapshotPicker.
-- **evolve** — three surfaces: the evolution timeline (status is the station's shape and semantic colour), the task detail (proposal reasoning, pack drafts, the anchors that disappear, changed-file diffs, adopt/drop), and the schema axis (families and path templates accumulating over time). A 409 single-flight conflict surfaces as a `Callout`. `#/evolve/evolve-task/<id>` lands on the detail.
-- **profile** — the tenant's profile: identity plus a definition list of the fields the compile contract reads, and an edit form built entirely from primitives. AI generation belongs to new-profile onboarding only (one sentence → a draft → the user confirms); an existing profile shows no generate affordance.
-- **home** (`#/home`, listed only where a home answered) — collection first, then machine health. `/home/collection` supplies local scopes, shared session processors, remote devices and project identities. The primary flow prepares one-time invitations with a reviewed scope, an actual target-AI instruction and a direct command; redemption, expiry and device activity come from the service. Secrets remain in component memory, never browser storage. Local collection scope is editable next to its device. Advanced controls hold cloud connection setup, processor thresholds and project provenance. All mutations are disabled for a pinned snapshot. Docker, services and per-library engine/setup status remain read-only hairline sections below.
-- **components** (hidden `#/components`) — every primitive in default / hover / focus / disabled / error / loading / empty, for review screenshots and regression.
+- Reading preserves the selected document or source, claim anchor and exact citation span. Returning from a source keeps the question and completed result. Archived content is excluded by default and labelled when admitted; see [archive design](../../docs/design/archive.md).
+- Imports and engine changes separate editing, preview and confirmation. An Owner statement records the Owner's submitted words. A snapshot disables mutations, including personal collection settings when the frozen base has no canonical commit.
+- Long-running work shows its reported state, progress and retry options. Live stage timings and completed timings use the same presentation. Missing observations remain unknown; they never imply a successful action.
+- Structure Lens presents library-wide readings; Review groups repair findings by page. Both display service results instead of recomputing them in the console; see [structure lens design](../../docs/design/structure-lens.md).
+- Steward belongs to the Owner. Voice requires an explicit start gesture; opening its view starts no call. See [voice design](../../docs/design/voice-call.md). Engine configuration follows [Engine Console design](../../docs/design/engine-console.md).
 
 ---
 
@@ -227,5 +190,5 @@ Dictionaries live in `src/i18n/`, one namespace file per view, declared through 
 8. No horizontal overflow at 320px, and every interaction is reachable there.
 9. Under `prefers-reduced-motion` all motion is zero.
 10. WCAG 2.2 AA: contrast, visible focus, full keyboard reachability.
-11. No graph-rendering library: structure is expressed typographically (tables, ledgers, hairline bars), and the bundle stays modest.
+11. Express knowledge relationships typographically (tables, ledgers, hairline bars). The Engine Console pipeline uses a flow diagram for configuration stages.
 12. All interface copy is open-source-safe, domain-agnostic and synthetic — no real customer, company or internal content.
