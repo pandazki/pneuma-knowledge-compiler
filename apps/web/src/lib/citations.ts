@@ -1,10 +1,4 @@
-/**
- * Citation identity + human-first naming.
- *
- * The wording is INJECTED (`CitationI18n`) rather than imported: tests transpile this file
- * on its own into a data: URL module, so a runtime import here would not resolve. Passing
- * the lookup in also keeps the module honest — it decides what to say, not in which language.
- */
+/** Citation identity and display names in the reader's locale. */
 
 export interface CitationLocatorLike {
   sourceId: string;

@@ -14,16 +14,21 @@ spec.loader.exec_module(selector)
 def test_core_closure_reaches_consumers_but_eval_is_leaf():
     selected = selector.select(['packages/pneuma-knowledge-core/src/domain.py'])
     assert {'core', 'service', 'personal', 'desktop', 'desktop-rust', 'web', 'integration', 'eval'} <= selected.keys()
-    assert selector.select(['packages/pneuma-knowledge-eval/src/score.py']).keys() == {'eval'}
+    assert selector.select(['packages/pneuma-knowledge-eval/src/score.py']).keys() == {'eval', 'hygiene'}
 
 
-def test_web_and_cloud_do_not_run_backend_or_each_other():
-    assert selector.select(['apps/web/src/App.tsx']).keys() == {'web', 'web-build'}
-    assert selector.select(['apps/collector-cloud/src/index.ts']).keys() == {'cloud', 'cloud-check'}
+def test_frontend_checks_follow_the_changed_surface():
+    assert selector.select(['apps/web/src/App.tsx']).keys() == {'web', 'web-build', 'hygiene'}
+    assert selector.select(['apps/collector-cloud/src/index.ts']).keys() == {'cloud', 'cloud-check', 'hygiene'}
+    for path in ['src/panes/Search.tsx', 'src/styles.css']:
+        assert selector.select(['personal/desktop/' + path]).keys() == {'desktop', 'desktop-build'}
+    for path in ['src/lib/commands.ts', 'src-tauri/tauri.conf.json']:
+        assert selector.select(['personal/desktop/' + path]).keys() == {'desktop', 'desktop-build', 'desktop-rust'}
 
 
-def test_docs_only_root_and_unknown_files_fail_broad():
-    assert selector.select(['docs/design/new.md']).keys() == {'root', 'scaffold-docker'}
+def test_prose_runs_hygiene_and_unknown_files_fail_broad():
+    for path in ['docs/design/new.md', './README.zh-CN.md', 'CONTRIBUTING.md', 'personal/desktop/README.md']:
+        assert selector.select([path]).keys() == {'hygiene'}
     assert selector.ORDINARY <= selector.select(['new-runtime/entry.py']).keys()
 
 
@@ -86,8 +91,11 @@ def test_test_only_edits_run_exact_files_without_consumers():
     for path, suite in cases.items():
         selected = selector.select([path])
         assert path in selected[suite]
+        if path.startswith(('apps/', 'packages/')):
+            check = selector.selected_command('hygiene', selected['hygiene'])
+            assert check[-1].endswith('::test_the_library_and_other_applications_do_not_depend_on_personal')
         assert all(selector.test_owner(test) == name
-                   for name, tests in selected.items() for test in tests)
+                   for name, tests in selected.items() if name != 'hygiene' for test in tests)
         command = selector.selected_command(suite, {path})
         assert any(arg == path or arg == Path(path).relative_to(selector.SUITES[suite].cwd).as_posix()
                    for arg in command)
@@ -106,12 +114,25 @@ def test_mixed_source_and_test_edits_restore_broad_suite_and_deleted_tests_fallb
 
 
 def test_shared_contracts_harness_and_assets_reach_consumers():
-    assert {'core', 'service', 'personal', 'cloud', 'web', 'desktop-rust'} <= selector.select(['conftest.py']).keys()
     assert {'core', 'service', 'personal', 'web'} <= selector.select(['docs/reference/source-contracts/new.schema.json']).keys()
     assert {'cloud', 'personal', 'desktop-rust'} <= selector.select(['personal/collector/collector.py']).keys()
     assert 'root' in selector.select(['scaffold/templates/app.py'])
     assert selector.ORDINARY <= selector.select(['scripts/build_collector_assets.py']).keys()
     assert '--all-packages' in selector.pytest('tests')
+
+
+def test_conftest_changes_follow_pytest_collection_boundaries():
+    cases = {
+        'conftest.py': {'core', 'service', 'integration', 'strategies', 'eval', 'hygiene',
+                        'root', 'live', 'scaffold-docker'},
+        'personal/tests/conftest.py': {'personal', 'personal-install', 'personal-integration'},
+        'personal/tests/integration/conftest.py': {'personal-integration'},
+        selector.SERVICE + '/conftest.py': {'service', 'integration', 'hygiene'},
+        selector.SERVICE + '/integration/conftest.py': {'integration', 'hygiene'},
+        'tests/live/conftest.py': {'live'},
+    }
+    for path, suites in cases.items():
+        assert selector.select([path]).keys() == suites
 
 
 def test_catalog_import_graph_dynamic_reads_and_broad_fallback(tmp_path, monkeypatch):
@@ -191,6 +212,8 @@ def test_shared_test_fixture_reverse_imports_and_filename_copies_are_transitive(
         'personal': {changed, 'personal/tests/test_consumer.py'},
         'service': {'packages/pneuma-knowledge-service/tests/test_copy.py'},
         'integration': {'packages/pneuma-knowledge-service/tests/integration/test_transitive.py'},
+        'hygiene': {'packages/pneuma-knowledge-service/tests/test_copy.py',
+                    'packages/pneuma-knowledge-service/tests/integration/test_transitive.py'},
     }
     command = selector.selected_command('integration', selected['integration'])
     assert command[:2] == ('python3', 'scripts/test_middleware.py')
@@ -213,8 +236,8 @@ def test_explicit_suite_directories_respect_boundaries(capsys):
     output = capsys.readouterr().out
     assert 'RUN live:' in output
     assert 'RUN root:' not in output
-    assert selector.select([selector.SERVICE + '/integration']).keys() == {'integration'}
-    assert selector.select(['apps/web']).keys() == {'web', 'web-build'}
+    assert selector.select([selector.SERVICE + '/integration']).keys() == {'integration', 'hygiene'}
+    assert selector.select(['apps/web']).keys() == {'web', 'web-build', 'hygiene'}
     assert selector.select(['personal/tests/integration']).keys() == {'personal-integration'}
 
 

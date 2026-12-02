@@ -15,7 +15,7 @@ python3 scripts/test_changes.py apps/web/tests/i18n.test.mjs        # 指定路�
 python3 scripts/test_changes.py --all                              # 常规全量
 ```
 
-计划会输出选中的测试类别及命令，覆盖工作区包、仓库与脚手架、个人版、浏览器、Fold、托盘和采集器。共享文件或尚未识别的路径会扩大覆盖范围。迭代中可用 `--quick` 暂缓中间件测试。构建和类型检查的独立选项见 `--help`。
+计划会输出选中的测试类别及命令，覆盖工作区包、仓库与脚手架、个人版、浏览器、Fold、托盘和采集器。修改 `docs/` 下的说明文档会运行仓库卫生检查，修改 `conftest.py` 会选中加载该文件的 pytest 套件。共享文件或尚未识别的路径会扩大覆盖范围。迭代中可用 `--quick` 暂缓中间件测试。构建和类型检查的独立选项见 `--help`。
 
 集成测试会创建临时 Compose 项目，绑定空闲回环端口，结束后删除该项目的容器和卷。请使用支持 `!override` 标签的 Docker Compose。仓库卫生测试还可以使用操作员本地的 `local/hygiene-denylist.txt`。以下两项单独选择：
 

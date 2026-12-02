@@ -23,6 +23,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SERVICE = 'packages/pneuma-knowledge-service/tests'
 PACKAGES = 'packages/pneuma-knowledge-'
+HYGIENE = 'tests/test_open_source_hygiene.py'
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,8 @@ SUITES = {
                             '--ignore=' + SERVICE + '/test_official_import_atomic_pg.py')),
     'strategies': Suite(pytest(PACKAGES + 'strategies/tests')),
     'eval': Suite(pytest(PACKAGES + 'eval/tests')),
-    'root': Suite(pytest('tests', '--ignore=tests/live', '--ignore=tests/test_scaffold_demo_docker.py')),
+    'root': Suite(pytest('tests', '--ignore=' + HYGIENE, '--ignore=tests/live', '--ignore=tests/test_scaffold_demo_docker.py')),
+    'hygiene': Suite(pytest(HYGIENE)),
     'personal': Suite(('uv', 'run', '--project', 'personal', 'pytest', '--confcutdir=personal/tests', 'personal/tests', '--ignore=personal/tests/integration', '--ignore=personal/tests/test_install_sh.py', '-q')),
     'personal-install': Suite(('uv', 'run', '--project', 'personal', 'pytest', '--confcutdir=personal/tests', 'personal/tests/test_install_sh.py', '-q')),
     'personal-integration': Suite(('python3', 'scripts/test_middleware.py', 'uv', 'run', '--project', 'personal', 'pytest', '--confcutdir=personal/tests', 'personal/tests/integration', '-q'), optional=True),
@@ -65,9 +67,9 @@ CONSUMERS = {
     'core': {'service', 'eval', 'strategies', 'root'},
     'service': {'personal', 'web', 'root', 'integration'},
     'strategies': {'core', 'service', 'root'},
-    'personal': {'desktop', 'root', 'personal-integration', 'fold'},
-    'web': {'web-build'}, 'desktop': {'desktop-build', 'desktop-rust'},
-    'cloud': {'cloud-check'}, 'root': {'scaffold-docker'},
+    'personal': {'desktop', 'desktop-rust', 'root', 'personal-integration', 'fold'},
+    'web': {'web-build'}, 'desktop': {'desktop-build'},
+    'cloud': {'cloud-check'}, 'root': {'hygiene', 'scaffold-docker'},
 }
 
 
@@ -76,15 +78,17 @@ def owners(path: str) -> set[str]:
     if (ROOT / path).is_dir():
         path = path.rstrip('/') + '/'
     file = Path(path)
-    if file.parent.as_posix() in {'apps/web', 'personal', 'personal/desktop', 'apps/collector-cloud'}:
-        if file.name.removesuffix('.zh-CN.md').removesuffix('.md') in {'README', 'DESIGN', 'PRODUCT'}:
-            return {'root'}
+    if file.parent.as_posix() in {'.', 'apps/web', 'personal', 'personal/desktop', 'apps/collector-cloud'}:
+        if file.suffix == '.md' and file.stem.removesuffix('.zh-CN') in {'README', 'DESIGN', 'PRODUCT', 'CONTRIBUTING'}:
+            return {'hygiene'}
     if path.startswith(SERVICE + '/integration/'):
         return {'integration'}
     if path.startswith('personal/src/pkc_personal/attention/web/'):
         return {'fold', 'personal'}
     if path.startswith('docs/reference/source-contracts/'):
         return {'core'}
+    if path.startswith('docs/') and file.suffix == '.md':
+        return {'hygiene'}
     if path.startswith('personal/tests/integration/'):
         return {'personal-integration'}
     if path.startswith('personal/collector/') or path == 'personal/skill/scripts/agent_sessions.py':
@@ -92,8 +96,14 @@ def owners(path: str) -> set[str]:
     for package in ('core', 'service', 'strategies', 'eval'):
         if path.startswith(PACKAGES + package + '/'):
             return {package}
+    if path.startswith('personal/desktop/'):
+        if path.startswith('personal/desktop/src/panes/') or (
+            path.startswith('personal/desktop/src/') and file.suffix in {'.css', '.woff2'}
+        ):
+            return {'desktop'}
+        return {'desktop', 'desktop-rust'}
     for prefix, suite in (('apps/web/', 'web'), ('apps/collector-cloud/', 'cloud'),
-                          ('personal/desktop/', 'desktop'), ('personal/', 'personal')):
+                          ('personal/', 'personal')):
         if path.startswith(prefix):
             return {suite}
     if path.startswith('tests/live/'):
@@ -112,6 +122,8 @@ def owners(path: str) -> set[str]:
 
 def test_owner(path: str) -> str | None:
     """Only runnable test files qualify; helpers/config and deletions stay broad."""
+    if path == HYGIENE and (ROOT / path).is_file():
+        return 'hygiene'
     if path == 'personal/tests/test_install_sh.py' and (ROOT / path).is_file():
         return 'personal-install'
     if path == 'personal/tests/foldBoard.test.mjs' and (ROOT / path).is_file():
@@ -198,8 +210,14 @@ def catalog_tests(paths: set[str]) -> list[str] | None:
     return selected
 
 
+def checked_for_personal_references(path: str) -> bool:
+    return path.startswith(('apps/', 'packages/', 'scaffold/')) and Path(path).suffix != '.md'
+
+
 def selected_command(name: str, reasons: set[str]) -> tuple[str, ...]:
     suite = SUITES[name]
+    if name == 'hygiene' and reasons and all(checked_for_personal_references(path) for path in reasons):
+        return pytest(HYGIENE + '::test_the_library_and_other_applications_do_not_depend_on_personal')
     exact = sorted(reasons) if reasons and all(test_owner(path) == name for path in reasons) else None
     if name == 'web' and exact is None:
         catalog = catalog_tests(reasons)
@@ -264,7 +282,7 @@ def installer_affected(path: str) -> bool:
     """The real-install scenario follows packaging inputs, not all personal code."""
     return path in {
         'personal/install.sh', 'personal/pyproject.toml', 'personal/uv.lock',
-        'personal/tests/test_install_sh.py', 'personal/tests/conftest.py',
+        'personal/tests/test_install_sh.py',
         'personal/src/pkc_personal/skill_install.py',
         PACKAGES + 'core/pyproject.toml', PACKAGES + 'service/pyproject.toml',
     } or path.startswith(('personal/skill/', 'personal/contracts/',
@@ -272,11 +290,40 @@ def installer_affected(path: str) -> bool:
                           'personal/src/pkc_personal/console/dist/'))
 
 
+def fixture_suites(directory: Path) -> set[str]:
+    """Which pytest invocations load a conftest from this directory?"""
+    suites = set()
+    for name, suite in SUITES.items():
+        if 'pytest' not in suite.command:
+            continue
+        args = suite.command[suite.command.index('pytest') + 1:]
+        targets = [Path(arg) for arg in args if not arg.startswith('-')]
+        for arg in args:
+            option, _, value = arg.partition('=')
+            if option == '--confcutdir' and not directory.is_relative_to(value):
+                break
+            if option == '--ignore' and directory.is_relative_to(value):
+                break
+        else:
+            if any(directory.is_relative_to(target) or target.is_relative_to(directory)
+                   for target in targets):
+                suites.add(name)
+    return suites
+
+
 def select(paths: list[str]) -> dict[str, set[str]]:
     reasons: dict[str, set[str]] = {}
+    paths = [Path(path).as_posix() for path in paths]
     direct_paths = [path for path in paths if test_owner(path)]
     expanded = set(paths) | test_dependants(direct_paths) if direct_paths else set(paths)
     for path in sorted(expanded):
+        if checked_for_personal_references(path):
+            reasons.setdefault('hygiene', set()).add(path)
+        file = Path(path)
+        if file.name == 'conftest.py' and (suites := fixture_suites(file.parent)):
+            for suite in suites:
+                reasons.setdefault(suite, set()).add(path)
+            continue
         if installer_affected(path):
             reasons.setdefault('personal-install', set()).add(path)
         direct = test_owner(path)

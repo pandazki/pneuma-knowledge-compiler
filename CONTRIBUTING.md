@@ -15,7 +15,7 @@ python3 scripts/test_changes.py apps/web/tests/i18n.test.mjs        # an explici
 python3 scripts/test_changes.py --all                              # regular full suite
 ```
 
-The plan names the selected suites and prints their commands. It covers workspace packages, repository and scaffold checks, the personal edition, browser, Fold, tray and collector. Shared or unrecognised inputs use broader coverage. `--quick` defers middleware tests during iteration. Build and type checks are listed separately in `--help`.
+The plan names the selected suites and prints their commands. It covers workspace packages, repository and scaffold checks, the personal edition, browser, Fold, tray and collector. For prose under `docs/`, the selector runs repository hygiene checks. For a `conftest.py` change, it selects the pytest suites that load that fixture. Shared or unrecognised inputs use broader coverage. `--quick` defers middleware tests during iteration. Build and type checks are listed separately in `--help`.
 
 The integration runner creates a new Compose project, binds unused loopback ports and removes its containers and volumes afterwards. Use a Docker Compose version that supports the `!override` tag. The root hygiene suite can also use an operator's local `local/hygiene-denylist.txt`. Two checks require an explicit choice:
 

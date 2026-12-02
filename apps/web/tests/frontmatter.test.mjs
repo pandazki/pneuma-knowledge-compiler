@@ -1,28 +1,11 @@
-/**
- * Frontmatter, as a reader sees it.
- *
- * The property under test is a terminology rule with teeth: `archive` names ONE thing — the
- * place an owner puts what should leave every default retrieval. A CLOSED VOLUME is not that,
- * yet it carries two legacy on-disk spellings that say the word (`archived_from`, and a
- * `type` that falls back to `archive`). The keys are frozen — they are in every user's git
- * library — so the console is where the reading is corrected, and these tests pin both halves:
- * the legacy spellings get their decided words, and NOTHING else changes.
- */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { transformWithEsbuild } from "vite";
+import { loadWebModules } from "./loadWebModules.mjs";
 
-async function importTs(url) {
-  const text = await readFile(url, "utf8");
-  const transformed = await transformWithEsbuild(text, url.pathname, {
-    loader: "ts",
-    format: "esm",
-    target: "es2022",
-  });
-  const moduleUrl = `data:text/javascript;base64,${Buffer.from(transformed.code).toString("base64")}`;
-  return import(moduleUrl);
-}
+const [frontmatter, { library: libraryBundle }] = await loadWebModules(
+  new URL("../src/lib/frontmatter.ts", import.meta.url),
+  new URL("../src/i18n/library.ts", import.meta.url),
+);
 
 const {
   DOC_ID_KEY,
@@ -32,23 +15,7 @@ const {
   frontmatterFields,
   frontmatterInline,
   frontmatterValue,
-} = await importTs(new URL("../src/lib/frontmatter.ts", import.meta.url));
-
-/** The dictionary, loaded the way tests/i18n.test.mjs does: `defineMessages` is identity. */
-const libraryBundle = await (async () => {
-  const url = new URL("../src/i18n/library.ts", import.meta.url);
-  const text = (await readFile(url, "utf8")).replace(
-    /^import \{[^}]*\} from "\.\/define";$/m,
-    "const defineMessages = (bundle) => bundle;",
-  );
-  const transformed = await transformWithEsbuild(text, url.pathname, {
-    loader: "ts",
-    format: "esm",
-    target: "es2022",
-  });
-  const moduleUrl = `data:text/javascript;base64,${Buffer.from(transformed.code).toString("base64")}`;
-  return (await import(moduleUrl)).library;
-})();
+} = frontmatter;
 
 /** A closed volume's frontmatter, exactly as core `compile/rollover.py` stamps it. */
 const CLOSED_VOLUME = [

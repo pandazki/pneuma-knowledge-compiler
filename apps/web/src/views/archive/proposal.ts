@@ -22,8 +22,7 @@
  *    computed against, and a confirm whose HEAD has moved is refused `stale`. This module
  *    therefore never merges two proposals: a re-plan REPLACES what is on screen.
  *
- * Kept free of runtime imports (the type imports are erased) and of the dictionary — every
- * word comes in through the injected `t` — so it transpiles standalone for its test.
+ * The caller supplies `t` for the active locale.
  */
 
 import type { MessageKey } from "@/i18n";
